@@ -70,9 +70,13 @@ spec:
             # Advertise cluster-specific routes
             - name: TS_ROUTES
               value: "{{ config.pod_cidr }},{{ config.service_cidr }}"
-            # Use userspace networking (no kernel module required)
+            # Kernel networking, NOT userspace. TS_ROUTES above makes this a
+            # subnet router, which forwards packets into the host network stack
+            # and so needs a real TUN device; the userspace netstack has none, so
+            # TS_ROUTES is accepted and then silently forwards nothing. Needs the
+            # /dev/net/tun mount below plus NET_ADMIN (already granted).
             - name: TS_USERSPACE
-              value: "true"
+              value: "false"
             # Set hostname based on repo and cluster ID
             # Format: repo-clusterid8 (e.g., "web2-9ef90d67")
             # Max 63 chars for DNS label compliance
@@ -102,3 +106,11 @@ spec:
             limits:
               memory: "128Mi"
               cpu: "200m"
+          volumeMounts:
+            - name: dev-net-tun
+              mountPath: /dev/net/tun
+      volumes:
+        - name: dev-net-tun
+          hostPath:
+            path: /dev/net/tun
+            type: CharDevice
