@@ -93,7 +93,7 @@ services:
     replicas: 1
     external: true
     required: true
-    image_override: "minio/minio:latest"
+    image_override: "pgsty/silo:latest"
     deploy_wave: 1
 
   exampleco-migrations:
