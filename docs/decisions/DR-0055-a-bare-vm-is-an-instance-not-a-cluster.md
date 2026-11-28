@@ -4,7 +4,7 @@ type: decision
 status: active
 created: 2026-11-23
 updated: 2026-11-28
-amended-by: DR-0056
+amended-by: DR-0056, DR-0057
 ---
 
 # DR-0055: a bare VM is an instance, not a cluster
