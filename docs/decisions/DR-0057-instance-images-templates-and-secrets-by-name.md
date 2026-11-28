@@ -28,13 +28,13 @@ the VM needs three more things:
 
 Two projects will use this from the start, and they differ:
 
-| | Finco | Cadastral (Ferantos) |
+| | Exampleco | Mapco |
 |---|---|---|
 | Toolchain | JVM, Python, Node, Docker, Postgres client | Node and pnpm, git submodules |
-| Code | GitHub, `Finco-Digital` | GitHub, `Ferantos` |
-| Issues and coordination | GitHub | Forgejo and the cadastral hub, on the tailnet only |
+| Code | GitHub, `exampleco` | GitHub, `mapco` |
+| Issues and coordination | GitHub | Forgejo and the mapco hub, on the tailnet only |
 | Agent identity | one per session | one Forgejo user per role, each with its own token |
-| Why instances | test stacks that need a whole VM | `ferantos-dev` is short of memory, so heavy checks must run elsewhere |
+| Why instances | test stacks that need a whole VM | `mapco-dev` is short of memory, so heavy checks must run elsewhere |
 
 So the design cannot assume one forge, one GitHub organization, or that a token can be minted.
 
@@ -59,10 +59,10 @@ and has no API for it (DR-0056 stays true).
   bare mirror of the repository so that a checkout is fast. It must not hold secrets.
 
 `setup-dev-vm.sh` is the starting point for both layers: what is common moves to the base, and what is
-Finco's moves to Finco's project layer.
+Exampleco's moves to Exampleco's project layer.
 
 **3. Images are named by project and date, and rebuilt on a schedule.** A name is
-`{project}-{yyyymmdd}`, for example `cadastral-20261201`. Templates name an exact image. A new image
+`{project}-{yyyymmdd}`, for example `mapco-20261201`. Templates name an exact image. A new image
 is a template change in the config repository, so a rollback is a revert. Keep the previous image
 until its replacement has run a real workload.
 
@@ -83,7 +83,7 @@ until its replacement has run a real workload.
 The base layer owns this script. A project layer does not change it.
 
 **5. A template fits one use case.** A template is one provider, one image, one use case. Its name is
-`{project}-{use}-{provider}`, for example `cadastral-pr-tart` or `finco-test-digitalocean`. The two use
+`{project}-{use}-{provider}`, for example `mapco-pr-tart` or `exampleco-test-digitalocean`. The two use
 cases differ only in template fields:
 
 | Field | Long test VM | PR build |
@@ -118,11 +118,11 @@ each provider is a later change, not part of this decision.
 - **GitHub.** A fine-grained token for each project, with access to only that project's
   repositories. A PR-build template gets a read-only token (contents: read). A long test VM may get
   write access to contents and pull requests.
-- **Forgejo.** A token for each role, as cadastral has today. Names follow the role:
+- **Forgejo.** A token for each role, as mapco has today. Names follow the role:
   `FORGEJO_TOKEN_BACKEND`. Forgejo has no short-lived installation tokens, so these are static.
 - **Tailnet.** An ephemeral, pre-authorized Tailscale auth key with the tag `tag:seedpod-instance`.
   The tailnet policy lets that tag reach only the services a project needs, for example Forgejo
-  (3000) and the cadastral hub (4100) on `ferantos-dev`. Only long test VM templates list it.
+  (3000) and the mapco hub (4100) on `mapco-dev`. Only long test VM templates list it.
 
 Short-lived GitHub App installation tokens, minted per instance, are better than fine-grained tokens.
 They need a minting step and a refresh on renew, and Forgejo has no equivalent. They are a later DR.
@@ -134,13 +134,13 @@ tailnet key, or an inference key without a low spend limit. This is a review rul
 repository, not code: a token's scope is set at the forge, and seedpod cannot see it.
 
 **9. Each project is a seedpod environment.** Instances for a project use an environment with the
-project's name: `finco`, `cadastral`. The project's secrets are stored in that environment. Each
+project's name: `exampleco`, `mapco`. The project's secrets are stored in that environment. Each
 project's agents use API keys scoped to it (DR-0054).
 
-- A `cadastral` key can create, see and destroy only `cadastral` instances, and an instance in
-  `cadastral` receives only `cadastral` secrets. DR-0054 already enforces this. No new check is needed.
-- A template names its environment: `environment: cadastral`. A request for that template in another
-  environment is 422. Without this, a `*` key could boot a cadastral image with Finco's secrets.
+- A `mapco` key can create, see and destroy only `mapco` instances, and an instance in
+  `mapco` receives only `mapco` secrets. DR-0054 already enforces this. No new check is needed.
+- A template names its environment: `environment: mapco`. A request for that template in another
+  environment is 422. Without this, a `*` key could boot a mapco image with Exampleco's secrets.
 - The environment list is fixed in `CryptoService._ENVIRONMENT_KEY_MAPPING`. The two names are added
   there, with the `DEV` key class. A new project is a code change to that list until the list moves
   to config.
@@ -169,15 +169,15 @@ project's agents use API keys scoped to it (DR-0054).
 - **Moving the environment list to config**, so that a new project needs no code change (decision 9).
 - **GitHub App tokens** (decision 7).
 - **A tailnet key for DigitalOcean instances** needs the tailnet policy change first. Until then, a
-  DigitalOcean instance cannot reach Forgejo or the cadastral hub.
+  DigitalOcean instance cannot reach Forgejo or the mapco hub.
 - **Egress control** stays open, as in DR-0055.
 
 ## Build order
 
 1. Base layer and the entrypoint, on both providers. Agents push their own secrets over SSH until
    step 2.
-2. Secrets by name (decision 6), the `finco` and `cadastral` environments, and the template's
+2. Secrets by name (decision 6), the `exampleco` and `mapco` environments, and the template's
    `environment` field (decision 9).
-3. The cadastral project layer and its four templates: the PR-build template first, because it takes
-   heavy checks off `ferantos-dev`.
-4. The Finco project layer, from `setup-dev-vm.sh`.
+3. The mapco project layer and its four templates: the PR-build template first, because it takes
+   heavy checks off `mapco-dev`.
+4. The Exampleco project layer, from `setup-dev-vm.sh`.
