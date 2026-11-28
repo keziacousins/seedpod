@@ -1,0 +1,14 @@
+#!/bin/sh
+# seedpod-boot -- the base image's instance entrypoint (DR-0055 decision 8, DR-0057 decision 4).
+# Seedpod runs it as root, once, with the payload path as its one argument:
+#   /usr/local/sbin/seedpod-boot /etc/seedpod-boot/payload.json
+# It gives the requester's public key to the user `agent`. It replaces the key, so a second run
+# does not add a second one.
+set -eu
+payload=${1:?usage: seedpod-boot <payload.json>}
+key=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ssh_public_key"])' "$payload")
+install -d -m 0700 -o agent -g agent /home/agent/.ssh
+umask 077
+printf '%s\n' "$key" > /home/agent/.ssh/authorized_keys
+chown agent:agent /home/agent/.ssh/authorized_keys
+echo "seedpod-boot: installed the requester key for agent" | systemd-cat -t seedpod-boot || true
