@@ -1,15 +1,15 @@
 ---
 title: DR-0057 — instance images come from one recipe, templates fit a use case, and boot secrets go by name
 type: decision
-status: proposal
+status: active
 created: 2026-11-28
 updated: 2026-11-28
 ---
 
 # DR-0057: instance images, templates and secrets by name
 
-**Status: PROPOSAL.** It would amend DR-0055 decision 8 and close two of its open items: "boot
-secret delivery" and "building or refreshing template images".
+**Status: ACTIVE — ratified by Kezia, 2026-11-28.** It amends DR-0055 decision 8 and closes two of
+its open items: "boot secret delivery" and "building or refreshing template images".
 
 ## Context
 
