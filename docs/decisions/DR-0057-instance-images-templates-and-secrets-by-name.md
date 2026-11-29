@@ -3,7 +3,8 @@ title: DR-0057 — instance images come from one recipe, templates fit a use cas
 type: decision
 status: active
 created: 2026-11-28
-updated: 2026-11-28
+updated: 2026-11-29
+amended-by: DR-0059
 ---
 
 # DR-0057: instance images, templates and secrets by name

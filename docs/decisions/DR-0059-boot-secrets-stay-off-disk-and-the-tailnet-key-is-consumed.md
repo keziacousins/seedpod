@@ -1,14 +1,14 @@
 ---
 title: DR-0059 — boot secrets stay off disk, the tailnet key is consumed at boot, and project environments come from config
 type: decision
-status: proposal
+status: active
 created: 2026-11-29
 updated: 2026-11-29
 ---
 
 # DR-0059: boot secrets stay off disk, and the tailnet key is consumed
 
-**Status: PROPOSAL.** It amends DR-0057 decisions 4, 6 and 9, and DR-0055 decision 8. It closes
+**Status: ACTIVE — ratified by Kezia, 2026-11-29.** It amends DR-0057 decisions 4, 6 and 9, and DR-0055 decision 8. It closes
 DR-0057's open item "moving the environment list to config".
 
 ## Context
