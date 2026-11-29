@@ -19,6 +19,7 @@ import json
 import subprocess
 import sys
 import tarfile
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -80,6 +81,7 @@ def _build(tmp_path: Path, *extra: str) -> subprocess.CompletedProcess:
             # The checkout under test may or may not be clean; the build's own
             # dirty-tree refusal is not what these tests are about.
             "--allow-dirty",
+            "--untagged",  # nor is the tag rule: release_id has its own tests below
             *extra,
         ],
         capture_output=True,
@@ -135,8 +137,8 @@ def test_the_manifest_stamps_provenance_the_launcher_can_read(tmp_path):
     staged = _stage(tmp_path)
     manifest = json.loads((staged / "MANIFEST.json").read_text(encoding="utf-8"))
 
-    assert manifest["version"] == "2.0.0a0"
-    assert manifest["release"].startswith("2.0.0a0+")
+    assert manifest["version"] == tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["project"]["version"]
+    assert manifest["release"].startswith(manifest["version"] + "+")
     assert len(manifest["git_sha"]) == 40
     assert manifest["release"].split("+")[1].startswith(manifest["git_sha"][:8])
     assert manifest["built_at"].startswith("20")
@@ -250,10 +252,40 @@ def test_the_tarball_unpacks_to_a_single_release_directory(tmp_path):
     roots = {Path(n).parts[0] for n in names}
     assert len(roots) == 1
     release = roots.pop()
-    assert release.startswith("2.0.0a0+")
+    assert "+" in release  # a development build: version+sha
     assert tarballs[0].name == f"seedpod-{release}.tar.gz"
     assert f"{release}/MANIFEST.json" in names
     assert f"{release}/bin/seedpod" in names
 
     # And the staging directory is cleaned up -- dist/ holds the deliverable.
     assert not (tmp_path / "out" / release).exists()
+
+
+# --- the release id (DR-0060 decision 3) -------------------------------------------------------
+
+_SHA = "46c49b95deadbeef"
+
+
+def _release_id(**kw):
+    sys.path.insert(0, str(SCRIPT.parent))
+    try:
+        from build_release import release_id
+    finally:
+        sys.path.pop(0)
+    return release_id("2.1.0", _SHA, **{"dirty": False, "head_tags": set(), **kw})
+
+
+def test_a_tagged_clean_commit_is_a_release_named_by_its_version():
+    assert _release_id(head_tags={"v2.1.0"}) == "2.1.0"
+
+
+def test_an_untagged_commit_is_refused_unless_it_is_a_development_build():
+    with pytest.raises(Exception, match="no tag v2.1.0"):
+        _release_id(head_tags={"v2.0.9"})  # another version's tag does not count
+    assert _release_id(untagged=True) == "2.1.0+46c49b95"
+
+
+def test_a_dirty_tree_is_refused_or_marked():
+    with pytest.raises(Exception, match="dirty"):
+        _release_id(dirty=True, head_tags={"v2.1.0"})
+    assert _release_id(dirty=True, allow_dirty=True, head_tags={"v2.1.0"}) == "2.1.0+46c49b95.dirty"

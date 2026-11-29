@@ -39,13 +39,14 @@ from fastapi import APIRouter, Request
 
 from seedpod.api.deps import get_app
 from seedpod.data.repositories import ACTIVE_RUN_STATUSES, ApiKeyRepository
+from seedpod.version import seedpod_version
 
 __all__ = ["router"]
 
 router = APIRouter(tags=["health"])
 
 _SERVICE_NAME = "seedpod"
-_SERVICE_VERSION = "2.0.0"
+_SERVICE_VERSION = seedpod_version()  # DR-0060: pyproject.toml is the only source
 
 # Stateless -- session-in, DTO-out, no constructor args (matches every other ad hoc
 # repository instantiation already committed, e.g. `WorkflowStepRepository()` in

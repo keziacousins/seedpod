@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import shutil
 import types
 import typing
 from collections.abc import Mapping
@@ -700,3 +701,20 @@ def test_real_registry_validation_rejects_mutations(registry, mutation, expected
     with pytest.raises(ConfigError) as exc_info:
         validate_workflow(parse_workflow(mutated), registry)
     assert exc_info.value.rule == expected_rule
+
+
+def test_startup_refuses_a_workflow_copy_older_than_the_release(tmp_path, registry):
+    """DR-0060 decision 5: the boot step's inputs changed in DR-0059. A config repository that kept the
+    old copy must fail at startup, naming the file, not at the first instance boot."""
+    from seedpod.app.factory import (
+        WorkflowMismatch,
+        load_workflow_definitions,
+        validate_workflow_definitions,
+    )
+
+    shutil.copytree(WORKFLOWS_DIR, tmp_path / "workflows")
+    stale = tmp_path / "workflows" / "provision-instance-digitalocean.yml"
+    stale.write_text(stale.read_text().replace("{instance_id: {from: run.instance_id}, host:", "{host:"))
+    validate_workflow_definitions(load_workflow_definitions(WORKFLOWS_DIR), registry)  # the shipped set passes
+    with pytest.raises(WorkflowMismatch, match="provision-instance-digitalocean.*instance_id"):
+        validate_workflow_definitions(load_workflow_definitions(tmp_path / "workflows"), registry)

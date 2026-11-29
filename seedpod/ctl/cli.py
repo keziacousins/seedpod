@@ -51,6 +51,7 @@ from seedpod.ctl.client import (
     SeedpodApiError,
     SeedpodClient,
 )
+from seedpod.version import seedpod_version
 
 __all__ = ["main"]
 
@@ -759,6 +760,7 @@ def build_parser() -> argparse.ArgumentParser:
             "the /api/* HTTP surface -- no direct database access."
         ),
     )
+    parser.add_argument("--version", action="version", version=f"seedpodctl {seedpod_version()}")
     parser.add_argument("--api-url", help=f"API base URL (default: $SEEDPOD_API_URL or {_DEFAULT_API_URL})")
     parser.add_argument("--api-key", help="Bearer token (default: $SEEDPOD_API_KEY)")
     parser.add_argument(
