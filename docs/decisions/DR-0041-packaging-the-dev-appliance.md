@@ -3,7 +3,8 @@ title: DR-0041 — packaging seedpod as a dev appliance: a versioned release roo
 type: decision
 status: active
 created: 2026-08-14
-updated: 2026-10-11
+updated: 2026-11-29
+amended-by: DR-0060
 ---
 
 # DR-0041: packaging the dev appliance

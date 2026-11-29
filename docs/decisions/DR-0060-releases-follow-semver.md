@@ -1,14 +1,14 @@
 ---
 title: DR-0060 — releases follow semver, are tagged, and say which config changes they need
 type: decision
-status: proposal
+status: active
 created: 2026-11-29
 updated: 2026-11-29
 ---
 
 # DR-0060: releases follow semver
 
-**Status: PROPOSAL.** It amends DR-0041 decision 4 (the release id).
+**Status: ACTIVE — ratified by Kezia, 2026-11-29.** It amends DR-0041 decision 4 (the release id).
 
 ## Context
 
