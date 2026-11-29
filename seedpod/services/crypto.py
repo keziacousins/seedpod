@@ -55,7 +55,7 @@ explicitly left to whatever `seedpod create-secret`/CLI-equivalent work comes la
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
@@ -132,16 +132,30 @@ class CryptoService:
         "production": "PROD",
     }
 
-    def __init__(self, dev_key: bytes | str, prod_key: bytes | str | None = None) -> None:
+    def __init__(
+        self,
+        dev_key: bytes | str,
+        prod_key: bytes | str | None = None,
+        *,
+        project_environments: Iterable[str] = (),
+    ) -> None:
+        """``project_environments`` are the names from ``config/environments.yml`` (DR-0059 decision
+        5). Each uses the ``DEV`` key. A name that is a built-in name, or ``all``, is refused."""
         self._fernets: dict[str, Fernet] = {"DEV": Fernet(_key_bytes(dev_key))}
         if prod_key is not None:
             self._fernets["PROD"] = Fernet(_key_bytes(prod_key))
+        mapping = dict(self._ENVIRONMENT_KEY_MAPPING)
+        for name in project_environments:
+            if name in mapping or name == "all":
+                raise ValueError(f"project environment {name!r} is a built-in name")
+            mapping[name] = "DEV"
+        self._environments: Mapping[str, str] = mapping
 
     def key_class_for_environment(self, environment: str) -> str:
         """DEV or PROD for a real environment name; raises on anything else — never a
         silent DEV default (gotcha 8)."""
         try:
-            return self._ENVIRONMENT_KEY_MAPPING[environment]
+            return self._environments[environment]
         except KeyError:
             raise PermanentError(
                 f"crypto.key_class_for_environment: unknown environment {environment!r}",

@@ -3,12 +3,17 @@
 ``k3s.trust_host_keys``. ``instance.create`` is undone by ``DestroyBareInstance`` from the notes, or by
 the VM's own name if no note landed. ``instance.destroy`` is not a gate: the command is synchronous and
 idempotent, so a failure raises and the engine retries or reports it.
+
+``instance.boot`` delivers boot secrets by name (DR-0057 decision 6, DR-0059). Its params hold only the
+instance id. It reads the secret names from the row and each value from the secret store, in the
+instance's environment, when it runs. The values go into the payload in memory and on ssh's stdin only:
+never into params, outputs, notes, progress or a log.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import ClassVar
+from typing import ClassVar, Protocol
 
 from pydantic import BaseModel
 
@@ -29,9 +34,10 @@ from seedpod.providers.contract import (
     DestroyBareInstance,
     DestroyOutcome,
     DestroyStatus,
+    Progress,
 )
 
-__all__ = ["InstanceBoot", "InstanceCreate", "InstanceDestroy", "InstanceLoadInfra", "InstanceLoadSpec"]
+__all__ = ["InstanceBoot", "InstanceCreate", "InstanceDestroy", "InstanceLoadInfra", "InstanceLoadSpec", "SecretReader"]
 
 # A bare instance's tags (decision 2): NEVER `seedpod-managed`, `cluster-{slug}` or `cluster-uuid:{id}`,
 # or a provider's cluster discovery would adopt the VM as an unmanaged cluster.
@@ -145,7 +151,15 @@ class InstanceCreate(LateBoundProviderStep[CreateParams, CreateOutput]):
         )
 
 
+class SecretReader(Protocol):
+    """``SecretService.reveal``: one value, one ``reveal`` audit row. Raises ``LookupError`` when the
+    secret is not stored."""
+
+    async def reveal(self, environment: str, key_name: str, *, actor: str) -> str: ...
+
+
 class BootParams(BaseModel):
+    instance_id: str
     host: str
     known_hosts: str
     ssh_user: str
@@ -163,15 +177,57 @@ class InstanceBoot(ProviderStep[BootParams, EmptyOutput]):
     thin = True
     idempotent = False  # the entrypoint is the template's: seedpod cannot know it is safe to run twice
 
+    def __init__(
+        self,
+        *,
+        uow: UnitOfWork,
+        instances: InstanceRepository,
+        templates: Mapping[str, InstanceTemplate],
+        secrets: SecretReader,
+    ) -> None:
+        self._uow, self._instances, self._templates, self._secrets = uow, instances, templates, secrets
+
     def command(self, params: BootParams) -> BootInstance:
+        """Never used: the payload needs the secret values, which only ``execute`` reads. The base class
+        calls ``command`` for undo only, and this step is not undoable."""
+        raise NotImplementedError("instance.boot builds its command in execute")
+
+    async def _secret_values(self, params: BootParams) -> tuple[str, dict[str, str]]:
+        async with self._uow() as tx:
+            row = self._instances.get(tx, params.instance_id)
+        if row is None:
+            raise _refuse(self.verb, f"instance {params.instance_id!r} not found", ErrorCode.NOT_FOUND)
+        template = self._templates.get(row.template)
+        if row.secret_names:  # check again: the template may have changed since admission
+            if template is None or not set(row.secret_names) <= set(template.secrets):
+                raise _refuse(self.verb, f"template {row.template!r} no longer allows the secrets of {row.id!r}")
+            if template.environment != row.environment:
+                raise _refuse(self.verb, f"template {row.template!r} is not for environment {row.environment!r}")
+        values: dict[str, str] = {}
+        for name in row.secret_names:  # all or none (DR-0057 decision 6): a missing one fails the boot
+            try:
+                values[name] = await self._secrets.reveal(row.environment, name, actor=f"instance:{row.id}")
+            except LookupError:
+                raise _refuse(
+                    self.verb, f"secret {name} is not stored in environment {row.environment!r}", ErrorCode.NOT_FOUND
+                ) from None
+        return row.slug, values
+
+    async def execute(self, params: BootParams, ctx: StepContext) -> EmptyOutput:
+        slug, values = await self._secret_values(params)
         try:
-            payload = build_boot_payload(ssh_public_key=params.ssh_public_key)
+            payload = build_boot_payload(ssh_public_key=params.ssh_public_key, slug=slug, secrets=values)
         except ValueError as e:
-            raise _refuse(self.verb, str(e)) from e
-        return BootInstance(
+            raise _refuse(self.verb, str(e)) from e  # the message names a secret, never a value
+        del values
+        command = BootInstance(
             ssh=_target(params.host, params.ssh_user, params.ssh_private_key_path, verb=self.verb),
             known_hosts=params.known_hosts, payload=payload, entrypoint=params.entrypoint,
         )
+        async for event in ctx.services.providers[self.provider_name].execute(command):
+            if isinstance(event, Progress):
+                await ctx.progress(event.message or event.phase)  # the phase only: never the event data
+        return EmptyOutput()
 
     def output_from(self, value: object) -> EmptyOutput:
         return EmptyOutput()

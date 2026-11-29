@@ -1,14 +1,127 @@
-#!/bin/sh
-# seedpod-boot -- the base image's instance entrypoint (DR-0055 decision 8, DR-0057 decision 4).
-# Seedpod runs it as root, once, with the payload path as its one argument:
-#   /usr/local/sbin/seedpod-boot /etc/seedpod-boot/payload.json
-# It gives the requester's public key to the user `agent`. It replaces the key, so a second run
-# does not add a second one.
-set -eu
-payload=${1:?usage: seedpod-boot <payload.json>}
-key=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ssh_public_key"])' "$payload")
-install -d -m 0700 -o agent -g agent /home/agent/.ssh
-umask 077
-printf '%s\n' "$key" > /home/agent/.ssh/authorized_keys
-chown agent:agent /home/agent/.ssh/authorized_keys
-echo "seedpod-boot: installed the requester key for agent" | systemd-cat -t seedpod-boot || true
+#!/usr/bin/python3
+"""seedpod-boot -- the base image's instance entrypoint (DR-0055 decision 8, DR-0057 decision 4, DR-0059).
+
+Seedpod runs it as root, once, with the payload path as its one argument:
+  /usr/local/sbin/seedpod-boot /run/seedpod-boot/payload.json
+The payload is {"ssh_public_key": ..., "slug": ..., "secrets": {NAME: value}}. In order, it:
+  1. gives the requester's public key to the user `agent` (it replaces the key; it does not add one);
+  2. sets the hostname spi-{slug};
+  3. writes each secret to /run/seedpod/secrets/{NAME}: mode 0400, owner agent, on tmpfs;
+  4. joins the tailnet if TAILSCALE_AUTHKEY was delivered. That key is consumed: it is not written
+     to /run/seedpod/secrets, so code that runs as `agent` cannot read it.
+A failure exits non-zero, so the boot step fails and seedpod destroys the VM. A secret value is never
+put on a command line, in the environment, or in a log.
+"""
+
+import json
+import os
+import pwd
+import re
+import subprocess
+import sys
+
+SECRETS_DIR = "/run/seedpod/secrets"
+TAILNET_KEY = "TAILSCALE_AUTHKEY"
+TAILNET_KEY_FILE = "/run/seedpod-boot/tailscale-authkey"  # root-only, on tmpfs, removed after the join
+_SLUG = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+
+
+def log(message: str) -> None:
+    subprocess.run(["systemd-cat", "-t", "seedpod-boot"], input=message.encode(), check=False)
+
+
+def write(path: str, data: str, mode: int, uid: int = 0, gid: int = 0) -> None:
+    """Write a new file next to ``path``, then rename it over ``path``: a reader never sees half."""
+    tmp = f"{path}.tmp"
+    if os.path.lexists(tmp):
+        os.unlink(tmp)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    try:
+        os.fchown(fd, uid, gid)
+        os.fchmod(fd, mode)
+        os.write(fd, data.encode())
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+
+
+def on_tmpfs(path: str) -> bool:
+    result = subprocess.run(
+        ["findmnt", "-n", "-o", "FSTYPE", "--target", path], capture_output=True, text=True, check=False
+    )
+    return result.stdout.strip() == "tmpfs"
+
+
+def install_key(key: str, agent: pwd.struct_passwd) -> None:
+    ssh_dir = os.path.join(agent.pw_dir, ".ssh")
+    os.makedirs(ssh_dir, mode=0o700, exist_ok=True)
+    os.chown(ssh_dir, agent.pw_uid, agent.pw_gid)
+    os.chmod(ssh_dir, 0o700)
+    write(os.path.join(ssh_dir, "authorized_keys"), key.strip() + "\n", 0o600, agent.pw_uid, agent.pw_gid)
+
+
+def set_hostname(hostname: str) -> None:
+    subprocess.run(["hostnamectl", "set-hostname", hostname], check=True)
+    with open("/etc/hosts") as f:
+        hosts = f.read()
+    if not re.search(rf"\s{re.escape(hostname)}(\s|$)", hosts):  # so that sudo can resolve it
+        with open("/etc/hosts", "a") as f:
+            f.write(f"127.0.1.1 {hostname}\n")
+
+
+def write_secrets(secrets: dict, agent: pwd.struct_passwd) -> None:
+    os.makedirs(SECRETS_DIR, mode=0o700, exist_ok=True)
+    if not on_tmpfs(SECRETS_DIR):
+        raise SystemExit(f"seedpod-boot: {SECRETS_DIR} is not on tmpfs, so no secret is written")
+    os.chown(SECRETS_DIR, agent.pw_uid, agent.pw_gid)
+    os.chmod(SECRETS_DIR, 0o700)
+    for name, value in secrets.items():
+        write(os.path.join(SECRETS_DIR, name), value, 0o400, agent.pw_uid, agent.pw_gid)
+
+
+def join_tailnet(key: str, hostname: str) -> None:
+    """``--auth-key=file:`` keeps the key off the command line."""
+    write(TAILNET_KEY_FILE, key, 0o600)
+    try:
+        subprocess.run(["systemctl", "enable", "--now", "tailscaled"], check=True)
+        subprocess.run(
+            ["tailscale", "up", f"--auth-key=file:{TAILNET_KEY_FILE}", f"--hostname={hostname}"],
+            check=True, timeout=120,
+        )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+        raise SystemExit(f"seedpod-boot: the tailnet join failed: {type(e).__name__}") from None
+    finally:
+        os.unlink(TAILNET_KEY_FILE)
+
+
+def main() -> None:
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: seedpod-boot <payload.json>")
+    with open(sys.argv[1]) as f:
+        payload = json.load(f)
+    slug = payload.get("slug") or ""
+    secrets = dict(payload.get("secrets") or {})
+    if slug and not _SLUG.fullmatch(slug):
+        raise SystemExit(f"seedpod-boot: {slug!r} is not a slug")
+    bad = [n for n, v in secrets.items() if not _NAME.fullmatch(n) or not isinstance(v, str)]
+    if bad:
+        raise SystemExit(f"seedpod-boot: bad secret names: {', '.join(sorted(map(str, bad)))}")
+    tailnet_key = secrets.pop(TAILNET_KEY, None)
+    if tailnet_key is not None and not slug:
+        raise SystemExit("seedpod-boot: a tailnet join needs the slug")
+
+    agent = pwd.getpwnam("agent")
+    install_key(payload["ssh_public_key"], agent)
+    log("seedpod-boot: installed the requester key for agent")
+    if slug:
+        set_hostname(f"spi-{slug}")
+    write_secrets(secrets, agent)
+    log(f"seedpod-boot: wrote {len(secrets)} secrets: {', '.join(sorted(secrets)) or 'none'}")
+    if tailnet_key is not None:
+        join_tailnet(tailnet_key, f"spi-{slug}")
+        log(f"seedpod-boot: joined the tailnet as spi-{slug}")
+
+
+if __name__ == "__main__":
+    main()

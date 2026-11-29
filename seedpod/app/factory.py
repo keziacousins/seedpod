@@ -95,11 +95,12 @@ import os
 import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 from uuid import uuid4
 
 import httpx
 import yaml
+from pydantic import BaseModel, ConfigDict, Field
 
 from seedpod.api.factory import create_api
 from seedpod.app.app import App, Services
@@ -260,7 +261,10 @@ def build_app(
 
     # 1 -- leaves (no dependencies)
     db = Database(config.database_url)
-    crypto = CryptoService(dev_key=config.secret_key_dev, prod_key=config.secret_key_prod)
+    crypto = CryptoService(
+        dev_key=config.secret_key_dev, prod_key=config.secret_key_prod,
+        project_environments=load_project_environments(config.config_dir / "environments.yml"),
+    )
     hub = SSEHub(clock)
     subprocesses = SubprocessManager()
     owns_http_transport = http_transport is None
@@ -377,6 +381,8 @@ def build_app(
     )
     ssh_identities = _ssh_identities(config)
     instance_templates = load_instance_templates(config.config_dir / "instance-templates")
+    # One SecretService: the API's, and `instance.boot`'s for boot secrets by name (DR-0057 decision 6).
+    secret_service = SecretService(crypto, secrets_repo, secret_audits_repo, uow, clock)
     steps = _build_step_registry(
         uow=uow,
         repos=repos,
@@ -390,6 +396,7 @@ def build_app(
         manifest_resolver=manifest_resolver,
         snapshots=snapshot_service,
         instance_templates=instance_templates,
+        secret_service=secret_service,
     )
     definitions = load_workflow_definitions(config.config_dir / "workflows")
     step_services = StepServices(
@@ -455,7 +462,7 @@ def build_app(
             snapshots=snapshot_service,
         ),
         deployments=deployment_service,
-        secrets=SecretService(crypto, secrets_repo, secret_audits_repo, uow, clock),
+        secrets=secret_service,
         api_keys=ApiKeyService(api_keys_repo, uow, clock),
         presets=PresetService(presets_repo, deployment_service, uow, clock, id_gen, config.config_dir),
         snapshots=snapshot_service,
@@ -845,6 +852,7 @@ def _build_step_registry(
     manifest_resolver: ManifestResolver,
     snapshots: SnapshotService,
     instance_templates: Mapping[str, InstanceTemplate],
+    secret_service: SecretService,
 ) -> StepRegistry:
     """The composition-root verb registry -- the FULL 30-verb DR-0022 catalog,
     complete as of this round's "restore-and-rehydrate" component. Built up
@@ -979,7 +987,9 @@ def _build_step_registry(
                 ssh_identities=ssh_identities,
             ),
             InstanceCreate.verb: InstanceCreate(),
-            InstanceBoot.verb: InstanceBoot(),
+            InstanceBoot.verb: InstanceBoot(
+                uow=uow, instances=repos.instances, templates=instance_templates, secrets=secret_service,
+            ),
             InstanceLoadInfra.verb: InstanceLoadInfra(uow=uow, instances=repos.instances),
             InstanceDestroy.verb: InstanceDestroy(),
         }
@@ -993,6 +1003,17 @@ def load_instance_templates(directory: Path) -> dict[str, InstanceTemplate]:
         path.stem: InstanceTemplate.model_validate(_load_yaml(path))
         for path in sorted(directory.glob("*.yml"))
     }
+
+
+class _EnvironmentsFile(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    projects: tuple[Annotated[str, Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=40)], ...] = ()
+
+
+def load_project_environments(path: Path) -> tuple[str, ...]:
+    """``config/environments.yml`` -> the project environment names (DR-0059 decision 5). An absent
+    file means none. A malformed file raises at boot."""
+    return _EnvironmentsFile.model_validate(_load_yaml(path) or {}).projects
 
 
 def load_instance_limits(path: Path) -> InstanceLimits:

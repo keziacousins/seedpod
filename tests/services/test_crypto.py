@@ -167,3 +167,22 @@ def test_decrypt_never_rederives_key_class_from_environment():
     signature = inspect.signature(CryptoService.decrypt)
     assert "environment" not in signature.parameters
     assert "key_class" in signature.parameters
+
+
+# ============================================================================
+# Project environments from config (DR-0059 decision 5)
+# ============================================================================
+
+
+def test_a_project_environment_uses_the_dev_key():
+    crypto = CryptoService(_DEV_KEY, _PROD_KEY, project_environments=("mapco", "exampleco"))
+    assert crypto.key_class_for_environment("mapco") == "DEV"
+    assert crypto.key_class_for_environment("production") == "PROD"
+    with pytest.raises(PermanentError):
+        CryptoService(_DEV_KEY).key_class_for_environment("mapco")  # not configured: still unknown
+
+
+@pytest.mark.parametrize("name", ["production", "staging", "all"])
+def test_a_project_environment_cannot_take_a_built_in_name(name):
+    with pytest.raises(ValueError, match="built-in"):
+        CryptoService(_DEV_KEY, project_environments=(name,))

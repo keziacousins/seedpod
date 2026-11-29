@@ -344,3 +344,21 @@ async def test_instances_round_trip_reads_the_key_file_on_the_client_side(app, t
         assert [i["slug"] for i in (await cli._instances_list(client, parse(["instances", "list"])))["instances"]] == ["box"]
         assert (await cli._instances_destroy(client, parse(["instances", "destroy", "box"])))["status"] == "destroying"
     assert parse(["instances", "renew", "box"]).func is cli._instances_renew
+
+
+async def test_instances_create_sends_secret_names_only(app, tmp_path):
+    from tests.api.test_instances import _WITH_SECRETS, KEY, TEMPLATES
+
+    app.instance_templates = {**TEMPLATES, "proj": _WITH_SECRETS}
+    key_file = tmp_path / "id.pub"
+    key_file.write_text(KEY + "\n")
+    _, plaintext = await app.services.api_keys.create_api_key(
+        username="dev", environment="all", permissions=["instances:*"]
+    )
+    parse = cli.build_parser().parse_args
+    async with _client_for(app, api_key=plaintext) as client:
+        created = await cli._instances_create(client, parse([
+            "instances", "create", "--slug", "box", "--template", "proj", "--size", "small",
+            "--environment", "staging", "--secret", "GH_TOKEN", "--ssh-key-file", str(key_file),
+        ]))
+    assert created["secrets"] == ["GH_TOKEN"]

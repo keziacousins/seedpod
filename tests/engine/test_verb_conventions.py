@@ -57,6 +57,7 @@ from cryptography.fernet import Fernet
 from pydantic import BaseModel, SecretStr
 
 from seedpod.app.factory import _build_step_registry
+from seedpod.app.services.secret_service import SecretService
 from seedpod.app.services.snapshot_service import SnapshotService
 from seedpod.core.clock import FrozenClock
 from seedpod.data.database import Database
@@ -71,6 +72,8 @@ from seedpod.data.repositories import (
     InstanceStateAuditRepository,
     OutboxRepository,
     Repositories,
+    SecretAuditRepository,
+    SecretRepository,
     SnapshotRepository,
     TimerRepository,
     WorkflowRunRepository,
@@ -184,6 +187,7 @@ def registry(tmp_path) -> StepRegistry:
         deployment_audits=DeploymentAuditRepository(crypto),
         manifest_resolver=manifest_resolver,
         snapshots=snapshots,
+        secret_service=SecretService(crypto, SecretRepository(crypto), SecretAuditRepository(), uow, clock),
     )
 
 # The DR-0022 table, transcribed verbatim (32 verbs, DR-0034 included -- the

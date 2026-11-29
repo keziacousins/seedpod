@@ -661,7 +661,7 @@ InstCreateOutput = _fixture(
     "InstCreateOutput", resource_ids=Mapping[str, str], address=(str | None, None), adopted_existing=(bool, False)
 )
 InstBootParams = _fixture(
-    "InstBootParams", host=str, known_hosts=str, ssh_user=str, ssh_private_key_path=str, ssh_public_key=str, entrypoint=str
+    "InstBootParams", instance_id=str, host=str, known_hosts=str, ssh_user=str, ssh_private_key_path=str, ssh_public_key=str, entrypoint=str
 )
 InstLoadInfraOutput = _fixture("InstLoadInfraOutput", provider=str, slug=str, resource_ids=Mapping[str, str])
 InstDestroyParams = _fixture("InstDestroyParams", provider=str, instance_id=str, slug=str, resource_ids=Mapping[str, str])
