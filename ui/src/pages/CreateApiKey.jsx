@@ -5,6 +5,7 @@ import { Breadcrumb } from "../components/Breadcrumb";
 import { CopyableText } from "../components/CopyableText";
 import { apiClient } from "../lib/api-client";
 import { selectedPermissions } from "../lib/permissions";
+import { environmentLabel, useEnvironments } from "../lib/environments";
 
 export function CreateApiKey() {
   const [formData, setFormData] = useState({
@@ -20,6 +21,7 @@ export function CreateApiKey() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [formError, setFormError] = useState(null);
+  const [environments] = useEnvironments();
 
   useEffect(() => {
     loadPermissions();
@@ -159,9 +161,9 @@ export function CreateApiKey() {
                 style="width: 100%; padding: 0.5rem; border: 1px solid var(--border); background: var(--bg); color: var(--text);"
               >
                 <option value="">All Environments</option>
-                <option value="ephemeral">Ephemeral</option>
-                <option value="staging">Staging</option>
-                <option value="production">Production</option>
+                {environments.map((env) => (
+                  <option key={env.name} value={env.name}>{environmentLabel(env)}</option>
+                ))}
               </select>
             </div>
 

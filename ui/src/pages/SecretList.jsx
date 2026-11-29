@@ -9,12 +9,14 @@ import { ConfirmModal } from "../components/ConfirmModal";
 import { Modal } from "../components/Modal";
 import { apiClient } from "../lib/api-client";
 import { formatDateTime } from "../lib/time-utils";
+import { environmentLabel, useEnvironments } from "../lib/environments";
 
 export function SecretList() {
   const [secrets, setSecrets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [environment, setEnvironment] = useState("ephemeral");
+  const [environments, environmentsError] = useEnvironments();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [secretToDelete, setSecretToDelete] = useState(null);
@@ -206,15 +208,10 @@ export function SecretList() {
         </button>
       </div>
 
-      {error && <div className="error-banner">{error}</div>}
+      {(error || environmentsError) && <div className="error-banner">{error || environmentsError}</div>}
 
       <TabNav
-        tabs={[
-          { id: "local", label: "Local" },
-          { id: "ephemeral", label: "Ephemeral" },
-          { id: "staging", label: "Staging" },
-          { id: "production", label: "Production 🔒" },
-        ]}
+        tabs={environments.map((env) => ({ id: env.name, label: environmentLabel(env) }))}
         activeTab={environment}
         onTabChange={setEnvironment}
       />

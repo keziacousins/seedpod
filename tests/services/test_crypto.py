@@ -186,3 +186,9 @@ def test_a_project_environment_uses_the_dev_key():
 def test_a_project_environment_cannot_take_a_built_in_name(name):
     with pytest.raises(ValueError, match="built-in"):
         CryptoService(_DEV_KEY, project_environments=(name,))
+
+
+def test_environments_lists_built_ins_then_projects():
+    envs = CryptoService(_DEV_KEY, project_environments=("mapco",)).environments
+    assert list(envs) == ["local", "development", "ephemeral", "staging", "production", "mapco"]
+    assert envs["mapco"] == "DEV"

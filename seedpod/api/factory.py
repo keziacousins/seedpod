@@ -61,6 +61,7 @@ from fastapi.responses import JSONResponse
 from seedpod.api.routers import (
     clusters,
     deployments,
+    environments,
     events,
     health,
     instances,
@@ -119,6 +120,7 @@ def create_api(*, services: Services, hub: SSEHub, config: AppConfig) -> FastAPI
     api.include_router(presets.router, prefix="/api")  # Round 6, api-features
     api.include_router(snapshots.router, prefix="/api")
     api.include_router(secrets.router, prefix="/api")
+    api.include_router(environments.router, prefix="/api")  # DR-0059
     api.include_router(keys.router, prefix="/api")
     api.include_router(registry.router, prefix="/api")
     api.include_router(config_router.router, prefix="/api")
