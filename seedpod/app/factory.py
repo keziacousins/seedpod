@@ -137,7 +137,7 @@ from seedpod.data.repositories import (
     WorkflowStepRepository,
 )
 from seedpod.data.uow import UnitOfWork
-from seedpod.engine.config import WorkflowDefinition, parse_workflow
+from seedpod.engine.config import ConfigError, WorkflowDefinition, parse_workflow, validate_workflow
 from seedpod.engine.dispatch_table import WorkflowDispatch
 from seedpod.engine.engine import WorkflowEngine
 from seedpod.engine.registry import StepRegistry
@@ -399,6 +399,7 @@ def build_app(
         secret_service=secret_service,
     )
     definitions = load_workflow_definitions(config.config_dir / "workflows")
+    validate_workflow_definitions(definitions, steps)  # DR-0060 decision 5: a stale copy stops startup
     step_services = StepServices(
         subprocess_manager=subprocesses,
         providers={**providers, "kubectl": kubectl_provider, "ssh-k3s": ssh_k3s_provider},
@@ -1021,6 +1022,27 @@ def load_instance_limits(path: Path) -> InstanceLimits:
     deployment that never wrote one admits every request its templates allow. A malformed file raises
     at boot."""
     return InstanceLimits.model_validate(_load_yaml(path) or {})
+
+
+class WorkflowMismatch(RuntimeError):
+    """A workflow file does not match the verbs this release registers (DR-0060 decision 5)."""
+
+
+def validate_workflow_definitions(definitions: Mapping[str, WorkflowDefinition], steps: StepRegistry) -> None:
+    """Check every workflow against the real verb registry, with the check the tests use. A config
+    repository whose workflow copies are older than the release fails here, at startup, not at the
+    first run that uses them."""
+    problems = []
+    for name, wf in sorted(definitions.items()):
+        try:
+            validate_workflow(wf, steps)
+        except ConfigError as exc:
+            problems.append(f"{name}: {exc}")
+    if problems:
+        raise WorkflowMismatch(
+            "workflows do not match this release's verbs; copy them from the release's config/workflows:\n  "
+            + "\n  ".join(problems)
+        )
 
 
 def load_workflow_definitions(directory: Path) -> dict[str, WorkflowDefinition]:

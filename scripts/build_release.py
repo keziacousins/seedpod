@@ -157,11 +157,38 @@ def assert_same_origin_bundle(ui_dir: Path) -> None:
         )
 
 
+def release_id(
+    version: str, sha: str, *, dirty: bool, head_tags: set[str], allow_dirty: bool = False, untagged: bool = False
+) -> str:
+    """DR-0060 decision 3. A release is the commit tagged ``v{version}``, and its id is the version.
+    ``--untagged`` (or a dirty tree, with ``--allow-dirty``) makes a development build, with the id
+    ``{version}+{sha}``. Anything else is refused: a release must be a tagged commit."""
+    short = sha[:8] if sha != "unknown" else "nogit"
+    if dirty:
+        if not allow_dirty:
+            raise BuildError(
+                "working tree is dirty; a stamped sha would name a commit that is not what you built.\n"
+                "Commit, stash, or pass --allow-dirty (which stamps the release id `.dirty` so two "
+                "artifacts cannot collide)."
+            )
+        return f"{version}+{short}.dirty"
+    if untagged:
+        return f"{version}+{short}"
+    if f"v{version}" in head_tags:
+        return version
+    raise BuildError(
+        f"HEAD has no tag v{version}, so this is not a release (DR-0060 decision 3).\n"
+        f"To release: merge the version change, then  git tag v{version} && git push origin v{version}\n"
+        "For a development build, pass --untagged (the id gets the sha)."
+    )
+
+
 def build_release(
     out_dir: Path,
     *,
     ui_dir_arg: str | None = None,
     allow_dirty: bool = False,
+    untagged: bool = False,
     archive: bool = True,
 ) -> tuple[Path, dict]:
     """Stage the artifact under ``out_dir`` and (by default) tar it up. Returns
@@ -172,16 +199,11 @@ def build_release(
     sha = git("rev-parse", "HEAD") or "unknown"
     branch = git("rev-parse", "--abbrev-ref", "HEAD") or "unknown"
     dirty = bool(git("status", "--porcelain"))
-    if dirty and not allow_dirty:
-        raise BuildError(
-            "working tree is dirty; a stamped sha would name a commit that is not what you built.\n"
-            "Commit, stash, or pass --allow-dirty (which stamps the release id `.dirty` so two "
-            "artifacts cannot collide)."
-        )
-
     version = project_version()
-    short = sha[:8] if sha != "unknown" else "nogit"
-    release = f"{version}+{short}{'.dirty' if dirty else ''}"
+    head_tags = set(git("tag", "--points-at", "HEAD").split())
+    release = release_id(
+        version, sha, dirty=dirty, head_tags=head_tags, allow_dirty=allow_dirty, untagged=untagged
+    )
 
     staged = out_dir / release
     if staged.exists():
@@ -231,7 +253,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Assemble a seedpod release artifact.")
     parser.add_argument("--out", default=str(REPO_ROOT / "dist"), help="output directory (dist/)")
     parser.add_argument("--ui-dir", default=None, help="built SPA to ship (default ui/dist)")
-    parser.add_argument("--allow-dirty", action="store_true", help="build from a dirty tree")
+    parser.add_argument("--allow-dirty", action="store_true", help="build from a dirty tree (a development build)")
+    parser.add_argument(
+        "--untagged", action="store_true", help="a development build of an untagged commit; the id gets the sha"
+    )
     parser.add_argument(
         "--stage-only", action="store_true", help="leave the staged tree, skip the tarball"
     )
@@ -244,6 +269,7 @@ def main(argv: list[str] | None = None) -> int:
             out_dir,
             ui_dir_arg=args.ui_dir,
             allow_dirty=args.allow_dirty,
+            untagged=args.untagged,
             archive=not args.stage_only,
         )
     except BuildError as exc:
