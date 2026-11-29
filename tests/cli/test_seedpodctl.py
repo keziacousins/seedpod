@@ -346,6 +346,20 @@ async def test_instances_round_trip_reads_the_key_file_on_the_client_side(app, t
     assert parse(["instances", "renew", "box"]).func is cli._instances_renew
 
 
+async def test_instances_templates_lists_what_create_accepts(app):
+    from tests.api.test_instances import _WITH_SECRETS, TEMPLATES
+
+    app.instance_templates = {**TEMPLATES, "proj": _WITH_SECRETS}
+    _, plaintext = await app.services.api_keys.create_api_key(
+        username="dev", environment="all", permissions=["instances:read"]
+    )
+    async with _client_for(app, api_key=plaintext) as client:
+        listed = await cli._instances_templates(client, cli.build_parser().parse_args(["instances", "templates"]))
+    by_name = {t["name"]: t for t in listed["templates"]}
+    assert set(by_name) == {"ubuntu", "proj"}  # "remote" is digitalocean, not configured here
+    assert (by_name["proj"]["environment"], by_name["proj"]["secrets"]) == ("staging", ["GH_TOKEN"])
+
+
 async def test_instances_create_sends_secret_names_only(app, tmp_path):
     from tests.api.test_instances import _WITH_SECRETS, KEY, TEMPLATES
 
