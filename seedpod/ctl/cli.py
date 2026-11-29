@@ -340,6 +340,12 @@ async def _instances_list(client: SeedpodClient, args: argparse.Namespace) -> An
     return await client.list_instances()
 
 
+async def _instances_templates(client: SeedpodClient, args: argparse.Namespace) -> Any:
+    """What ``create --template`` and ``--size`` accept: each template's environment, lease, sizes
+    with prices, and the secret names it allows."""
+    return await client.list_instance_templates()
+
+
 async def _instances_get(client: SeedpodClient, args: argparse.Namespace) -> Any:
     return await client.get_instance(args.instance_id)
 
@@ -372,6 +378,9 @@ def _add_instances(subparsers: argparse._SubParsersAction) -> None:
 
     p = actions.add_parser("list", help="list your instances")
     p.set_defaults(func=_instances_list)
+
+    p = actions.add_parser("templates", help="list the templates you can create from")
+    p.set_defaults(func=_instances_templates)
 
     p = actions.add_parser("get", help="get one instance")
     p.add_argument("instance_id", help="instance id or slug")
