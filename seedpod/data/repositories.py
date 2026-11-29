@@ -1603,6 +1603,7 @@ class InstanceRow:
     updated_at: datetime
     destroyed_at: datetime | None
     ssh_public_key: str | None = None  # the requester's key (0007); `instance.load_spec` reads it
+    secret_names: tuple[str, ...] = ()  # boot secrets by NAME (0008, DR-0057 decision 6); never values
 
 
 def _instance_params(row: InstanceRow) -> dict[str, Any]:
@@ -1630,6 +1631,7 @@ def _instance_params(row: InstanceRow) -> dict[str, Any]:
         "updated_at": _iso(row.updated_at),
         "destroyed_at": _iso_or_none(row.destroyed_at),
         "ssh_public_key": row.ssh_public_key,
+        "secret_names": _dump(list(row.secret_names)) if row.secret_names else None,
     }
 
 
@@ -1658,6 +1660,7 @@ def _instance_from_mapping(m: Mapping[str, Any]) -> InstanceRow:
         updated_at=_parse(m["updated_at"]),
         destroyed_at=_parse_or_none(m["destroyed_at"]),
         ssh_public_key=m["ssh_public_key"],
+        secret_names=tuple(_load(m["secret_names"]) or ()),
     )
 
 
@@ -1715,12 +1718,12 @@ class InstanceRepository:
                     (id, slug, provider, environment, template, size, status, version,
                      owner_key_id, resource_ids, address, known_hosts, lease_seconds,
                      expires_at, hard_expires_at, hourly_price, vcpu, memory_mb,
-                     failure_reason, created_at, updated_at, destroyed_at, ssh_public_key)
+                     failure_reason, created_at, updated_at, destroyed_at, ssh_public_key, secret_names)
                 VALUES
                     (:id, :slug, :provider, :environment, :template, :size, :status, :version,
                      :owner_key_id, :resource_ids, :address, :known_hosts, :lease_seconds,
                      :expires_at, :hard_expires_at, :hourly_price, :vcpu, :memory_mb,
-                     :failure_reason, :created_at, :updated_at, :destroyed_at, :ssh_public_key)
+                     :failure_reason, :created_at, :updated_at, :destroyed_at, :ssh_public_key, :secret_names)
                 """
             ),
             _instance_params(row),

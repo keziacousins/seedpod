@@ -364,7 +364,10 @@ async def test_boot_is_strict_sends_the_payload_on_stdin_and_never_puts_it_in_th
     assert stdin == cmd.payload and b"$(touch /pwned)" in stdin
     command = argv[-1]
     assert "$(touch" not in command and "pwned" not in command and "id`" not in command
-    assert f"chmod 0600 {BOOT_PAYLOAD_PATH}" in command and command.endswith(f"/usr/local/sbin/boot {BOOT_PAYLOAD_PATH}")
+    assert f"chmod 0600 {BOOT_PAYLOAD_PATH}" in command and f"/usr/local/sbin/boot {BOOT_PAYLOAD_PATH};" in command
+    assert BOOT_PAYLOAD_PATH.startswith("/run/")  # tmpfs (DR-0059 decision 1)
+    # Removed after the entrypoint, also when it fails, and the entrypoint's exit code is kept.
+    assert command.endswith(f"rc=$?; sudo rm -f {BOOT_PAYLOAD_PATH}; exit $rc")
 
 
 @pytest.mark.parametrize("bad", ["", "boot", "/a b", "/a;rm -rf /", "/a/../b", "/a/$(x)", "/a\nb", "/" + "a" * 300])

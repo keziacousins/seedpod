@@ -155,7 +155,12 @@ def _cmd_seed_secrets(args: argparse.Namespace) -> int:
     try:
         run_migrations(db.engine, MIGRATIONS_DIR)
         uow = UnitOfWork(db)
-        crypto = CryptoService(config.secret_key_dev, config.secret_key_prod)
+        from seedpod.app.factory import load_project_environments  # DR-0059: project environments
+
+        crypto = CryptoService(
+            config.secret_key_dev, config.secret_key_prod,
+            project_environments=load_project_environments(config.config_dir / "environments.yml"),
+        )
         service = SecretService(
             crypto,
             SecretRepository(crypto),  # the repo encrypts/decrypts; it takes crypto too

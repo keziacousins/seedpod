@@ -475,7 +475,9 @@ class SshK3sProvider:
     async def _boot_instance(self, cmd: BootInstance) -> AsyncIterator[ProviderEvent]:
         """DR-0055 decision 8: ONE strict-checked ssh call. The payload is ssh's STDIN, so no byte of it
         is part of a shell command. The only caller text on the command line is the entrypoint,
-        validated and quoted. The file is written under ``umask 077`` and ``chmod 0600``, by root."""
+        validated and quoted. The file is written under ``umask 077`` and ``chmod 0600``, by root.
+        DR-0059 decision 1: the file is on tmpfs, and it is removed when the entrypoint exits, also
+        when it fails, because the payload can hold secrets. The exit code is the entrypoint's."""
         try:
             if not cmd.known_hosts:
                 raise ValueError("known_hosts is empty: CaptureHostKeys must run first")
@@ -487,7 +489,8 @@ class SshK3sProvider:
         command = (
             f"sudo install -d -m 0700 {BOOT_PAYLOAD_DIR} && "
             f"sudo sh -c 'umask 077 && cat > {BOOT_PAYLOAD_PATH} && chmod 0600 {BOOT_PAYLOAD_PATH}' && "
-            f"sudo {shlex.quote(entrypoint)} {BOOT_PAYLOAD_PATH}"
+            f"sudo {shlex.quote(entrypoint)} {BOOT_PAYLOAD_PATH}; "
+            f"rc=$?; sudo rm -f {BOOT_PAYLOAD_PATH}; exit $rc"
         )
         yield Progress(phase="instance.booting")
         await self._run_strict(cmd.ssh, cmd.known_hosts, command, command_name="boot_instance", stdin=cmd.payload)

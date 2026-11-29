@@ -1,4 +1,5 @@
-"""The shape of an instance template, and the pure rules for boot data (DR-0055 decisions 5 and 8).
+"""The shape of an instance template, and the pure rules for boot data (DR-0055 decisions 5 and 8,
+DR-0057 decision 6, DR-0059).
 
 A template is the ONLY source of an image: a request names a template and a size from its list, and
 never supplies an image or an entrypoint. ``app/factory.py``'s ``load_instance_templates`` reads the
@@ -10,6 +11,8 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -18,12 +21,14 @@ __all__ = [
     "BOOT_PAYLOAD_PATH",
     "InstanceSize",
     "InstanceTemplate",
+    "SECRET_NAME",
     "build_boot_payload",
     "validate_entrypoint",
 ]
 
-# Fixed by seedpod: the entrypoint is handed this path as its one argument.
-BOOT_PAYLOAD_DIR = "/etc/seedpod-boot"
+# Fixed by seedpod: the entrypoint is handed this path as its one argument. On tmpfs, and removed
+# when the entrypoint exits, because the payload can hold secrets (DR-0059 decision 1).
+BOOT_PAYLOAD_DIR = "/run/seedpod-boot"
 BOOT_PAYLOAD_PATH = f"{BOOT_PAYLOAD_DIR}/payload.json"
 
 # An absolute path of plain components: no spaces, no shell characters, no `.`/`..` component.
@@ -38,6 +43,9 @@ _SSH_KEY = re.compile(
 # These two reach a command line as arguments, so neither may start with `-`.
 _SSH_USER = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
 _IMAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@-]*")
+# A boot secret's name: it becomes a file name, /run/seedpod/secrets/{NAME}, so it stays plain.
+SECRET_NAME = r"^[A-Z][A-Z0-9_]{0,63}$"
+_SECRET_NAME = re.compile(SECRET_NAME)
 _PROVIDER_NAME = r"^[a-z0-9-]+$"  # a droplet size or a region: it goes into a JSON body, not argv, but stay plain
 
 
@@ -59,12 +67,21 @@ def validate_entrypoint(path: str) -> str:
     return path
 
 
-def build_boot_payload(*, ssh_public_key: str) -> bytes:
-    """The payload: one JSON object holding the requester's SSH public key and no secret. Boot
-    secrets wait for encrypted run inputs (DR-0055 decision 8)."""
+def build_boot_payload(
+    *, ssh_public_key: str, slug: str = "", secrets: Mapping[str, str] | None = None
+) -> bytes:
+    """The payload (DR-0059 decision 2): the requester's SSH public key, the slug, and the boot
+    secrets by name. ``secrets`` is ``{}`` when the request names none. The result can hold secret
+    values: never log it, never persist it."""
     if not isinstance(ssh_public_key, str) or len(ssh_public_key) > 8192 or _SSH_KEY.fullmatch(ssh_public_key) is None:
         raise ValueError("not a single-line OpenSSH public key")
-    return json.dumps({"ssh_public_key": ssh_public_key}, sort_keys=True).encode()
+    secrets = dict(secrets or {})
+    for name, value in secrets.items():
+        if _SECRET_NAME.fullmatch(name) is None:
+            raise ValueError(f"{name!r} is not a secret name")
+        if not isinstance(value, str):
+            raise ValueError(f"secret {name} is not a string")
+    return json.dumps({"ssh_public_key": ssh_public_key, "slug": slug, "secrets": secrets}, sort_keys=True).encode()
 
 
 class InstanceSize(BaseModel):
@@ -89,6 +106,10 @@ class InstanceTemplate(BaseModel):
     region: str | None = Field(default=None, pattern=_PROVIDER_NAME)  # None: the provider's default region
     lease_seconds: int = Field(gt=0)  # the default lease (decision 7)
     max_lifetime_seconds: int = Field(gt=0)  # `hard_expires_at` is this long after creation
+    # DR-0057 decision 6: the secret names a request may ask for. DR-0059 decision 4: a template with
+    # secrets names the one environment it may boot in, so its image never gets another project's.
+    secrets: tuple[Annotated[str, Field(pattern=SECRET_NAME)], ...] = ()
+    environment: str | None = None
 
     _entrypoint_is_safe = field_validator("entrypoint")(validate_entrypoint)
     _ssh_user_is_safe = field_validator("ssh_user")(_validate_ssh_user)
@@ -98,6 +119,14 @@ class InstanceTemplate(BaseModel):
     def _lease_fits_lifetime(self) -> InstanceTemplate:
         if self.max_lifetime_seconds < self.lease_seconds:
             raise ValueError("max_lifetime_seconds must be at least lease_seconds")
+        return self
+
+    @model_validator(mode="after")
+    def _secrets_name_an_environment(self) -> InstanceTemplate:
+        if self.secrets and self.environment is None:
+            raise ValueError("a template that lists secrets names its environment (DR-0059 decision 4)")
+        if len(set(self.secrets)) != len(self.secrets):
+            raise ValueError("a secret name is listed twice")
         return self
 
     @model_validator(mode="after")

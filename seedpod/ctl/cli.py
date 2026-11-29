@@ -353,6 +353,7 @@ async def _instances_create(client: SeedpodClient, args: argparse.Namespace) -> 
         "environment": args.environment,
         "ssh_public_key": args.ssh_key_file.read_text(encoding="utf-8").strip(),
         "lease_seconds": args.lease_seconds,
+        "secrets": args.secret or None,  # names only: seedpod reads the values at boot (DR-0057)
     }
     return await client.create_instance({k: v for k, v in body.items() if v is not None})
 
@@ -382,6 +383,10 @@ def _add_instances(subparsers: argparse._SubParsersAction) -> None:
     p.add_argument("--size", required=True)
     p.add_argument("--environment", required=True)
     p.add_argument("--lease-seconds", type=int, help="default: the template's lease")
+    p.add_argument(
+        "--secret", action="append", metavar="NAME",
+        help="a boot secret the template allows, by name; repeat for more. Seedpod sends its stored value at boot",
+    )
     p.add_argument(
         "--ssh-key-file",
         type=Path,

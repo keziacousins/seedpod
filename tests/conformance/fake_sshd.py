@@ -135,7 +135,7 @@ class FakeSshTransport:
             if len(argv) == 2 and argv[1] == "-V":
                 return SubprocessResult(returncode=0, stdout=b"", stderr=b"OpenSSH_9.0\n")
             command = argv[-1]
-            if "/etc/seedpod-boot" in command:
+            if "/run/seedpod-boot" in command:
                 self.backend.boot = (tuple(argv), stdin)
                 return SubprocessResult(returncode=self.backend.boot_exit_code, stdout=b"", stderr=b"")
             if self.backend.install_delay_s and "INSTALL_K3S_EXEC" in command:

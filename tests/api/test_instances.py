@@ -188,6 +188,7 @@ async def test_the_template_list_shows_configured_providers_and_hides_internals(
     (template,) = response.json()["templates"]  # "remote" is digitalocean, which is not configured here
     assert {k: v for k, v in template.items() if k != "sizes"} == {
         "name": "ubuntu", "provider": "fake", "region": None, "lease_seconds": 3600, "max_lifetime_seconds": 7200,
+        "environment": None, "secrets": [],
     }
     assert template["sizes"][0] == {"name": "small", "vcpu": 2, "memory_mb": 2048, "disk_gb": None, "hourly_price": 0.5}
     assert not {"image", "entrypoint", "ssh_user", "provider_size"} & (template.keys() | template["sizes"][0].keys())
@@ -215,3 +216,46 @@ async def test_the_audit_lists_state_changes_oldest_first_within_scope(app, clie
     staging, _ = await _key(app, "stg", environment="staging", permissions=("*",))
     response = await client.get(f"/api/instances/{created['id']}/audit", headers=staging)
     assert response.status_code == 403 and "'staging'" in response.json()["detail"]
+
+
+# --- boot secrets by name (DR-0057 decision 6, DR-0059 decision 4) ------------------------------
+
+_WITH_SECRETS = InstanceTemplate(
+    provider="fake", lease_seconds=3600, max_lifetime_seconds=7200, secrets=("GH_TOKEN",), environment="staging", **_BASE
+)
+
+
+async def test_a_request_names_secrets_from_the_template_and_only_the_names_are_kept(app, client):
+    app.instance_templates = {**TEMPLATES, "proj": _WITH_SECRETS}
+    headers, _ = await _key(app)
+    response = await client.post(
+        "/api/instances", headers=headers, json=_body(template="proj", environment="staging", secrets=["GH_TOKEN"])
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["secrets"] == ["GH_TOKEN"]
+    async with app.uow() as tx:
+        assert app.repos.instances.get(tx, response.json()["id"]).secret_names == ("GH_TOKEN",)
+
+
+@pytest.mark.parametrize(
+    ("over", "needle"),
+    [
+        ({"secrets": ["OTHER"]}, "does not allow the secrets OTHER"),  # not on the template's list
+        ({"secrets": ["GH_TOKEN=ghp_x"]}, "secrets"),  # a value has nowhere to go
+        ({"secrets": {"GH_TOKEN": "ghp_x"}}, "secrets"),
+        ({"secrets": ["GH_TOKEN", "GH_TOKEN"]}, "twice"),
+        ({"environment": "ephemeral", "secrets": []}, "is for environment 'staging'"),  # the image's own project only
+    ],
+)
+async def test_a_secret_request_outside_the_template_is_422(app, client, over, needle):
+    app.instance_templates = {**TEMPLATES, "proj": _WITH_SECRETS}
+    headers, _ = await _key(app)
+    response = await client.post("/api/instances", headers=headers, json=_body(**{"template": "proj", "environment": "staging", **over}))
+    assert response.status_code == 422 and needle in response.text, response.text
+    assert await _all(app, "SELECT id FROM instances") == []
+
+
+async def test_a_template_without_secrets_allows_none(app, client):
+    headers, _ = await _key(app)
+    response = await client.post("/api/instances", headers=headers, json=_body(secrets=["GH_TOKEN"]))
+    assert response.status_code == 422 and "does not allow" in response.text

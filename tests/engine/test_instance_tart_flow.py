@@ -4,16 +4,21 @@ dispatcher and executor, over a fake tart and a fake sshd at the transport seam 
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
+from cryptography.fernet import Fernet
+from sqlalchemy import text
 
 from seedpod.app.factory import load_instance_templates
+from seedpod.app.services.secret_service import SecretService
 from seedpod.core.clock import FrozenClock
 from seedpod.core.events import InstanceCreateRequested, InstanceDestroyRequested
 from seedpod.core.instance_template import InstanceSize, InstanceTemplate
+from seedpod.data.repositories import SecretAuditRepository, SecretRepository
 from seedpod.engine.dispatch_table import WorkflowDispatch
 from seedpod.engine.steps.cluster import SshIdentity
 from seedpod.engine.steps.infra import InfraAwaitInstance
@@ -31,6 +36,7 @@ from seedpod.providers.ssh_k3s import SshK3sConfig, SshK3sProvider
 from seedpod.providers.tart import TartConfig, TartProvider
 from seedpod.runtime.dispatcher import Dispatcher
 from seedpod.runtime.effect_executor import EffectExecutor
+from seedpod.services.crypto import CryptoService
 from tests.conformance.fake_digitalocean import FakeDigitalOceanBackend, FakeDigitalOceanTransport
 from tests.conformance.fake_sshd import FakeSshdBackend, FakeSshTransport
 from tests.conformance.fake_tart import FakeTartBackend, FakeTartTransport
@@ -68,19 +74,24 @@ class _Ssh(SshK3sProvider):
         yield Result(SshPortState(open=True))
 
 
-def _stack(tmp_path, *faults: Fault, provider="tart"):
-    """Returns the stack, the backend of `provider` (a fake tart or a fake DigitalOcean) and the fake sshd."""
+def _stack(tmp_path, *faults: Fault, provider="tart", template: InstanceTemplate | None = None):
+    """Returns the stack, the backend of `provider` (a fake tart or a fake DigitalOcean) and the fake sshd.
+    ``stack.secrets`` is the real ``SecretService`` the boot step reads from."""
     clock, repos = FrozenClock(NOW), _repos()
     tart, sshd = FakeTartBackend(ip_on_run="192.168.64.9"), FakeSshdBackend()
     droplets = _ActiveDroplets()
     box: list = []
     uow = lambda: box[0].uow()  # noqa: E731 -- the steps need the engine harness's own unit of work
+    templates = {"ubuntu": template or {"tart": TEMPLATE, "digitalocean": DO_TEMPLATE}[provider]}
+    crypto = CryptoService(dev_key=Fernet.generate_key(), project_environments=("mapco",))
+    secrets = SecretService(crypto, SecretRepository(crypto), SecretAuditRepository(), uow, clock)
     steps = [
         InstanceLoadSpec(
-            uow=uow, instances=repos.instances, templates={"ubuntu": {"tart": TEMPLATE, "digitalocean": DO_TEMPLATE}[provider]},
+            uow=uow, instances=repos.instances, templates=templates,
             ssh_identities={provider: SshIdentity(private_key_path="/tmp/key")},
         ),
-        InstanceCreate(), InfraAwaitInstance(), K3sAwaitSsh(), K3sTrustHostKeys(), InstanceBoot(),
+        InstanceCreate(), InfraAwaitInstance(), K3sAwaitSsh(), K3sTrustHostKeys(),
+        InstanceBoot(uow=uow, instances=repos.instances, templates=templates, secrets=secrets),
         InstanceLoadInfra(uow=uow, instances=repos.instances), InstanceDestroy(),
     ]
     definitions = {n: (CONFIG / "workflows" / f"{n}.yml").read_text() for n in (f"provision-instance-{provider}", "destroy-instance")}
@@ -97,15 +108,18 @@ def _stack(tmp_path, *faults: Fault, provider="tart"):
         }
     )
     executor = EffectExecutor(h.uow, repos, FakeHub(), h.engine, WorkflowDispatch(destroy_by_provider={}), clock, poll_interval=10.0)
-    return Stack(h, repos, h.dispatcher, executor, None, clock, None, None, None, None, None), {"tart": tart, "digitalocean": droplets}[provider], sshd
+    stack = Stack(h, repos, h.dispatcher, executor, None, clock, None, None, None, None, None)
+    stack.secrets = secrets
+    return stack, {"tart": tart, "digitalocean": droplets}[provider], sshd
 
 
-async def _birth(stack: Stack, provider="tart") -> None:
+async def _birth(stack: Stack, provider="tart", **overrides) -> None:
     async with stack.uow() as tx:
         owner = make_owner_key(tx)
     row = make_instance_row(
         "i1", "box", owner, provider=provider, created_at=NOW, updated_at=NOW,
         expires_at=NOW + timedelta(hours=1), hard_expires_at=NOW + timedelta(hours=24), ssh_public_key=KEY,
+        **overrides,
     )
     await stack.dispatcher.apply("instance", "i1", InstanceCreateRequested(at=NOW, actor="api:alice"), record=row)
 
@@ -155,6 +169,58 @@ async def test_a_provision_that_fails_after_create_leaves_no_vm(tmp_path, failur
     assert (await instance(stack)).status == "failed"
     assert tart.present_names() == frozenset()
     assert any(c[:2] == ("tart", "clone") for c in tart.call_log)  # a VM did exist
+
+
+# --- boot secrets by name (DR-0057 decision 6, DR-0059) -----------------------------------------
+
+_SECRET_TEMPLATE = TEMPLATE.model_copy(update={"secrets": ("GH_TOKEN", "TAILSCALE_AUTHKEY"), "environment": "mapco"})
+_VALUE = "ghp_value-that-must-never-be-stored"  # pragma: allowlist secret
+
+
+async def _every_stored_text(stack) -> str:
+    """Every row of every table, as text: where a value would be if seedpod stored one."""
+    async with stack.uow() as tx:
+        tables = [r[0] for r in tx.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))]
+        return "\n".join(str(row) for t in tables for row in tx.execute(text(f'SELECT * FROM "{t}"')))  # noqa: S608
+
+
+async def test_boot_secrets_are_read_by_name_and_sent_on_stdin_only(tmp_path):
+    stack, _, sshd = _stack(tmp_path, template=_SECRET_TEMPLATE)
+    await stack.secrets.upsert("mapco", "GH_TOKEN", _VALUE, actor="api:alice")
+    await stack.secrets.upsert("mapco", "TAILSCALE_AUTHKEY", "tskey-auth-x", actor="api:alice")  # pragma: allowlist secret
+    await _birth(stack, environment="mapco", secret_names=("GH_TOKEN",))
+    await settle(stack)
+
+    assert (await instance(stack)).status == "active"
+    argv, stdin = sshd.boot
+    assert json.loads(stdin) == {"ssh_public_key": KEY, "slug": "box", "secrets": {"GH_TOKEN": _VALUE}}
+    assert _VALUE not in " ".join(argv)  # stdin, never the command line
+    stored = await _every_stored_text(stack)
+    assert "GH_TOKEN" in stored and _VALUE not in stored  # the name is stored; the value is in no row
+    async with stack.uow() as tx:
+        audits = [(r.key_name, r.action, r.performed_by) for r in SecretAuditRepository().get_audit_trail(tx, environment="mapco")]
+    assert ("GH_TOKEN", "reveal", "instance:i1") in audits
+    assert not any(name == "TAILSCALE_AUTHKEY" and action == "reveal" for name, action, _ in audits)  # not named
+
+
+async def test_a_missing_secret_fails_the_boot_and_destroys_the_vm(tmp_path):
+    stack, tart, sshd = _stack(tmp_path, template=_SECRET_TEMPLATE)
+    await _birth(stack, environment="mapco", secret_names=("GH_TOKEN",))  # never stored
+    await settle(stack)
+
+    row = await instance(stack)
+    assert row.status == "failed" and "GH_TOKEN" in (row.failure_reason or "")
+    assert sshd.boot is None  # the entrypoint never ran
+    assert tart.present_names() == frozenset()
+
+
+async def test_a_template_that_drops_a_secret_after_admission_fails_the_boot(tmp_path):
+    stack, tart, sshd = _stack(tmp_path, template=_SECRET_TEMPLATE.model_copy(update={"secrets": ("TAILSCALE_AUTHKEY",)}))
+    await stack.secrets.upsert("mapco", "GH_TOKEN", _VALUE, actor="api:alice")
+    await _birth(stack, environment="mapco", secret_names=("GH_TOKEN",))
+    await settle(stack)
+
+    assert (await instance(stack)).status == "failed" and sshd.boot is None and tart.present_names() == frozenset()
 
 
 # --- templates ------------------------------------------------------------------------------

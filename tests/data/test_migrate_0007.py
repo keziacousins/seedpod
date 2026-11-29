@@ -30,7 +30,8 @@ def test_it_adds_a_null_column_and_the_reverse_sql_removes_it(tmp_path):
             {"t": T},
         )
 
-    migrate(db.engine)
+    shutil.copy(MIGRATIONS_DIR / "0007_instance_ssh_key.sql", d / "0007_instance_ssh_key.sql")
+    migrate(db.engine, migrations_dir=d)  # to v7 only: later files are their own tests
     with db.engine.begin() as conn:
         assert conn.exec_driver_sql("PRAGMA user_version").scalar() == 7
         assert conn.execute(text("SELECT slug, ssh_public_key FROM instances")).all() == [("box", None)]

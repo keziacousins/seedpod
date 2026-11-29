@@ -6,16 +6,16 @@ state change is a command through ``Dispatcher.apply()`` in the transaction that
 
 Visibility (decision 9): a key without ``*`` sees and acts only on instances it owns, and another
 key's instance is 404, not 403. DR-0054's environment rule applies on top, to ``*`` keys too (403,
-as for clusters). The request body forbids unknown fields, so a boot secret is a 422: boot secrets
-wait for encrypted run inputs (decision 8). No response carries ``known_hosts``, ``ssh_public_key``
-or ``resource_ids``.
+as for clusters). Boot secrets go by name (DR-0057 decision 6): ``secrets`` lists names from the
+template's list, and the body forbids unknown fields, so a secret value has nowhere to go. Only the
+names are stored. No response carries ``known_hosts``, ``ssh_public_key`` or ``resource_ids``.
 """
 
 from __future__ import annotations
 
 import re
 from datetime import timedelta
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -30,7 +30,7 @@ from seedpod.core.events import (
     InstanceRenewRequested,
 )
 from seedpod.core.instance_limits import refusal
-from seedpod.core.instance_template import build_boot_payload
+from seedpod.core.instance_template import SECRET_NAME, build_boot_payload
 from seedpod.core.machine import InvalidTransition
 from seedpod.data.repositories import ApiKeyRow, InstanceRow
 
@@ -53,6 +53,14 @@ class CreateInstanceRequest(BaseModel):
     environment: str = Field(min_length=1)
     ssh_public_key: str
     lease_seconds: int | None = Field(default=None, gt=0)
+    secrets: list[Annotated[str, Field(pattern=SECRET_NAME)]] = Field(default_factory=list, max_length=32)
+
+    @field_validator("secrets")
+    @classmethod
+    def _each_once(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("a secret name is listed twice")
+        return value
 
     @field_validator("ssh_public_key")
     @classmethod
@@ -95,6 +103,7 @@ def _serialize(row: InstanceRow) -> dict[str, Any]:
         "created_at": _iso(row.created_at),
         "updated_at": _iso(row.updated_at),
         "destroyed_at": _iso(row.destroyed_at),
+        "secrets": list(row.secret_names),  # names only
     }
 
 
@@ -139,6 +148,17 @@ async def create_instance(
     except PermanentError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"unknown environment {body.environment!r}") from exc
     check_environment(api_key.environment, body.environment, subject=f"environment {body.environment!r}")
+    if template.environment is not None and body.environment != template.environment:
+        raise HTTPException(  # DR-0059 decision 4: the image boots only in its own project
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"template {body.template!r} is for environment {template.environment!r}",
+        )
+    not_allowed = sorted(set(body.secrets) - set(template.secrets))
+    if not_allowed:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"template {body.template!r} does not allow the secrets {', '.join(not_allowed)}",
+        )
 
     now = app.clock.now()
     row = InstanceRow(
@@ -149,6 +169,7 @@ async def create_instance(
         hard_expires_at=now + timedelta(seconds=template.max_lifetime_seconds),
         hourly_price=size.hourly_price, vcpu=size.vcpu, memory_mb=size.memory_mb, failure_reason=None,
         created_at=now, updated_at=now, destroyed_at=None, ssh_public_key=body.ssh_public_key,
+        secret_names=tuple(body.secrets),
     )
     async with app.uow() as tx:  # one transaction: the slug and limit checks, and the birth
         if app.repos.instances.get_by_slug(tx, body.slug) is not None:
@@ -178,6 +199,7 @@ async def list_instance_templates(
             {
                 "name": name, "provider": t.provider, "region": t.region, "lease_seconds": t.lease_seconds,
                 "max_lifetime_seconds": t.max_lifetime_seconds,
+                "environment": t.environment, "secrets": list(t.secrets),
                 "sizes": [
                     {"name": n, "vcpu": z.vcpu, "memory_mb": z.memory_mb, "disk_gb": z.disk_gb, "hourly_price": z.hourly_price}
                     for n, z in t.sizes.items()

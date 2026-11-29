@@ -50,7 +50,7 @@ steps:
 
   - id: boot                          # payload on stdin to a root-only file, then the template's entrypoint
     uses: instance.boot
-    with: {host: {from: vm.address}, known_hosts: {from: trust_host.known_hosts},
+    with: {instance_id: {from: run.instance_id}, host: {from: vm.address}, known_hosts: {from: trust_host.known_hosts},
            ssh_user: {from: spec.ssh_user}, ssh_private_key_path: {from: spec.ssh_private_key_path},
            ssh_public_key: {from: spec.ssh_public_key}, entrypoint: {from: spec.entrypoint}}
     timeout_seconds: 300
