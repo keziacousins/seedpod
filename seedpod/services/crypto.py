@@ -151,6 +151,12 @@ class CryptoService:
             mapping[name] = "DEV"
         self._environments: Mapping[str, str] = mapping
 
+    @property
+    def environments(self) -> Mapping[str, str]:
+        """Every real environment name and its key class: the built-in names first, then the
+        project environments in config order (DR-0059 decision 5)."""
+        return dict(self._environments)
+
     def key_class_for_environment(self, environment: str) -> str:
         """DEV or PROD for a real environment name; raises on anything else — never a
         silent DEV default (gotcha 8)."""

@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Modal } from "./Modal";
 import { apiClient } from "../lib/api-client";
 import { formatDuration } from "../lib/time-utils";
+import { environmentLabel, useEnvironments } from "../lib/environments";
 
 // The API's own error text is shown as it is: 422 (validation), 409 (slug taken),
 // 429 (names the limit) and 403 (environment).
@@ -12,15 +13,17 @@ export function CreateInstanceModal({ onClose, onCreated }) {
   });
   const [error, setError] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [environments] = useEnvironments();
 
   const template = templates.find((t) => t.name === form.template);
   const set = (field) => (e) => setForm({ ...form, [field]: e.target.value });
 
-  // A template's own default lease and first size replace the last template's.
+  // A template's own default lease, first size and environment replace the last template's.
   const pick = (t) =>
     setForm((f) => ({
       ...f, template: t.name, size: t.sizes.find((z) => z.hourly_price != null)?.name ?? "",
       lease: String(t.lease_seconds),
+      environment: t.environment ?? f.environment, // a project template boots only in its own (DR-0059)
     }));
 
   useEffect(() => {
@@ -90,9 +93,9 @@ export function CreateInstanceModal({ onClose, onCreated }) {
       <div className="form-group">
         <label>Environment</label>
         <select value={form.environment} onChange={set("environment")}>
-          <option value="ephemeral">Ephemeral</option>
-          <option value="staging">Staging</option>
-          <option value="production">Production</option>
+          {environments.map((env) => (
+            <option key={env.name} value={env.name}>{environmentLabel(env)}</option>
+          ))}
         </select>
       </div>
       <div className="form-group">
