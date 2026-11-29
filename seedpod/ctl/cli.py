@@ -341,6 +341,12 @@ async def _instances_list(client: SeedpodClient, args: argparse.Namespace) -> An
     return await client.list_instances()
 
 
+async def _instances_guide(client: SeedpodClient, args: argparse.Namespace) -> Any:
+    """Printed as text, not JSON: it is for reading."""
+    print((await client.instance_guide())["guide"])
+    return None
+
+
 async def _instances_templates(client: SeedpodClient, args: argparse.Namespace) -> Any:
     """What ``create --template`` and ``--size`` accept: each template's environment, lease, sizes
     with prices, and the secret names it allows."""
@@ -374,7 +380,10 @@ async def _instances_destroy(client: SeedpodClient, args: argparse.Namespace) ->
 
 
 def _add_instances(subparsers: argparse._SubParsersAction) -> None:
-    group = subparsers.add_parser("instances", help="manage bare VM instances")
+    group = subparsers.add_parser(
+        "instances", help="manage bare VM instances",
+        description="Bare VM instances. New here? Run `seedpodctl instances guide`.",
+    )
     actions = group.add_subparsers(dest="action", required=True)
 
     p = actions.add_parser("list", help="list your instances")
@@ -382,6 +391,9 @@ def _add_instances(subparsers: argparse._SubParsersAction) -> None:
 
     p = actions.add_parser("templates", help="list the templates you can create from")
     p.set_defaults(func=_instances_templates)
+
+    p = actions.add_parser("guide", help="how to create, log in to and use an instance, and its secrets")
+    p.set_defaults(func=_instances_guide)
 
     p = actions.add_parser("get", help="get one instance")
     p.add_argument("instance_id", help="instance id or slug")

@@ -11,7 +11,21 @@ updated: 2026-11-29
 Releases follow semver (DR-0060). The public surface is the HTTP API, seedpodctl, and the config
 repository's format. Each entry has a **Config changes** section: start an upgrade there.
 
-## 2.1.0 — unreleased
+## 2.2.0 — unreleased
+
+### Added
+- `instances get`, `create` and `list` return a `login` block: the user, the address, a ready
+  `ssh` command, and the tailnet name when the VM joined the tailnet. They also return
+  `secrets_dir`, the directory on the VM that holds the named secrets.
+- `GET /api/instance-guide` and `seedpodctl instances guide`: how to create, log in to and use an
+  instance, and how to load its secrets. Seedpod serves it, so agents of every project can read it.
+- Templates may set `description` (shown by `instances templates`) and `login_user` (default
+  `agent`).
+
+### Config changes
+- None. `description` and `login_user` are optional.
+
+## 2.1.0 — 2026-11-29
 
 The first tagged release.
 

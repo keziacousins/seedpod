@@ -1,6 +1,6 @@
 [project]
 name = "seedpod"
-version = "2.1.0"
+version = "2.2.0"
 description = "Control plane for K3s-based ephemeral deployment environments"
 readme = "README.md"
 license = { text = "MIT" }

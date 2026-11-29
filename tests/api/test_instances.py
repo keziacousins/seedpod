@@ -188,7 +188,7 @@ async def test_the_template_list_shows_configured_providers_and_hides_internals(
     (template,) = response.json()["templates"]  # "remote" is digitalocean, which is not configured here
     assert {k: v for k, v in template.items() if k != "sizes"} == {
         "name": "ubuntu", "provider": "fake", "region": None, "lease_seconds": 3600, "max_lifetime_seconds": 7200,
-        "environment": None, "secrets": [],
+        "environment": None, "secrets": [], "description": None,
     }
     assert template["sizes"][0] == {"name": "small", "vcpu": 2, "memory_mb": 2048, "disk_gb": None, "hourly_price": 0.5}
     assert not {"image", "entrypoint", "ssh_user", "provider_size"} & (template.keys() | template["sizes"][0].keys())
@@ -259,3 +259,44 @@ async def test_a_template_without_secrets_allows_none(app, client):
     headers, _ = await _key(app)
     response = await client.post("/api/instances", headers=headers, json=_body(secrets=["GH_TOKEN"]))
     assert response.status_code == 422 and "does not allow" in response.text
+
+
+# --- what the requester needs to get in (login, secrets_dir, the guide) ------------------------
+
+
+async def test_get_tells_the_requester_how_to_log_in_once_there_is_an_address(app, client):
+    headers, key_id = await _key(app)
+    await _insert(app, "i1", "box", owner=key_id, status="active", address="203.0.113.7",
+                  secret_names=("TAILSCALE_AUTHKEY", "GH_TOKEN"))
+    await _insert(app, "i2", "plain", owner=key_id, status="active", address="203.0.113.8")
+    await _insert(app, "i3", "early", owner=key_id, status="provisioning")
+    box = (await client.get("/api/instances/box", headers=headers)).json()
+    assert box["login"] == {
+        "user": "agent", "address": "203.0.113.7", "command": "ssh agent@203.0.113.7", "tailnet_host": "spi-box",
+    }
+    assert box["secrets_dir"] == "/run/seedpod/secrets"
+    assert (await client.get("/api/instances/plain", headers=headers)).json()["login"]["tailnet_host"] is None
+    assert (await client.get("/api/instances/early", headers=headers)).json()["login"] is None  # no address yet
+
+
+async def test_the_login_user_is_the_templates(app, client):
+    app.instance_templates = {"ubuntu": TEMPLATES["ubuntu"].model_copy(update={"login_user": "dev"})}
+    headers, key_id = await _key(app)
+    await _insert(app, "i1", "box", owner=key_id, status="active", address="203.0.113.7")
+    assert (await client.get("/api/instances/box", headers=headers)).json()["login"]["command"] == "ssh dev@203.0.113.7"
+
+
+async def test_the_guide_is_served_to_any_instances_reader(app, client):
+    headers, _ = await _key(app, permissions=("instances:read",))
+    body = (await client.get("/api/instance-guide", headers=headers)).json()
+    assert "/run/seedpod/secrets" in body["guide"] and "seedpodctl instances create" in body["guide"]
+    assert body["version"]
+    other, _ = await _key(app, "x", permissions=("clusters:read",))
+    assert (await client.get("/api/instance-guide", headers=other)).status_code == 403
+
+
+async def test_a_template_description_is_listed(app, client):
+    app.instance_templates = {"ubuntu": TEMPLATES["ubuntu"].model_copy(update={"description": "for tests"})}
+    headers, _ = await _key(app, permissions=("instances:read",))
+    (template,) = (await client.get("/api/instance-templates", headers=headers)).json()["templates"]
+    assert template["description"] == "for tests"
