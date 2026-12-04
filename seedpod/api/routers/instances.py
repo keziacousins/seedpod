@@ -14,6 +14,7 @@ names are stored. No response carries ``known_hosts``, ``ssh_public_key`` or ``r
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from datetime import timedelta
 from typing import Annotated, Any
 
@@ -22,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from seedpod.api.auth import require_permission
 from seedpod.api.deps import get_app
+from seedpod.api.instance_guide import INSTANCE_GUIDE
 from seedpod.core.environment_scope import check_environment, environment_admits
 from seedpod.core.errors import PermanentError
 from seedpod.core.events import (
@@ -30,9 +32,15 @@ from seedpod.core.events import (
     InstanceRenewRequested,
 )
 from seedpod.core.instance_limits import refusal
-from seedpod.core.instance_template import SECRET_NAME, build_boot_payload
+from seedpod.core.instance_template import (
+    SECRET_NAME,
+    SECRETS_DIR,
+    InstanceTemplate,
+    build_boot_payload,
+)
 from seedpod.core.machine import InvalidTransition
 from seedpod.data.repositories import ApiKeyRow, InstanceRow
+from seedpod.version import seedpod_version
 
 __all__ = ["router"]
 
@@ -42,6 +50,7 @@ router = APIRouter(tags=["instances"])
 # joined by single hyphens, at most 40 characters and a `-{8 characters}` suffix. A slug is part of
 # a tart VM name and a command line, so a request may not use anything wider.
 _SLUG = r"^[a-z0-9]+(-[a-z0-9]+)*$"  # pydantic searches, so the anchors are needed
+TAILNET_SECRET = "TAILSCALE_AUTHKEY"  # the one secret the entrypoint consumes to join (DR-0059 decision 3)
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
@@ -82,7 +91,22 @@ def _iso(value) -> str | None:
     return value.isoformat() if value is not None else None
 
 
-def _serialize(row: InstanceRow) -> dict[str, Any]:
+def _login(row: InstanceRow, templates: Mapping[str, InstanceTemplate]) -> dict[str, Any] | None:
+    """How the requester gets in: the image's user at the VM's address, with the key it sent. Also
+    the tailnet name, when the VM was asked to join. None until the VM has an address."""
+    if row.address is None or row.status == "destroyed":
+        return None
+    template = templates.get(row.template)
+    user = template.login_user if template is not None else "agent"
+    return {
+        "user": user,
+        "address": row.address,
+        "command": f"ssh {user}@{row.address}",
+        "tailnet_host": f"spi-{row.slug}" if TAILNET_SECRET in row.secret_names else None,
+    }
+
+
+def _serialize(row: InstanceRow, templates: Mapping[str, InstanceTemplate] | None = None) -> dict[str, Any]:
     return {
         "id": row.id,
         "slug": row.slug,
@@ -104,6 +128,10 @@ def _serialize(row: InstanceRow) -> dict[str, Any]:
         "updated_at": _iso(row.updated_at),
         "destroyed_at": _iso(row.destroyed_at),
         "secrets": list(row.secret_names),  # names only
+        # Each named secret is the file {secrets_dir}/{NAME} on the VM, readable by the login user only.
+        # It is not in the environment: `GET /api/instance-guide` says how to use it.
+        "secrets_dir": SECRETS_DIR,
+        "login": _login(row, templates or {}),
     }
 
 
@@ -184,7 +212,7 @@ async def create_instance(
         event = InstanceCreateRequested(at=now, actor=f"api:{api_key.username}")
         await app.dispatcher.apply("instance", row.id, event, record=row, tx=tx)
         row = app.repos.instances.get(tx, row.id)
-    return _serialize(row)
+    return _serialize(row, app.instance_templates)
 
 
 @router.get("/instance-templates")
@@ -199,7 +227,7 @@ async def list_instance_templates(
             {
                 "name": name, "provider": t.provider, "region": t.region, "lease_seconds": t.lease_seconds,
                 "max_lifetime_seconds": t.max_lifetime_seconds,
-                "environment": t.environment, "secrets": list(t.secrets),
+                "environment": t.environment, "secrets": list(t.secrets), "description": t.description,
                 "sizes": [
                     {"name": n, "vcpu": z.vcpu, "memory_mb": z.memory_mb, "disk_gb": z.disk_gb, "hourly_price": z.hourly_price}
                     for n, z in t.sizes.items()
@@ -211,6 +239,15 @@ async def list_instance_templates(
     }
 
 
+@router.get("/instance-guide")
+async def instance_guide(
+    request: Request, api_key=Depends(require_permission("instances:read"))  # noqa: B008
+) -> dict[str, Any]:
+    """How to use an instance, served by the running seedpod so it matches its version. For the
+    agents of every project, which cannot all read this repository."""
+    return {"version": seedpod_version(), "guide": INSTANCE_GUIDE}
+
+
 @router.get("/instances")
 async def list_instances(
     request: Request, api_key=Depends(require_permission("instances:read"))  # noqa: B008
@@ -219,7 +256,7 @@ async def list_instances(
     async with app.uow() as tx:
         rows = app.repos.instances.list_all(tx)
     rows = [r for r in rows if _owns(api_key, r) and environment_admits(api_key.environment, r.environment)]
-    return {"instances": [_serialize(r) for r in rows]}
+    return {"instances": [_serialize(r, app.instance_templates) for r in rows]}
 
 
 @router.get("/instances/{id_or_slug}")
@@ -228,7 +265,7 @@ async def get_instance(
 ) -> dict[str, Any]:
     app = get_app(request)
     async with app.uow() as tx:
-        return _serialize(_in_scope(app, tx, api_key, id_or_slug))
+        return _serialize(_in_scope(app, tx, api_key, id_or_slug), app.instance_templates)
 
 
 @router.get("/instances/{id_or_slug}/audit")
@@ -261,7 +298,7 @@ async def _command(app: Any, api_key: ApiKeyRow, id_or_slug: str, event_type: ty
             )
         except InvalidTransition as exc:
             raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
-        return _serialize(app.repos.instances.get(tx, row.id))
+        return _serialize(app.repos.instances.get(tx, row.id), app.instance_templates)
 
 
 @router.post("/instances/{id_or_slug}/renew")

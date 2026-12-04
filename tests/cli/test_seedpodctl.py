@@ -346,6 +346,16 @@ async def test_instances_round_trip_reads_the_key_file_on_the_client_side(app, t
     assert parse(["instances", "renew", "box"]).func is cli._instances_renew
 
 
+async def test_instances_guide_prints_the_servers_guide_as_text(app, capsys):
+    _, plaintext = await app.services.api_keys.create_api_key(
+        username="dev", environment="all", permissions=["instances:read"]
+    )
+    async with _client_for(app, api_key=plaintext) as client:
+        assert await cli._instances_guide(client, cli.build_parser().parse_args(["instances", "guide"])) is None
+    out = capsys.readouterr().out
+    assert out.startswith("# Seedpod instances") and "/run/seedpod/secrets" in out
+
+
 async def test_instances_templates_lists_what_create_accepts(app):
     from tests.api.test_instances import _WITH_SECRETS, TEMPLATES
 

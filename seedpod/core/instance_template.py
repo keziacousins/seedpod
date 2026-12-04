@@ -21,6 +21,7 @@ __all__ = [
     "BOOT_PAYLOAD_PATH",
     "InstanceSize",
     "InstanceTemplate",
+    "SECRETS_DIR",
     "SECRET_NAME",
     "build_boot_payload",
     "validate_entrypoint",
@@ -43,6 +44,9 @@ _SSH_KEY = re.compile(
 # These two reach a command line as arguments, so neither may start with `-`.
 _SSH_USER = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
 _IMAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@-]*")
+# Where the base image's entrypoint writes each boot secret, as /run/seedpod/secrets/{NAME} (DR-0057
+# decision 4). Seedpod reports it to the requester; it never writes there itself.
+SECRETS_DIR = "/run/seedpod/secrets"
 # A boot secret's name: it becomes a file name, /run/seedpod/secrets/{NAME}, so it stays plain.
 SECRET_NAME = r"^[A-Z][A-Z0-9_]{0,63}$"
 _SECRET_NAME = re.compile(SECRET_NAME)
@@ -110,9 +114,13 @@ class InstanceTemplate(BaseModel):
     # secrets names the one environment it may boot in, so its image never gets another project's.
     secrets: tuple[Annotated[str, Field(pattern=SECRET_NAME)], ...] = ()
     environment: str | None = None
+    # What the requester logs in as: the image's user, not `ssh_user` (seedpod's boot login).
+    login_user: str = "agent"
+    # Shown by `GET /api/instance-templates`, for notes from the config repository.
+    description: str | None = Field(default=None, max_length=2000)
 
     _entrypoint_is_safe = field_validator("entrypoint")(validate_entrypoint)
-    _ssh_user_is_safe = field_validator("ssh_user")(_validate_ssh_user)
+    _ssh_user_is_safe = field_validator("ssh_user", "login_user")(_validate_ssh_user)
     _image_is_safe = field_validator("image")(_validate_image)
 
     @model_validator(mode="after")

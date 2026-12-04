@@ -281,6 +281,9 @@ class SeedpodClient:
     async def list_instance_templates(self) -> Any:
         return await self._request("GET", "/api/instance-templates")
 
+    async def instance_guide(self) -> Any:
+        return await self._request("GET", "/api/instance-guide")
+
     async def get_instance(self, instance_id: str) -> Any:
         return await self._request("GET", f"/api/instances/{instance_id}")
 
