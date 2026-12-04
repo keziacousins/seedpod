@@ -3,7 +3,7 @@ title: Changelog — what each seedpod release changes, and the config changes i
 type: reference
 status: active
 created: 2026-11-29
-updated: 2026-11-29
+updated: 2026-12-04
 ---
 
 # Changelog
@@ -11,7 +11,7 @@ updated: 2026-11-29
 Releases follow semver (DR-0060). The public surface is the HTTP API, seedpodctl, and the config
 repository's format. Each entry has a **Config changes** section: start an upgrade there.
 
-## 2.2.0 — unreleased
+## 2.2.0 — 2026-12-04
 
 ### Added
 - `instances get`, `create` and `list` return a `login` block: the user, the address, a ready
