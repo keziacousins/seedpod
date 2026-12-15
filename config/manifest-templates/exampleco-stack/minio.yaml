@@ -20,8 +20,13 @@ spec:
     spec:
       containers:
         - name: minio
-          image: "minio/minio:latest"
-          command: ["minio", "server", "/data", "--console-address", ":9001"]
+          # pgsty/silo is a maintained fork of MinIO. MinIO removed minio/minio from
+          # Docker Hub on 2026-09-11, so that image can no longer be pulled. The fork
+          # uses the same environment variables and the same S3 API. Its binary is
+          # `silo`, not `minio`: `command:` replaces the image entrypoint, so the
+          # binary name here must change together with the image.
+          image: "pgsty/silo:latest"
+          command: ["silo", "server", "/data", "--console-address", ":9001"]
           ports:
             - containerPort: 9000
               name: api
