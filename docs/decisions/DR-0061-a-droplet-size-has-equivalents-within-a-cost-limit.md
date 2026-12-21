@@ -1,15 +1,15 @@
 ---
 title: DR-0061 — a droplet size has equivalents, and a cost limit decides which ones seedpod may use
 type: decision
-status: proposal
+status: active
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-21
 ---
 
 # DR-0061: a droplet size has equivalents within a cost limit
 
-**Status: PROPOSAL — drafted 2026-12-17. Not yet agreed with Kezia.** When it is ratified, it
-amends DR-0056 decision 2.
+**Status: ACTIVE — accepted by Kezia, 2026-12-21.** It amends DR-0056 decision 2. Decision 4 was made
+clearer when the build started: see the note there.
 
 ## Context
 
@@ -21,6 +21,7 @@ DigitalOcean sometimes stops offering a size in a region for some hours. It then
 - This happened before. On 2026-11-13 the regular `s-4vcpu-8gb` went away in ams3, fra1 and nyc3, and
   the mapping was changed by hand to `s-4vcpu-8gb-intel`. On 2026-11-26 fra1 refused the Intel size
   and offered the regular one again. The mapping was changed back by hand.
+- On 2026-12-21 at 10:26 UTC, ams3 refused `s-4vcpu-8gb` again. Two instances failed.
 - In each case an equivalent size was on offer in the same region. On 2026-12-17 ams3 offered
   `s-4vcpu-8gb-amd` and `s-4vcpu-8gb-intel`: 4 vCPU, 8 GB, 160 GB disk, at $56 a month
   against $48.
@@ -54,12 +55,21 @@ allows $48 → $56 (+16.7 %).
 
 **4. Selection happens inside one create command.** After the adopt check:
 
-1. One `GET /v2/sizes`. Seedpod keeps the candidates that are `available`, list the region, pass
-   decision 2 and pass decision 3. The order of the list stays.
-2. One `POST /v2/droplets` per kept candidate, in order. A 422 moves to the next candidate. Any other
+1. One `POST /v2/droplets` for the preferred size, as now. If it succeeds, there is no other request.
+2. On a 422, and only if the size has equivalents: one `GET /v2/sizes`. Seedpod keeps the
+   equivalents that are `available`, list the region, pass decision 2 and pass decision 3. The order
+   of the list stays. If the list does not contain the preferred size, there is nothing to compare
+   with, so no equivalent is kept.
+3. One `POST /v2/droplets` per kept equivalent, in order. A 422 moves to the next one. Any other
    failure is classified as it is now, and selection stops.
-3. If every candidate is refused, the command fails with `PermanentError(CAPACITY)`. The message
-   names each size tried and DigitalOcean's answer to each.
+4. If every size is refused or skipped, the command fails with `PermanentError(CAPACITY)`. The message
+   names each size, and DigitalOcean's answer or the reason it was skipped. If the `GET` fails, the
+   command fails with the preferred size's CAPACITY error, and the message says that the sizes could
+   not be read.
+
+*Note, 2026-12-21.* The proposal read the sizes first and filtered the preferred size too. That
+contradicted "behavior is the same as now" below: the size lists are not reliable, so a wrong list
+could stop a create that works today. The preferred size is now always tried, whatever the list says.
 
 This is not a retry loop. Each request is different. A 422 creates no droplet, so the next request
 cannot make a second one. The list bounds the number of requests. There is no sleep. Retrying the
@@ -99,13 +109,15 @@ later admission checks use that price.
   a limit.
 - A cluster can cost more than its mapping's first entry suggests, up to the limit. The progress
   event and the stored size make this visible.
-- Each create makes one more request (`GET /v2/sizes`), and up to one more `POST` per equivalent.
+- A create whose preferred size is accepted makes no extra request. One that is refused makes one more
+  `GET /v2/sizes`, and up to one more `POST` per equivalent.
 - The conformance suite gets a new case, C-26, on the fake DigitalOcean API: preferred size refused
   and an equivalent used; a candidate over the cost limit skipped; a smaller candidate skipped; a
-  size listed by the region but refused; every candidate refused.
-- The shipped mapping `"4,16": "c-4"` is wrong: `c-4` has 8 GB. Under decision 2 it would always be
-  skipped. It must be corrected in the same change.
-- Seam C and `config/providers/digitalocean.yml` are edited in place when this is ratified.
+  size listed by the region but refused; every candidate refused; the preferred size accepted with no
+  extra request.
+- The shipped mapping `"4,16": "c-4"` is wrong: `c-4` has 8 GB. It must be
+  corrected in the same change.
+- Seam C and `config/providers/digitalocean.yml` are edited in place in the same change.
 
 ## Not decided here
 
