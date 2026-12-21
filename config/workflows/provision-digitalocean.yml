@@ -52,7 +52,8 @@ steps:
                                        # TAG lookup -- tolerant of "never created". Closes C1.
     emit:                             #
       event: InfraAllocated           # persists resource_ids onto the cluster record via
-      payload: {resource_ids: {from: create.resource_ids}}   # Pillar 1, same tx as step success
+      payload: {resource_ids: {from: create.resource_ids},   # Pillar 1, same tx as step success;
+                provider_size: {from: create.provider_size}} # DR-0061: and the droplet size used -> provider_config.size
     # Output: resource_ids: Mapping[str, str]      # was droplet_id: str -- aligned with
     #                                              # Seam C InstanceCreated.resource_ids
 

@@ -100,7 +100,7 @@ from uuid import uuid4
 
 import httpx
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from seedpod.api.factory import create_api
 from seedpod.app.app import App, Services
@@ -116,6 +116,12 @@ from seedpod.app.services import (
 from seedpod.core.clock import Clock, SystemClock
 from seedpod.core.instance_limits import InstanceLimits
 from seedpod.core.instance_template import InstanceTemplate
+from seedpod.core.size_selection import (
+    normalize_size_mapping,
+    parse_size_fallback,
+    price_increase_percent,
+    within_price_limit,
+)
 from seedpod.data.database import Database
 from seedpod.data.repositories import (
     ApiKeyRepository,
@@ -217,6 +223,8 @@ __all__ = [
     "load_enabled_providers",
     "load_workflow_definitions",
     "InvalidK3sVersion",
+    "InvalidInstanceTemplate",
+    "InvalidProviderConfig",
     "MissingGithubOrganization",
 ]
 
@@ -380,7 +388,12 @@ def build_app(
         config.config_dir, config.snapshot_storage_path,
     )
     ssh_identities = _ssh_identities(config)
-    instance_templates = load_instance_templates(config.config_dir / "instance-templates")
+    instance_templates = load_instance_templates(
+        config.config_dir / "instance-templates",
+        max_price_increase_percent=_size_fallback_percent(
+            _load_yaml(config.config_dir / "providers" / "digitalocean.yml") or {}
+        ),
+    )
     # One SecretService: the API's, and `instance.boot`'s for boot secrets by name (DR-0057 decision 6).
     secret_service = SecretService(crypto, secrets_repo, secret_audits_repo, uow, clock)
     steps = _build_step_registry(
@@ -554,7 +567,23 @@ def _load_yaml(path: Path) -> Mapping[str, Any] | None:
         return yaml.safe_load(f) or {}
 
 
+class InvalidProviderConfig(RuntimeError):
+    """A value in ``config/providers/*.yml`` that cannot be used (DR-0061: a bad ``node_size_mapping`` entry or
+    ``size_fallback``). A boot failure, like ``InvalidK3sVersion``: the alternative is a failed create."""
+
+
+def _size_fallback_percent(raw: Mapping[str, Any]) -> float:
+    try:
+        return parse_size_fallback(raw.get("size_fallback"))
+    except ValueError as exc:
+        raise InvalidProviderConfig(f"config/providers/digitalocean.yml: {exc}") from exc
+
+
 def _digitalocean_config(config: AppConfig, raw: Mapping[str, Any]) -> DigitalOceanConfig:
+    try:
+        node_sizes = normalize_size_mapping(raw.get("node_size_mapping"))
+    except ValueError as exc:
+        raise InvalidProviderConfig(f"config/providers/digitalocean.yml: {exc}") from exc
     defaults = raw.get("defaults", {}) or {}
     vpc = raw.get("vpc_config", {}) or {}
     firewall = raw.get("firewall_config", {}) or {}
@@ -566,7 +595,8 @@ def _digitalocean_config(config: AppConfig, raw: Mapping[str, Any]) -> DigitalOc
         api_token=config.digitalocean_token or "",
         project_id=raw.get("project_id"),
         region_mapping=raw.get("region_mapping") or {},
-        node_size_mapping=raw.get("node_size_mapping") or {},
+        node_size_mapping=node_sizes,
+        size_fallback_max_price_increase_percent=_size_fallback_percent(raw),
         default_region=defaults.get("region", "ams3"),
         default_droplet_size=defaults.get("droplet_size", "s-2vcpu-4gb"),
         default_image=defaults.get("image", "ubuntu-22-04-x64"),
@@ -997,13 +1027,56 @@ def _build_step_registry(
     )
 
 
-def load_instance_templates(directory: Path) -> dict[str, InstanceTemplate]:
+class InvalidInstanceTemplate(ValueError):
+    """A template file that cannot be used. The message starts with the file name."""
+
+
+def load_instance_templates(directory: Path, *, max_price_increase_percent: float = 0.0) -> dict[str, InstanceTemplate]:
     """``config/instance-templates/{name}.yml`` -> ``{name: template}``. A missing directory is no
-    templates. A malformed file raises at boot, like a bad k3s version, not mid-provision."""
-    return {
-        path.stem: InstanceTemplate.model_validate(_load_yaml(path))
-        for path in sorted(directory.glob("*.yml"))
-    }
+    templates. A malformed file raises at boot, like a bad k3s version, not mid-provision, and the error
+    names the file.
+
+    DR-0061 decision 6: a size's ``equivalents`` are checked here against the provider's cost limit
+    (``max_price_increase_percent``, from ``size_fallback`` in ``config/providers/digitalocean.yml``),
+    because the template alone does not know it. One that costs more is refused, and the error names the
+    file, the size and the equivalent. The default, 0, admits only an equal or lower price."""
+    templates: dict[str, InstanceTemplate] = {}
+    for path in sorted(directory.glob("*.yml")):
+        try:
+            template = InstanceTemplate.model_validate(_load_yaml(path))
+            _check_equivalent_prices(template, max_price_increase_percent)
+        except ValidationError as exc:
+            raise InvalidInstanceTemplate(f"{path.name}: {_template_problems(exc)}") from exc
+        except ValueError as exc:  # our own error, from the price check
+            raise InvalidInstanceTemplate(f"{path.name}: {exc}") from exc
+        templates[path.stem] = template
+    return templates
+
+
+def _template_problems(exc: ValidationError) -> str:
+    """pydantic's errors as one short line each: where, and what. No input echoed, no link."""
+    problems = []
+    for error in exc.errors(include_url=False, include_input=False, include_context=False):
+        where = ".".join(str(part) for part in error["loc"])
+        what = error["msg"].removeprefix("Value error, ")
+        problems.append(f"{where}: {what}" if where else what)
+    return "; ".join(problems)
+
+
+def _check_equivalent_prices(template: InstanceTemplate, max_price_increase_percent: float) -> None:
+    for name, size in template.sizes.items():
+        if not size.equivalents or size.hourly_price is None:
+            continue  # the template's own validator refuses the second case
+        for equivalent in size.equivalents:
+            if not within_price_limit(size.hourly_price, equivalent.hourly_price, max_price_increase_percent):
+                increase = price_increase_percent(size.hourly_price, equivalent.hourly_price)
+                shown = f" (+{increase:.2f} %)" if increase is not None else ""
+                raise InvalidInstanceTemplate(
+                    f"size {name!r}: the equivalent {equivalent.provider_size!r} costs {equivalent.hourly_price:g} an "
+                    f"hour against {size.hourly_price:g} for {size.provider_size!r}{shown}, over the limit of "
+                    f"{max_price_increase_percent:g} % (size_fallback.max_price_increase_percent in "
+                    f"config/providers/digitalocean.yml)"
+                )
 
 
 class _EnvironmentsFile(BaseModel):

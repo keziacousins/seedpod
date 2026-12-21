@@ -11,8 +11,9 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import text
 
+from seedpod.core.events import InstanceResourcesAllocated
 from seedpod.core.instance_limits import InstanceLimits
-from seedpod.core.instance_template import InstanceSize, InstanceTemplate
+from seedpod.core.instance_template import InstanceSize, InstanceTemplate, SizeEquivalent
 from tests.runtime.conftest import NOW, make_instance_row, make_owner_key
 
 KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA user@host"
@@ -120,6 +121,83 @@ async def test_a_limit_is_429_naming_it_and_leaves_no_row(app, client, existing,
         return
     assert response.status_code == 429 and expected in response.json()["detail"]
     assert len(await _all(app, "SELECT id FROM instances")) == 1
+
+
+# --- DR-0061 decision 6: admission counts the highest price of a size and its equivalents ---------------------
+
+# `model_construct` skips the validator that keeps equivalents to a digitalocean template: this app has only
+# the `fake` provider, and admission reads nothing but the size.
+_EQUIVALENT_SIZES = {
+    "small": InstanceSize(
+        vcpu=2, memory_mb=2048, hourly_price=0.5, provider_size="s-2vcpu-4gb",
+        equivalents=(SizeEquivalent(provider_size="s-2vcpu-4gb-amd", hourly_price=0.6),),
+    )
+}
+
+
+@pytest.fixture
+def equivalents_app(app):
+    app.instance_templates = {
+        "ubuntu": InstanceTemplate.model_construct(
+            provider="fake", image="img", ssh_user="admin", entrypoint="/opt/boot", sizes=_EQUIVALENT_SIZES,
+            region=None, lease_seconds=3600, max_lifetime_seconds=7200, secrets=(), environment=None,
+            login_user="agent", description=None,
+        )
+    }
+    return app
+
+
+async def test_admission_counts_the_highest_price_and_the_row_holds_it_until_the_create_reports_the_real_one(
+    equivalents_app, client
+):
+    app = equivalents_app
+    headers, _ = await _key(app)
+    body = (await client.post("/api/instances", headers=headers, json=_body())).json()
+    assert body["hourly_price"] == 0.6  # the dearer equivalent: the create may use it
+    assert (await client.get(f"/api/instances/{body['id']}", headers=headers)).json()["hourly_price"] == 0.6
+
+    # The create then reports the size it made and the template's price for it, through Dispatcher.apply().
+    await app.dispatcher.apply(
+        "instance", body["id"],
+        InstanceResourcesAllocated(
+            at=app.clock.now(), actor="engine:run:r1", resource_ids={"droplet_id": "9"},
+            provider_size="s-2vcpu-4gb", hourly_price=0.5,
+        ),
+    )
+    shown = (await client.get(f"/api/instances/{body['id']}", headers=headers)).json()
+    assert shown["hourly_price"] == 0.5 and "provider_size" not in shown  # a template's internals stay in the config
+    assert [i["hourly_price"] for i in (await client.get("/api/instances", headers=headers)).json()["instances"]] == [0.5]
+
+
+async def test_a_spend_limit_sees_the_admitted_price_of_a_live_instance_until_its_real_price_is_recorded(
+    equivalents_app, client
+):
+    """The race: one instance admitted at 0.6 has not made its droplet yet. A second must be counted against 0.6,
+    not against the 0.5 it may turn out to cost, or two requests could together pass a limit one should not."""
+    app = equivalents_app
+    headers, _ = await _key(app)
+    app.instance_limits = InstanceLimits.model_validate({"per_provider": {"fake": {"hourly_spend": 1.15}}})
+    first = (await client.post("/api/instances", headers=headers, json=_body(slug="one"))).json()
+    refused = await client.post("/api/instances", headers=headers, json=_body(slug="two"))
+    assert refused.status_code == 429 and "per_provider.hourly_spend" in refused.json()["detail"]  # 0.6 + 0.6 > 1.15
+
+    await app.dispatcher.apply(
+        "instance", first["id"],
+        InstanceResourcesAllocated(
+            at=app.clock.now(), actor="engine:run:r1", resource_ids={"droplet_id": "9"},
+            provider_size="s-2vcpu-4gb", hourly_price=0.5,
+        ),
+    )
+    assert (await client.post("/api/instances", headers=headers, json=_body(slug="two"))).status_code == 201  # 0.5 + 0.6
+
+
+async def test_the_limit_refuses_a_size_whose_equivalent_alone_would_break_it(equivalents_app, client):
+    app = equivalents_app
+    headers, _ = await _key(app)
+    app.instance_limits = InstanceLimits.model_validate({"per_key": {"hourly_spend": 0.55}})  # 0.5 passes, 0.6 does not
+    response = await client.post("/api/instances", headers=headers, json=_body())
+    assert response.status_code == 429 and "per_key.hourly_spend" in response.json()["detail"]
+    assert await _all(app, "SELECT id FROM instances") == []
 
 
 async def test_a_key_sees_only_its_own_instances_and_a_wildcard_key_sees_all(app, client):

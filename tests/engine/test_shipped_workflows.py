@@ -165,7 +165,7 @@ def test_provision_digitalocean_head_shrinks_to_cluster_id_per_conflict_10():
     assert create_step.id == "create"
     assert create_step.uses == "infra.create_instance"
     assert create_step.emit.event == "InfraAllocated"
-    assert set(create_step.emit.payload) == {"resource_ids"}
+    assert set(create_step.emit.payload) == {"resource_ids", "provider_size"}  # DR-0061: and the size used
 
 
 def test_provision_digitalocean_known_hosts_threaded_per_conflict_14():
@@ -328,3 +328,28 @@ def test_vendor_prefixed_verbs_appear_only_in_their_own_providers_workflow(path:
                 f"{path.name}:{step.id} uses vendor-prefixed verb {step.uses!r}, "
                 f"which P7 permits only in {expected_file!r}"
             )
+
+
+# ---------------------------------------------------------------------------
+# DR-0061: an instance workflow file from before the release is refused at startup, not silently ignored.
+# ---------------------------------------------------------------------------
+
+_DR_0061_PARAMS = ",\n           equivalents: {from: spec.equivalents}, size_prices: {from: spec.size_prices}"
+
+
+@pytest.mark.parametrize("name", ["provision-instance-digitalocean.yml", "provision-instance-tart.yml"])
+def test_an_instance_workflow_without_the_equivalents_params_is_refused(name):
+    """`instance.create` requires `equivalents` and `size_prices`: a template's equivalents would otherwise do nothing,
+    and nobody would see it. The refusal is the `WorkflowMismatch` an operator already knows (DR-0060 decision 5)."""
+    text = (WORKFLOWS_DIR / name).read_text()
+    old = text.replace(_DR_0061_PARAMS, "")
+    assert old != text
+    with pytest.raises(ConfigError, match=r"V2.*missing required Params keys: \['equivalents', 'size_prices'\]"):
+        load_workflow(old, _registry())
+
+
+def test_the_shipped_digitalocean_instance_workflow_records_the_size_and_price_the_create_reports():
+    wf = _load(WORKFLOWS_DIR / "provision-instance-digitalocean.yml")
+    create = next(s for s in wf.steps if getattr(s, "id", None) == "create")
+    assert create.emit.event == "InstanceResourcesAllocated"
+    assert set(create.emit.payload) == {"resource_ids", "provider_size", "hourly_price"}

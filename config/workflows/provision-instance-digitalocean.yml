@@ -2,6 +2,8 @@
 #
 # The same steps as provision-instance-tart.yml. `create` first makes sure the tag firewall
 # `seedpod-instances` exists, then makes the droplet spi-{slug} with the template's size, region and image.
+# If DigitalOcean refuses the template's size, `create` tries its `equivalents` in order (DR-0061), and
+# records the size it made and the template's price for it.
 # on_failure: compensate, so a failure or cancel after `create` destroys the droplet by its recorded id, or
 # by its tag instance-uuid:{id} if no id was recorded. InstanceProvisionFailed fires after that.
 # instance.boot is last: after the host key is captured, never retried, never replayed after a crash.
@@ -26,11 +28,13 @@ steps:
     with: {provider: {from: spec.provider}, instance_id: {from: run.instance_id}, slug: {from: spec.slug},
            image: {from: spec.image}, vcpu: {from: spec.vcpu}, memory_mb: {from: spec.memory_mb},
            disk_gb: {from: spec.disk_gb},
-           provider_size: {from: spec.provider_size}, region: {from: spec.region}}
+           provider_size: {from: spec.provider_size}, region: {from: spec.region},
+           equivalents: {from: spec.equivalents}, size_prices: {from: spec.size_prices}}
     timeout_seconds: 120
-    emit:
+    emit:                             # the ids, and (DR-0061) the size made and the template's price for it
       event: InstanceResourcesAllocated
-      payload: {resource_ids: {from: create.resource_ids}}
+      payload: {resource_ids: {from: create.resource_ids}, provider_size: {from: create.provider_size},
+                hourly_price: {from: create.hourly_price}}
 
   - id: vm                            # probe the droplet until it is active with a public address
     uses: infra.await_instance
