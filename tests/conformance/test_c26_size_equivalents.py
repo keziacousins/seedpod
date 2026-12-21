@@ -299,7 +299,7 @@ async def test_a_droplet_limit_422_tries_the_equivalents_and_fails_the_same_way(
 # ---- failures that are not a 422 ----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("status", [500, 401, 429])
+@pytest.mark.parametrize("status", [500, 401, 403, 429])
 async def test_the_size_list_failing_after_a_422_fails_with_capacity_and_says_the_sizes_could_not_be_read(status):
     backend = FakeDigitalOceanBackend()
     refused_by_the_api_with_a_422(backend)
@@ -307,7 +307,8 @@ async def test_the_size_list_failing_after_a_422_fails_with_capacity_and_says_th
     with pytest.raises(PermanentError) as err:
         await drain(provider(backend, limit=500), instance())
     assert err.value.code == ErrorCode.CAPACITY
-    assert f"{PREFERRED}: {_MESSAGE}" in str(err.value) and "the sizes could not be read" in str(err.value)
+    assert f"{PREFERRED}: {_MESSAGE}" in str(err.value)
+    assert f"the sizes could not be read (HTTP {status})" in str(err.value)  # a 403 is a token without the scope, not a stock-out
     assert posts(backend) == [PREFERRED] and backend.droplets == {}
 
 
@@ -317,7 +318,8 @@ async def test_a_size_list_that_is_not_a_list_is_unreadable_too():
     backend.intercept = lambda r: httpx.Response(200, json={"sizes": "none"}) if r.url.path == "/v2/sizes" else None
     with pytest.raises(PermanentError) as err:
         await drain(provider(backend, limit=500), instance())
-    assert "the sizes could not be read" in str(err.value) and posts(backend) == [PREFERRED]
+    assert "the sizes could not be read (HTTP 200, but the answer is not a list of sizes)" in str(err.value)
+    assert posts(backend) == [PREFERRED]
 
 
 def _timeout_on(method: str, path: str, *, nth: int = 1):

@@ -890,10 +890,12 @@ class DigitalOceanProvider:
         if not equivalents:
             raise self._capacity_error(command, message)
 
-        sizes = await self._read_sizes(command=command)
+        sizes, unreadable = await self._read_sizes(command=command)
         if sizes is None:
+            # The status is in the message: a token without the scope to list sizes (403) is not a stock-out.
             raise self._capacity_error(
-                command, message, sizes=f"{preferred}: {message or 'refused (422)'}; the sizes could not be read, so no other size was tried"
+                command, message,
+                sizes=f"{preferred}: {message or 'refused (422)'}; the sizes could not be read ({unreadable}), so no other size was tried",
             )
         selection = select_equivalents(
             preferred=preferred, candidates=equivalents, sizes=sizes, region=region, floor_vcpus=floor_vcpus,
@@ -911,21 +913,24 @@ class DigitalOceanProvider:
         text = "; ".join(f"{slug}: {answers[slug]}" for slug in dict.fromkeys(ordered) if slug in answers)
         raise self._capacity_error(command, message, sizes=f"no size could be created in {region}: {text}")
 
-    async def _read_sizes(self, *, command: str) -> dict[str, SizeInfo] | None:
-        """``GET /sizes?per_page=200`` as ``{slug: SizeInfo}``, or ``None`` if DigitalOcean answered with
-        anything but a size list. An unreachable API raises, as everywhere."""
+    async def _read_sizes(self, *, command: str) -> tuple[dict[str, SizeInfo] | None, str]:
+        """``GET /sizes?per_page=200`` as ``({slug: SizeInfo}, "")``, or ``(None, why)`` if DigitalOcean answered
+        with anything but a size list: ``why`` is the HTTP status, or says the body was not a list. An unreachable
+        API raises, as everywhere."""
         response, body = await self._request_json(
             "GET", "/sizes?per_page=200", timeout=self.config.list_timeout_s, command=f"{command}.sizes"
         )
-        raw = body.get("sizes") if response.status_code == 200 else None
+        if response.status_code != 200:
+            return None, f"HTTP {response.status_code}"
+        raw = body.get("sizes")
         if not isinstance(raw, list):
-            return None
+            return None, "HTTP 200, but the answer is not a list of sizes"
         sizes: dict[str, SizeInfo] = {}
         for entry in raw:
             info = _size_info(entry)
             if info is not None:
                 sizes[info.slug] = info
-        return sizes
+        return sizes, ""
 
     @staticmethod
     def _substitution(preferred: str, used: str, sizes: Mapping[str, SizeInfo]) -> Progress:
