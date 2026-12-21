@@ -20,6 +20,7 @@ __all__ = [
     "BOOT_PAYLOAD_DIR",
     "BOOT_PAYLOAD_PATH",
     "InstanceSize",
+    "SizeEquivalent",
     "InstanceTemplate",
     "SECRETS_DIR",
     "SECRET_NAME",
@@ -88,6 +89,16 @@ def build_boot_payload(
     return json.dumps({"ssh_public_key": ssh_public_key, "slug": slug, "secrets": secrets}, sort_keys=True).encode()
 
 
+class SizeEquivalent(BaseModel):
+    """A droplet size that may stand in for a template size when DigitalOcean refuses the first one
+    (DR-0061 decision 6). It names its own price, so the droplet that is billed is still one the template
+    names (DR-0056 decision 2)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    provider_size: str = Field(pattern=_PROVIDER_NAME)
+    hourly_price: float = Field(ge=0, allow_inf_nan=False)
+
+
 class InstanceSize(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     vcpu: int = Field(gt=0)
@@ -95,6 +106,25 @@ class InstanceSize(BaseModel):
     disk_gb: int | None = Field(default=None, gt=0)  # None leaves the image's disk
     hourly_price: float | None = Field(default=None, ge=0)  # None: admission refuses the size (decision 6)
     provider_size: str | None = Field(default=None, pattern=_PROVIDER_NAME)  # DigitalOcean: the droplet size (DR-0056)
+    # DR-0061 decision 6, in the order to try them. DigitalOcean only. The cost limit is the provider's
+    # (`size_fallback`), so `app/factory.py` checks each price against it when the templates load.
+    equivalents: tuple[SizeEquivalent, ...] = ()
+
+    def admission_price(self) -> float | None:
+        """What admission counts before the create: the highest hourly price of the size and its equivalents
+        (DR-0061 decision 6), because the create may use any of them. ``None`` if the size has no price."""
+        if self.hourly_price is None:
+            return None
+        return max((self.hourly_price, *(e.hourly_price for e in self.equivalents)))
+
+    def price_of(self, provider_size: str | None) -> float | None:
+        """The template's own price for a droplet size it names (the size or one of its equivalents), else
+        ``None``: a droplet size the template does not name has no price here."""
+        if provider_size is None:
+            return None
+        if provider_size == self.provider_size:
+            return self.hourly_price
+        return next((e.hourly_price for e in self.equivalents if e.provider_size == provider_size), None)
 
 
 class InstanceTemplate(BaseModel):
@@ -141,4 +171,20 @@ class InstanceTemplate(BaseModel):
     def _digitalocean_sizes_are_named(self) -> InstanceTemplate:
         if self.provider == "digitalocean" and any(size.provider_size is None for size in self.sizes.values()):
             raise ValueError("a digitalocean template names a provider_size for every size (DR-0056)")
+        return self
+
+    @model_validator(mode="after")
+    def _equivalents_are_digitalocean_priced_and_distinct(self) -> InstanceTemplate:
+        """DR-0061 decision 6. The price limit is the provider's, so ``app/factory.py`` checks that one."""
+        for name, size in self.sizes.items():
+            if not size.equivalents:
+                continue
+            if self.provider != "digitalocean":
+                raise ValueError(f"size {name!r}: equivalents are for a digitalocean template, not {self.provider!r}")
+            if size.hourly_price is None:
+                raise ValueError(f"size {name!r}: a size with equivalents names its own hourly_price (DR-0061)")
+            slugs = [size.provider_size, *(e.provider_size for e in size.equivalents)]
+            repeated = sorted({slug for slug in slugs if slugs.count(slug) > 1})
+            if repeated:
+                raise ValueError(f"size {name!r}: {repeated} is named twice among provider_size and its equivalents")
         return self
