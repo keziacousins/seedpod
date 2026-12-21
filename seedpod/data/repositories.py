@@ -1604,8 +1604,9 @@ class InstanceRow:
     """One ``instances`` row, shaped exactly like 0005_instances.sql -- a strict superset of
     what ``InstanceRecord`` (the pure DTO the machine transitions) carries. Used for births
     (``insert``) and every row-level read; ``InstanceRepository.load`` narrows a row to the
-    record. The columns the machine does not own (template, size, owner, price, vcpu, memory,
-    known_hosts) are written once at birth and never by ``persist``."""
+    record. The columns the machine does not own (template, size, owner, vcpu, memory) are written
+    once at birth and never by ``persist``. ``known_hosts``, ``provider_size`` and ``hourly_price``
+    are recorded later through the machine, and ``persist`` never blanks them (DR-0063)."""
 
     id: str
     slug: str
