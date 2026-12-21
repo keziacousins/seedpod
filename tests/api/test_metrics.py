@@ -220,7 +220,8 @@ async def test_a_cluster_asked_for_by_itself_has_nodes_pods_and_containers(app, 
     assert node["name"] == "node-1" and node["current"]["cpu_percent"] == 25.0 and node["series"]["t"]
     assert (pod["namespace"], pod["name"]) == ("default", "web-abc123")
     assert pod["current"] == {"cpu_millicores": 250.0, "memory_bytes": 100 * 1024**2, "swap_bytes": None}
-    assert container["name"] == "web" and container["series"]["cpu_millicores"] == [250.0]
+    assert container["name"] == "web" and container["current"]["cpu_millicores"] == 250.0
+    assert "series" not in pod and "series" not in container  # the answer must not grow with the pods
 
 
 async def test_a_pod_can_be_asked_for_alone(app, client):
@@ -229,6 +230,8 @@ async def test_a_pod_can_be_asked_for_alone(app, client):
     await app.metrics.tick()
     one = (await client.get("/api/metrics?cluster=ce&namespace=default&pod=web-abc123", headers=headers)).json()["clusters"][0]
     assert [p["name"] for p in one["pods"]] == ["web-abc123"]
+    assert one["pods"][0]["series"]["cpu_millicores"] == [250.0]  # the hour is sent for the one pod asked for
+    assert one["pods"][0]["containers"][0]["series"]["memory_bytes"] == [100 * 1024**2]
     none = (await client.get("/api/metrics?cluster=ce&namespace=default&pod=other", headers=headers)).json()["clusters"][0]
     assert none["pods"] == [] and none["nodes"]
     in_namespace = (await client.get("/api/metrics?cluster=ce&namespace=kube-system", headers=headers)).json()["clusters"][0]

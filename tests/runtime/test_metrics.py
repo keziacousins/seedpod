@@ -188,7 +188,9 @@ async def test_an_instance_that_is_not_active_is_not_read(fx, status):
 @pytest.mark.parametrize(
     "over",
     [{"address": None}, {"known_hosts": None}, {"known_hosts": ""}, {"template": "gone"}, {"provider": "other"},
-     {"address": "-oProxyCommand=x"}, {"address": "a b"}, {"address": "user@host"}, {"address": "10.0.0.5; id"}],
+     {"address": "-oProxyCommand=x"}, {"address": "a b"}, {"address": "user@host"}, {"address": "10.0.0.5; id"},
+     {"address": "fe80::1%x@evil.example"}, {"address": "fe80::1%eth0"}, {"address": "fe80::1%"}, {"address": "10.0.0.5%x"},
+     {"address": "evil.example%x"}],
 )
 async def test_an_instance_with_nothing_to_read_it_with_is_no_data_and_no_ssh_call(fx, over):
     await fx.instance(**over)
@@ -528,3 +530,102 @@ async def test_a_provider_error_is_named_by_its_code_and_never_its_text(fx, capl
     with caplog.at_level("INFO", logger="seedpod.runtime.metrics"):
         await fx.collector.tick()
     assert "PermanentError (auth)" in caplog.text and "abc123" not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# One cluster cannot take the room of the rest
+# ---------------------------------------------------------------------------
+
+
+def _many_pods(count: int, *, prefix: str = "web", containers: int = 1) -> bytes:
+    import json
+
+    return json.dumps({
+        "node": {"cpu": {"usageNanoCores": 10**9}, "memory": {"workingSetBytes": 1024}},
+        "pods": [
+            {
+                "podRef": {"name": f"{prefix}-{i}", "namespace": "default"},
+                "cpu": {"usageNanoCores": 1_000_000},
+                "containers": [{"name": f"c{j}", "cpu": {"usageNanoCores": 1_000_000}} for j in range(containers)],
+            }
+            for i in range(count)
+        ],
+    }).encode()
+
+
+async def test_a_cluster_with_many_pods_does_not_starve_a_slow_instance(uow, repos, clock, crypto):
+    """The probe that failed: max_series=1000, 500 one-container pods (1000 series), and an instance whose read
+    is slow, so that it records after the cluster."""
+    ssh_backend, kubectl_backend = FakeSshdBackend(), FakeKubectlBackend()
+    kubectl_backend.node_summaries["node-1"] = _many_pods(500)
+    slow = Counting(SshK3sProvider(SshK3sConfig(), FakeSshTransport(ssh_backend, frozenset())), delay=0.1)
+    fx = Fixture(uow, repos, clock, crypto, ssh_backend, kubectl_backend, ssh=slow, max_series=1000)
+    await fx.cluster()
+    await fx.instance()
+    await fx.instance("i2", "box-2")
+    await fx.collector.tick()
+    assert _figures(fx, ("instance", "i1"))[0] is not None and _figures(fx, ("instance", "i2"))[0] is not None
+    assert _figures(fx, ("cluster", "c1"))[0] is not None and _figures(fx, ("node", "c1", "node-1"))[0] is not None
+    workload = [k for k in fx.collector._series if k[0] in ("pod", "container")]
+    assert 0 < len(workload) <= 250  # a quarter of max_series for one cluster
+    assert len(fx.collector._series) <= 1000
+    assert fx.collector._workload_total == len(workload) and fx.collector._workload_count == {"c1": len(workload)}
+    # a container is kept only with its pod
+    for key in workload:
+        if key[0] == "container":
+            assert ("pod", *key[1:4]) in fx.collector._series
+
+
+async def test_the_workload_share_is_half_in_all_even_across_clusters(uow, repos, clock, crypto):
+    kubectl_backend = FakeKubectlBackend()
+    kubectl_backend.node_summaries["node-1"] = _many_pods(500)
+    fx = Fixture(uow, repos, clock, crypto, FakeSshdBackend(), kubectl_backend, max_series=400)
+    for i in range(4):
+        await fx.cluster(f"c{i}", f"demo-{i}")
+    await fx.instance()
+    await fx.collector.tick()
+    workload = [k for k in fx.collector._series if k[0] in ("pod", "container")]
+    assert len(workload) <= 200 and fx.collector._workload_total == len(workload)
+    assert all(_figures(fx, ("cluster", f"c{i}"))[0] is not None for i in range(4))
+    assert all(_figures(fx, ("node", f"c{i}", "node-1"))[0] is not None for i in range(4))
+    assert _figures(fx, ("instance", "i1"))[0] is not None
+
+
+async def test_pods_that_are_gone_are_dropped_first_when_a_cluster_is_full(uow, repos, clock, crypto):
+    """Jobs make new pod names all day. Series of pods that are gone make room for the ones that are there."""
+    kubectl_backend = FakeKubectlBackend()
+    fx = Fixture(uow, repos, clock, crypto, FakeSshdBackend(), kubectl_backend, max_series=80)  # 20 for one cluster
+    await fx.cluster()
+    for generation in range(6):
+        kubectl_backend.node_summaries["node-1"] = _many_pods(8, prefix=f"job{generation}")
+        await fx.collector.tick()
+        fx.clock.advance(timedelta(seconds=15))
+        workload = [k for k in fx.collector._series if k[0] in ("pod", "container")]
+        assert len(workload) <= 20 and fx.collector._workload_total == len(workload)
+        # this generation's pods are all there: they were not dropped for older ones
+        assert {(k[2], k[3]) for k in workload if k[0] == "pod"} >= {("default", f"job{generation}-{i}") for i in range(8)}
+        assert _figures(fx, ("cluster", "c1"))[0] is not None
+    assert _figures(fx, ("pod", "c1", "default", "job5-0"))[0] is not None
+
+
+async def test_a_current_pod_is_never_dropped_for_another(uow, repos, clock, crypto):
+    kubectl_backend = FakeKubectlBackend()
+    kubectl_backend.node_summaries["node-1"] = _many_pods(30, containers=0)
+    fx = Fixture(uow, repos, clock, crypto, FakeSshdBackend(), kubectl_backend, max_series=40, max_workload_series_per_cluster=10)
+    await fx.cluster()
+    await fx.collector.tick()
+    first = set(fx.collector.pod_keys("c1"))
+    assert len(first) == 10
+    fx.clock.advance(timedelta(seconds=15))
+    await fx.collector.tick()
+    assert set(fx.collector.pod_keys("c1")) == first  # the same ten: none was dropped for a name that is also current
+
+
+async def test_the_counts_stay_true_when_series_expire_and_clusters_leave(fx):
+    await fx.cluster()
+    await fx.collector.tick()
+    assert fx.collector._workload_total == 2 and fx.collector._workload_count == {"c1": 2}
+    async with fx.uow() as tx:
+        tx.execute(text("UPDATE clusters SET status = 'destroying'"))
+    await fx.collector.tick()
+    assert fx.collector._workload_total == 0 and fx.collector._workload_count == {}

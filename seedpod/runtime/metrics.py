@@ -23,7 +23,11 @@ does not add up over instances.
 host that times out) makes the next one later, not a second one concurrent. Each read has its own timeout. Every
 point carries the time the pass started.
 
-**Memory.** At most ``window`` seconds per series, and at most ``max_series`` series. A series of something
+**Memory.** At most ``window`` seconds per series, and at most ``max_series`` series. Pod and container series, whose
+number a cluster chooses, are capped on their own: half of ``max_series`` in all and a quarter for each cluster,
+and a full cluster drops the series that has gone longest without a point (a pod that is gone) to make room for a
+new name. A pod or container that is current is never dropped for another, so a new name that finds no stale series
+is not recorded. The series of instances, clusters and nodes are never evicted and never starved. A series of something
 that is no longer there (an instance that left ``active``, a pod that was deleted) is dropped, at once for an
 instance or a cluster, and when its last point leaves the window for a pod.
 
@@ -62,6 +66,7 @@ __all__ = ["MetricsCollector", "Point", "machine_columns", "workload_columns"]
 
 _log = logging.getLogger(__name__)
 
+_WORKLOAD = frozenset({"pod", "container"})
 Key = tuple[str, ...]  # ("instance", id) | ("cluster", id) | ("node", id, node) | ("pod", id, ns, pod) | ("container", id, ns, pod, container)
 
 WINDOW_SECONDS = 3600
@@ -131,6 +136,8 @@ class MetricsCollector:
         instance_timeout: float = _INSTANCE_READ_TIMEOUT_S,
         cluster_timeout: float = _CLUSTER_READ_TIMEOUT_S,
         max_series: int = _MAX_SERIES,
+        max_workload_series: int | None = None,
+        max_workload_series_per_cluster: int | None = None,
     ) -> None:
         self._uow, self._repos, self._ssh, self._kubectl, self._crypto = uow, repos, ssh, kubectl, crypto
         self._templates = templates if callable(templates) else (lambda: templates)
@@ -140,6 +147,15 @@ class MetricsCollector:
         self._concurrency = max(1, concurrency)
         self._instance_timeout, self._cluster_timeout = instance_timeout, cluster_timeout
         self._max_series = max_series
+        # Pods and containers are the only series a cluster chooses the number of (names come from the cluster, and
+        # Jobs make new ones all day). They get half of `max_series` in all and a quarter each cluster, so that
+        # the series of instances, clusters and nodes (a few for each thing seedpod made) always have room.
+        self._max_workload = max_series // 2 if max_workload_series is None else max_workload_series
+        self._max_workload_per_cluster = (
+            max_series // 4 if max_workload_series_per_cluster is None else max_workload_series_per_cluster
+        )
+        self._workload_count: dict[str, int] = {}
+        self._workload_total = 0
         # Ticks are at least `interval` apart, so a window holds at most this many points of one series.
         self._max_points = int(window_seconds / interval) + 2 if interval > 0 else 2
         self._series: dict[Key, deque[Point]] = {}
@@ -249,7 +265,8 @@ class MetricsCollector:
             if node.summary is None:
                 continue
             for pod in node.summary.pods:
-                self._record(("pod", row.id, pod.namespace, pod.name), started, pod.figures)
+                if not self._record(("pod", row.id, pod.namespace, pod.name), started, pod.figures):
+                    continue  # no room for the pod: none for its containers either
                 for container in pod.containers:
                     self._record(("container", row.id, pod.namespace, pod.name, container.name), started, container.figures)
 
@@ -284,18 +301,68 @@ class MetricsCollector:
 
     # -- the store ----------------------------------------------------------------------------------
 
-    def _record(self, key: Key, t: float, figures: MachineFigures | WorkloadFigures | None) -> None:
+    def _record(self, key: Key, t: float, figures: MachineFigures | WorkloadFigures | None) -> bool:
+        """Append one point. ``False`` when the series is new and there is no room for it."""
         if figures is not None and not figures.has_data():
             figures = None
         series = self._series.get(key)
         if series is None:
-            if len(self._series) >= self._max_series:
-                if not self._cap_logged:  # once a pass: a cluster can offer thousands of new names
-                    self._cap_logged = True
-                    _log.warning("metrics: %d series held, new ones are not recorded", len(self._series))
-                return
+            workload = key[0] in _WORKLOAD
+            if workload and not self._make_room_for_workload(key[1], t):
+                return False
+            if len(self._series) >= self._max_series:  # the machine series: never evicted, and never near this
+                self._warn_full()
+                return False
             series = self._series[key] = deque(maxlen=self._max_points)
+            if workload:
+                self._workload_count[key[1]] = self._workload_count.get(key[1], 0) + 1
+                self._workload_total += 1
         series.append(Point(t, figures))
+        return True
+
+    def _make_room_for_workload(self, cluster_id: str, t: float) -> bool:
+        """Room for one more pod or container series of this cluster. When the cluster is at its share, or all
+        clusters are at theirs, the series that has gone longest without a point is dropped, and only a series
+        that this pass has not written (a pod that is gone), so a pass never drops what it just recorded.
+        ``False`` when every series is current: the new name is not recorded, and it is logged once a pass."""
+        while (
+            self._workload_count.get(cluster_id, 0) >= self._max_workload_per_cluster
+            or self._workload_total >= self._max_workload
+        ):
+            per_cluster = self._workload_count.get(cluster_id, 0) >= self._max_workload_per_cluster
+            stale = [
+                (series[-1].t, key) for key, series in self._series.items()
+                if key[0] in _WORKLOAD and series and series[-1].t < t and (not per_cluster or key[1] == cluster_id)
+            ]
+            if not stale:
+                self._warn_full()
+                return False
+            self._delete_workload(min(stale)[1])
+        return True
+
+    def _delete_workload(self, key: Key) -> None:
+        """Drop a pod series with its containers, or a container series."""
+        doomed = [key]
+        if key[0] == "pod":
+            doomed += [k for k in self._series if k[0] == "container" and k[1:4] == key[1:4]]
+        for k in doomed:
+            self._delete(k)
+
+    def _delete(self, key: Key) -> None:
+        if self._series.pop(key, None) is None:
+            return
+        if key[0] in _WORKLOAD:
+            self._workload_total -= 1
+            left = self._workload_count.get(key[1], 1) - 1
+            if left > 0:
+                self._workload_count[key[1]] = left
+            else:
+                self._workload_count.pop(key[1], None)
+
+    def _warn_full(self) -> None:
+        if not self._cap_logged:  # once a pass: a cluster can offer thousands of new names
+            self._cap_logged = True
+            _log.warning("metrics: %d series held, new ones are not recorded", len(self._series))
 
     def _note(self, key: Key, reason: str | None, exc: BaseException | None = None) -> None:
         """Log a change, not every pass: once when an entity stops answering, once when it answers again."""
@@ -314,7 +381,7 @@ class MetricsCollector:
         for key in list(self._series):
             live = key[1] in (instance_ids if key[0] == "instance" else cluster_ids)
             if not live:
-                del self._series[key]
+                self._delete(key)
         for key in list(self._failing):
             if key not in self._series:
                 del self._failing[key]
@@ -327,7 +394,7 @@ class MetricsCollector:
             while series and series[0].t < horizon:
                 series.popleft()
             if not series:
-                del self._series[key]
+                self._delete(key)
         # A pod or container that this pass did not see keeps its old points until they age out, and reads as
         # "no data" in the meantime (`current`), because its newest point is not fresh.
 
@@ -359,7 +426,10 @@ class MetricsCollector:
 
 
 def _is_host(address: str) -> bool:
-    """An IP address, or a DNS name. Never something that ssh could read as an option or as ``user@host``."""
+    """An IP address, or a DNS name. Never something that ssh could read as an option or as ``user@host``, and
+    never an address with a scope id (``fe80::1%eth0``): a ``%`` is refused whatever follows it."""
+    if "%" in address:
+        return False
     try:
         ipaddress.ip_address(address)
         return True

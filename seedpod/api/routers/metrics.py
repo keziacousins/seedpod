@@ -77,9 +77,13 @@ def _workload(figures: MachineFigures | WorkloadFigures | None) -> dict[str, Any
 def _entry(
     collector: MetricsCollector, key: tuple[str, ...], now: float, *,
     figures: Callable[[Any], dict[str, Any] | None], columns: Callable[[list[Point]], dict[str, list]],
+    with_series: bool = True,
 ) -> dict[str, Any]:
     current, sampled_at = collector.current(key, now)
-    return {"current": figures(current), "sampled_at": _iso(sampled_at), "series": columns(collector.points(key))}
+    entry = {"current": figures(current), "sampled_at": _iso(sampled_at)}
+    if with_series:
+        entry["series"] = columns(collector.points(key))
+    return entry
 
 
 def _instance_entry(collector: MetricsCollector, row: InstanceRow, now: float) -> dict[str, Any]:
@@ -107,15 +111,25 @@ def _cluster_entry(
         {"name": n, **_entry(collector, ("node", row.id, n), now, figures=_machine, columns=machine_columns)}
         for n in nodes
     ]
+    # The hour's series of a pod or container is sent only when one pod is asked for (`pod=`). A cluster has as
+    # many pods as it likes, so without that an answer would grow with the cluster; with it, one pod and its
+    # containers, and a container count that the parser caps at 64.
+    with_series = pod is not None
     pods = []
     for ns, name in collector.pod_keys(row.id):
         if (namespace is not None and ns != namespace) or (pod is not None and name != pod):
             continue
         pods.append({
             "namespace": ns, "name": name,
-            **_entry(collector, ("pod", row.id, ns, name), now, figures=_workload, columns=workload_columns),
+            **_entry(collector, ("pod", row.id, ns, name), now, figures=_workload, columns=workload_columns, with_series=with_series),
             "containers": [
-                {"name": c, **_entry(collector, ("container", row.id, ns, name, c), now, figures=_workload, columns=workload_columns)}
+                {
+                    "name": c,
+                    **_entry(
+                        collector, ("container", row.id, ns, name, c), now,
+                        figures=_workload, columns=workload_columns, with_series=with_series,
+                    ),
+                }
                 for c in collector.container_names(row.id, ns, name)
             ],
         })
@@ -139,7 +153,9 @@ async def get_metrics(
     """Without a parameter: every instance and cluster the key may read, each with its current figures and the
     hour's series. ``?instance=<id or slug>`` or ``?cluster=<id or slug>``: that one, with the same 404 and 403
     as ``GET /api/instances/{id}`` and ``GET /api/clusters/{id}``. A cluster asked for by itself also has its
-    nodes, its pods and their containers, and ``namespace`` and ``pod`` narrow the pods to one."""
+    nodes, its pods and their containers (current figures only), and ``namespace`` and ``pod`` narrow the pods;
+    the hour's series of pods and containers is in the answer only when ``pod`` is given, so that an answer cannot
+    grow with the number of pods."""
     app = get_app(request)
     can_instances = has_permission(api_key.permissions, "instances:read")
     can_clusters = has_permission(api_key.permissions, "clusters:read")
