@@ -7,6 +7,7 @@ import { InfoGrid, InfoGridRow } from "../components/InfoGrid";
 import { Guid } from "../components/Guid";
 import { CopyableText } from "../components/CopyableText";
 import { ConfirmModal } from "../components/ConfirmModal";
+import { InstanceUsage } from "../components/Usage";
 import { apiClient } from "../lib/api-client";
 import { sseClient } from "../lib/sse-client";
 import { formatDateTime, formatDuration, formatRemaining } from "../lib/time-utils";
@@ -150,6 +151,8 @@ export function InstanceDetail({ instanceId }) {
           )}
         </InfoGrid>
       </Card>
+
+      <InstanceUsage instanceId={instance.id} />
 
       <Card title="State history">
         <Table columns={auditColumns} data={audit} keyField="n" />

@@ -5,6 +5,7 @@ import { Table } from "../components/Table";
 import { StatusBadge } from "../components/StatusBadge";
 import { Breadcrumb } from "../components/Breadcrumb";
 import { CopyableText } from "../components/CopyableText";
+import { PodUsage } from "../components/Usage";
 import { apiClient } from "../lib/api-client";
 import { sseClient } from "../lib/sse-client";
 
@@ -234,6 +235,8 @@ export function PodDetail({ clusterId, namespace, podName }) {
           </div>
         )}
       </Card>
+
+      <PodUsage clusterId={clusterId} namespace={namespace} podName={podName} />
 
       <Card title="Containers">
         <Table

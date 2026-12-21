@@ -5,6 +5,7 @@ import { Breadcrumb } from "../components/Breadcrumb";
 import { apiClient } from "../lib/api-client";
 import { sseClient } from "../lib/sse-client";
 import { describeEnvVar } from "../lib/env-var";
+import { ContainerUsage } from "../components/Usage";
 
 export function ContainerDetail({
   clusterId,
@@ -245,6 +246,8 @@ export function ContainerDetail({
           </div>
         )}
       </Card>
+
+      <ContainerUsage clusterId={clusterId} namespace={namespace} podName={podName} containerName={containerName} />
 
       <Card
         title="Logs"

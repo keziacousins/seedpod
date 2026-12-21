@@ -12,6 +12,7 @@ import { CreateSnapshotModal } from "../components/CreateSnapshotModal";
 import { DestroyClusterModal } from "../components/DestroyClusterModal";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { Modal } from "../components/Modal";
+import { ClusterUsage } from "../components/Usage";
 import { apiClient } from "../lib/api-client";
 import { sseClient } from "../lib/sse-client";
 import { formatDateTime, parseUTC } from "../lib/time-utils";
@@ -725,6 +726,8 @@ export function ClusterDetail({ clusterId }) {
           )}
         </InfoGrid>
       </Card>
+
+      <ClusterUsage clusterId={cluster.id} />
 
       <div style="margin-top: 2rem;">
         <TabNav
