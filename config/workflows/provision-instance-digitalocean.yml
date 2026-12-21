@@ -6,6 +6,7 @@
 # records the size it made and the template's price for it.
 # on_failure: compensate, so a failure or cancel after `create` destroys the droplet by its recorded id, or
 # by its tag instance-uuid:{id} if no id was recorded. InstanceProvisionFailed fires after that.
+# The outcome records trust_host's known_hosts on the row (DR-0063): the metrics collector reads the VM with them.
 # instance.boot is last: after the host key is captured, never retried, never replayed after a crash.
 workflow: provision-instance-digitalocean
 version: 1
@@ -14,7 +15,8 @@ inputs:
 on_failure: compensate
 outcome:
   succeeded: {event: InstanceProvisioned,
-              payload: {address: {from: vm.address}, resource_ids: {from: create.resource_ids}}}
+              payload: {address: {from: vm.address}, resource_ids: {from: create.resource_ids},
+                        known_hosts: {from: trust_host.known_hosts}}}
   failed:    {event: InstanceProvisionFailed}
   cancelled: {event: InstanceProvisionFailed}
 steps:

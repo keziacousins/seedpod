@@ -417,10 +417,16 @@ class InstanceResourcesAllocated(Report):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class InstanceProvisioned(Report):
     """Provision succeeded. Has no kubeconfig field. The machine treats an empty address or
-    empty resource ids as a failed provision (``failed``), not as an active instance."""
+    empty resource ids as a failed provision (``failed``), not as an active instance.
+
+    ``known_hosts`` is the host keys ``k3s.trust_host_keys`` captured, which the metrics collector (DR-0063)
+    needs to read the VM. It has no default on purpose: a workflow file that does not pass it is refused at
+    startup (``WorkflowMismatch``), so keys cannot go missing without notice. Empty keys do not fail the
+    instance (the machine records nothing and the instance stays active)."""
 
     address: str
     resource_ids: Mapping[str, str]
+    known_hosts: str
 
 
 @_event

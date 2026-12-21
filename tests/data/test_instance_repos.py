@@ -70,6 +70,7 @@ async def test_load_narrows_the_row_to_the_pure_record(uow):
         lease_seconds=3600, expires_at=NOW + HOUR, hard_expires_at=NOW + 24 * HOUR, address="a",
         resource_ids={"vm": "v"}, failure_reason=None, destroyed_at=None,
         hourly_price=0.25, provider_size=None,  # the price is the machine's since DR-0061; no size until reported
+        known_hosts="host-key",  # and the host keys since DR-0063
     )
 
 
@@ -88,7 +89,7 @@ async def test_persist_writes_only_what_the_machine_owns_and_bumps_the_version(u
     assert (after.expires_at, after.failure_reason, dict(after.resource_ids)) == (NOW + 2 * HOUR, "r", {"vm": "x"})
     assert after.updated_at == clock.now()
     # everything it does not own is exactly as inserted
-    for name in ("slug", "provider", "environment", "template", "size", "owner_key_id", "known_hosts",
+    for name in ("slug", "provider", "environment", "template", "size", "owner_key_id",
                  "lease_seconds", "hard_expires_at", "hourly_price", "provider_size", "vcpu", "memory_mb", "created_at"):
         assert getattr(after, name) == getattr(before, name), name
 
@@ -111,6 +112,28 @@ async def test_persist_of_a_record_with_no_size_or_price_leaves_both_columns(uow
         repo.persist(tx, record, 1, clock=FrozenClock(NOW))
         after = repo.get(tx, "i1")
     assert (after.provider_size, after.hourly_price) == ("s-x", 0.0833)
+
+
+async def test_persist_writes_the_host_keys_the_record_carries(uow):
+    """DR-0063: the keys captured at provision are written once, by the machine's own CAS UPDATE."""
+    async with uow() as tx:
+        repo.insert(tx, _row(owner=_owner(tx), status="provisioning", version=1, known_hosts=None))
+        assert repo.get(tx, "i1").known_hosts is None
+        record = dataclasses.replace(repo.load(tx, "i1"), version=2, known_hosts="10.0.0.5 ssh-ed25519 AAAA\n")
+        repo.persist(tx, record, 1, clock=FrozenClock(NOW))
+        after = repo.get(tx, "i1")
+    assert after.known_hosts == "10.0.0.5 ssh-ed25519 AAAA\n"
+
+
+async def test_persist_never_blanks_host_keys_already_stored(uow):
+    """A record that does not carry the keys (None: a row from before 2.4.1, or a record built without them)
+    leaves the column as it is, as for the price. Every later persist of an `active` instance goes this way."""
+    async with uow() as tx:
+        repo.insert(tx, _row(owner=_owner(tx), status="active", version=2, known_hosts="stored-keys"))
+        record = dataclasses.replace(repo.load(tx, "i1"), version=3, known_hosts=None, state=InstanceStatus.DESTROYING)
+        repo.persist(tx, record, 2, clock=FrozenClock(NOW))
+        after = repo.get(tx, "i1")
+    assert (after.status, after.known_hosts) == ("destroying", "stored-keys")
 
 
 async def test_persist_cannot_move_the_hard_limit_even_if_the_record_says_so(uow):

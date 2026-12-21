@@ -135,7 +135,7 @@ class InstanceRecord:
     transition changes ``hard_expires_at``, and ``expires_at`` is never later than it. The
     ``expiry`` timer usually fires at ``expires_at``, but a destroy retry arms it later. Every other column of the
     ``instances`` row (template, size, owner, vcpu, ...) is the repository's, not the
-    machine's. The price and the droplet size used are the machine's since DR-0061 (the last two fields)."""
+    machine's. The price and the droplet size used are the machine's since DR-0061, and the host keys since DR-0063 (the last three fields)."""
 
     id: str
     slug: str
@@ -154,3 +154,6 @@ class InstanceRecord:
     # highest of the size and its equivalents until the create reports the real one. None: not loaded.
     provider_size: str | None = None
     hourly_price: float | None = None
+    # The host keys captured at provision, fed by InstanceProvisioned (DR-0063). None: none recorded, or not loaded.
+    # Like the two above, a record that carries None leaves the column as it is.
+    known_hosts: str | None = None

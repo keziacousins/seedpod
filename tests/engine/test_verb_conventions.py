@@ -718,3 +718,25 @@ def test_startup_refuses_a_workflow_copy_older_than_the_release(tmp_path, regist
     validate_workflow_definitions(load_workflow_definitions(WORKFLOWS_DIR), registry)  # the shipped set passes
     with pytest.raises(WorkflowMismatch, match="provision-instance-digitalocean.*instance_id"):
         validate_workflow_definitions(load_workflow_definitions(tmp_path / "workflows"), registry)
+
+
+def test_startup_refuses_an_instance_workflow_copy_from_2_4_0(tmp_path, registry):
+    """DR-0063, 2.4.1: the outcome of a provision records the host keys. A config repository that kept the 2.4.0 copy
+    must fail at startup, naming the file and the field, or its instances would have no keys for the collector."""
+    from seedpod.app.factory import (
+        WorkflowMismatch,
+        load_workflow_definitions,
+        validate_workflow_definitions,
+    )
+
+    shutil.copytree(WORKFLOWS_DIR, tmp_path / "workflows")
+    for name in ("digitalocean", "tart"):
+        stale = tmp_path / "workflows" / f"provision-instance-{name}.yml"
+        text = stale.read_text()
+        stale.write_text(text.replace(",\n                        known_hosts: {from: trust_host.known_hosts}", ""))
+        assert stale.read_text() != text
+    with pytest.raises(WorkflowMismatch) as raised:
+        validate_workflow_definitions(load_workflow_definitions(tmp_path / "workflows"), registry)
+    message = str(raised.value)
+    assert "provision-instance-digitalocean" in message and "provision-instance-tart" in message
+    assert message.count("InstanceProvisioned requires: ['known_hosts']") == 2

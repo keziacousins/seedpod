@@ -34,6 +34,7 @@ from tests.runtime.conftest import (
 
 HOUR = timedelta(hours=1)
 LATER = NOW + timedelta(minutes=5)
+_HOSTS = "192.0.2.7 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI1\n"
 
 
 def _counts(db) -> dict[str, int]:
@@ -149,7 +150,7 @@ async def test_provision_success_loads_persists_bumps_the_version_and_audits(uow
     )
     await dispatcher.apply(
         "instance", "i1",
-        InstanceProvisioned(at=LATER, actor="engine:run:r1", address="192.0.2.7", resource_ids={"disk": "d1"}),
+        InstanceProvisioned(at=LATER, actor="engine:run:r1", address="192.0.2.7", resource_ids={"disk": "d1"}, known_hosts=_HOSTS),
     )
 
     stored = await _get(uow, repos)
@@ -163,6 +164,32 @@ async def test_provision_success_loads_persists_bumps_the_version_and_audits(uow
         ("provisioning", "provisioning", "InstanceResourcesAllocated"),
         ("provisioning", "active", "InstanceProvisioned"),
     ]
+
+
+async def test_provision_records_the_host_keys_and_later_transitions_keep_them(uow, repos, dispatcher):
+    """DR-0063: the birth row has no keys; `InstanceProvisioned` writes them through `apply`; renew and destroy,
+    whose records are loaded with the keys, leave them as they are."""
+    await _born(uow, repos, dispatcher, known_hosts=None)
+    assert (await _get(uow, repos)).known_hosts is None
+    await dispatcher.apply(
+        "instance", "i1",
+        InstanceProvisioned(at=LATER, actor="engine:run:r1", address="192.0.2.7", resource_ids={"vm": "1"}, known_hosts=_HOSTS),
+    )
+    assert (await _get(uow, repos)).known_hosts == _HOSTS
+    await dispatcher.apply("instance", "i1", InstanceRenewRequested(at=LATER, actor="api:alice"))
+    await dispatcher.apply("instance", "i1", InstanceDestroyRequested(at=LATER, actor="api:alice"))
+    stored = await _get(uow, repos)
+    assert (stored.status, stored.known_hosts) == ("destroying", _HOSTS)
+
+
+async def test_provision_with_empty_host_keys_is_active_and_records_nothing(uow, repos, dispatcher):
+    await _born(uow, repos, dispatcher, known_hosts=None)
+    await dispatcher.apply(
+        "instance", "i1",
+        InstanceProvisioned(at=LATER, actor="engine:run:r1", address="192.0.2.7", resource_ids={"vm": "1"}, known_hosts=""),
+    )
+    stored = await _get(uow, repos)
+    assert (stored.status, stored.address, stored.known_hosts) == ("active", "192.0.2.7", None)
 
 
 async def test_resources_allocated_records_the_size_and_replaces_the_admitted_price_through_apply(uow, repos, dispatcher):
@@ -207,7 +234,7 @@ async def test_a_tart_instance_has_no_size_and_keeps_its_price(uow, repos, dispa
         "instance", "i1", InstanceResourcesAllocated(at=LATER, actor="engine:run:r1", resource_ids={"tart_vm_name": "spi-box"})
     )
     await dispatcher.apply(
-        "instance", "i1", InstanceProvisioned(at=LATER, actor="engine:run:r1", address="192.0.2.7", resource_ids={"tart_vm_name": "spi-box"})
+        "instance", "i1", InstanceProvisioned(at=LATER, actor="engine:run:r1", address="192.0.2.7", resource_ids={"tart_vm_name": "spi-box"}, known_hosts=_HOSTS)
     )
     stored = await _get(uow, repos)
     assert (stored.status, stored.provider_size, stored.hourly_price) == ("active", None, 0.25)
@@ -234,7 +261,7 @@ async def test_provision_failure_records_the_reason_and_keeps_the_timer_armed(uo
 async def test_renew_rearms_the_timer_and_leaves_the_hard_limit_alone(uow, repos, dispatcher):
     row = await _born(uow, repos, dispatcher)
     await dispatcher.apply(
-        "instance", "i1", InstanceProvisioned(at=NOW, actor="engine:run:r1", address="a", resource_ids={"vm": "1"})
+        "instance", "i1", InstanceProvisioned(at=NOW, actor="engine:run:r1", address="a", resource_ids={"vm": "1"}, known_hosts=_HOSTS)
     )
     await dispatcher.apply("instance", "i1", InstanceRenewRequested(at=NOW + timedelta(minutes=30), actor="api:alice"))
 
@@ -286,7 +313,7 @@ async def test_audit_and_persist_commit_or_roll_back_together(db, uow, repos, di
         async with uow() as tx:
             await dispatcher.apply(
                 "instance", "i1",
-                InstanceProvisioned(at=LATER, actor="engine:run:r1", address="a", resource_ids={"vm": "1"}),
+                InstanceProvisioned(at=LATER, actor="engine:run:r1", address="a", resource_ids={"vm": "1"}, known_hosts=_HOSTS),
                 tx=tx,
             )
             raise Boom  # the caller's transaction fails AFTER apply wrote everything

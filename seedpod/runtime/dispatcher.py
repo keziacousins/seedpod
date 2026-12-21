@@ -210,9 +210,9 @@ def _overlay_cluster_row(row: ClusterRow, record: ClusterRecord) -> ClusterRow:
 
 def _overlay_instance_row(row: InstanceRow, record: InstanceRecord) -> InstanceRow:
     """The instance twin of ``_overlay_cluster_row``: every field ``_instance_record_from_row``
-    reads, taken from the post-transition record. Template, size, owner, vcpu, memory,
-    known_hosts and the timestamps pass through from the caller's row. So do the price and the
-    droplet size, unless the record names one (DR-0061)."""
+    reads, taken from the post-transition record. Template, size, owner, vcpu, memory
+    and the timestamps pass through from the caller's row. So do the price, the droplet size and the host
+    keys, unless the record names one (DR-0061, DR-0063)."""
     return dataclasses.replace(
         row,
         id=record.id,
@@ -230,6 +230,7 @@ def _overlay_instance_row(row: InstanceRow, record: InstanceRecord) -> InstanceR
         destroyed_at=record.destroyed_at,
         provider_size=row.provider_size if record.provider_size is None else record.provider_size,
         hourly_price=row.hourly_price if record.hourly_price is None else record.hourly_price,
+        known_hosts=row.known_hosts if record.known_hosts is None else record.known_hosts,
     )
 
 

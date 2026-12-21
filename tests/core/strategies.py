@@ -199,6 +199,7 @@ instance_events = st.one_of(
         actor=actors,
         address=safe_text,
         resource_ids=string_mappings(),
+        known_hosts=safe_text,
     ),
     st.builds(InstanceProvisionFailed, at=aware_utc_datetimes, actor=actors, reason=safe_text),
     st.builds(InstanceDestroySucceeded, at=aware_utc_datetimes, actor=actors),

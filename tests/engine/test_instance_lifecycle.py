@@ -69,7 +69,7 @@ on_failure: compensate
 outcome:
   succeeded:
     event: InstanceProvisioned
-    payload: {address: {from: create.address}, resource_ids: {from: create.resource_ids}}
+    payload: {address: {from: create.address}, resource_ids: {from: create.resource_ids}, known_hosts: {from: create.known_hosts}}
   failed: {event: InstanceProvisionFailed}
   cancelled: {event: InstanceProvisionFailed}
 steps:
@@ -131,6 +131,7 @@ class InstanceParams(BaseModel):
 class CreateOutput(BaseModel):
     address: str
     resource_ids: Mapping[str, str]
+    known_hosts: str = "host.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI1\n"
 
 
 class _Behaviour:

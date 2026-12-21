@@ -58,6 +58,7 @@ from tests.core.builders import AN_EVENT, AT, a_cluster, an_instance
 S = InstanceStatus
 INSTANCE_EVENT_TYPES: tuple[type, ...] = typing.get_args(InstanceEvent)
 HOUR = timedelta(hours=1)
+_HOSTS = "192.0.2.7 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI1\n"
 
 
 def _kinds(effects) -> list[type]:
@@ -138,13 +139,52 @@ def test_birth_lease_may_equal_the_hard_limit():
 
 def test_provision_success_records_address_and_resource_ids_and_goes_active():
     record = _a_live_instance(S.PROVISIONING, resource_ids={"vm": "early"})
-    event = InstanceProvisioned(at=AT, actor="engine:run:1", address="192.0.2.7", resource_ids={"disk": "d1"})
+    event = InstanceProvisioned(at=AT, actor="engine:run:1", address="192.0.2.7", resource_ids={"disk": "d1"}, known_hosts=_HOSTS)
     result = transition(record, event)
 
     assert result.record.state is S.ACTIVE
     assert result.record.address == "192.0.2.7"
     assert dict(result.record.resource_ids) == {"vm": "early", "disk": "d1"}  # merged, not replaced
+    assert result.record.known_hosts == _HOSTS  # DR-0063: what the collector reads the VM with
     assert _kinds(result.effects) == [Persist, Notify]  # the timer is untouched, so still armed
+
+
+def test_provision_success_with_empty_host_keys_stays_active_and_records_none():
+    """Empty keys are no reason to fail an instance that has an address and ids: it is reachable, it can be
+    destroyed, and it was `active` before the field existed. Nothing is recorded, so the collector shows "no data"."""
+    record = _a_live_instance(S.PROVISIONING)
+    result = transition(
+        record, InstanceProvisioned(at=AT, actor="engine:run:1", address="192.0.2.7", resource_ids={"vm": "1"}, known_hosts="")
+    )
+    assert result.record.state is S.ACTIVE and result.record.failure_reason is None
+    assert result.record.address == "192.0.2.7" and result.record.known_hosts is None
+    assert _kinds(result.effects) == [Persist, Notify]  # the expiry timer is untouched, so still armed
+
+
+def test_provision_success_with_empty_host_keys_keeps_keys_the_record_already_holds():
+    record = _a_live_instance(S.PROVISIONING, known_hosts=_HOSTS)
+    result = transition(
+        record, InstanceProvisioned(at=AT, actor="engine:run:1", address="192.0.2.7", resource_ids={"vm": "1"}, known_hosts="")
+    )
+    assert result.record.state is S.ACTIVE and result.record.known_hosts == _HOSTS
+
+
+def test_a_failed_provision_records_no_host_keys():
+    record = _a_live_instance(S.PROVISIONING)
+    result = transition(
+        record, InstanceProvisioned(at=AT, actor="engine:run:1", address="", resource_ids={"vm": "1"}, known_hosts=_HOSTS)
+    )
+    assert result.record.state is S.FAILED and result.record.known_hosts is None
+
+
+def test_an_instance_record_from_before_the_field_has_no_host_keys():
+    assert _a_live_instance(S.PROVISIONING).known_hosts is None  # the default: a record built without it
+
+
+def test_the_event_requires_host_keys():
+    """No default on purpose: a caller, or a workflow file, that leaves them out is refused, not defaulted."""
+    with pytest.raises(TypeError, match="known_hosts"):
+        InstanceProvisioned(at=AT, actor="e", address="a", resource_ids={"vm": "1"})  # type: ignore[call-arg]
 
 
 def test_a_vm_has_no_kubeconfig_anywhere():
@@ -162,7 +202,7 @@ def test_provision_success_without_an_address_or_resource_ids_fails_the_instance
 ):
     record = _a_live_instance(S.PROVISIONING)
     result = transition(
-        record, InstanceProvisioned(at=AT, actor="engine:run:1", address=address, resource_ids=resource_ids)
+        record, InstanceProvisioned(at=AT, actor="engine:run:1", address=address, resource_ids=resource_ids, known_hosts=_HOSTS)
     )
     assert result.record.state is S.FAILED
     assert result.record.failure_reason
@@ -686,7 +726,7 @@ def _step(world: _World, kind: str, secs: int) -> None:
         world.apply(InstanceExpired(at=due, actor="timer:expiry"))
         return
     event = {
-        "provision_ok": lambda: InstanceProvisioned(at=at, actor=actor, address="192.0.2.7", resource_ids={"vm": "1"}),
+        "provision_ok": lambda: InstanceProvisioned(at=at, actor=actor, address="192.0.2.7", resource_ids={"vm": "1"}, known_hosts=_HOSTS),
         "provision_failed": lambda: InstanceProvisionFailed(at=at, actor=actor, reason="x"),
         "allocated": lambda: InstanceResourcesAllocated(at=at, actor=actor, resource_ids={"vm": "1"}),
         "renew": lambda: InstanceRenewRequested(at=at, actor="api:alice"),
