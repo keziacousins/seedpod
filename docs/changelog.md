@@ -11,7 +11,7 @@ updated: 2026-12-21
 Releases follow semver (DR-0060). The public surface is the HTTP API, seedpodctl, and the config
 repository's format. Each entry has a **Config changes** section: start an upgrade there.
 
-## 2.4.0 — 2026-12-21
+## 2.4.0 — 2026-12-22
 
 Seedpod now shows what each instance and cluster uses, live (DR-0063). Until now an operator had to log in to
 each node to see how busy it was.
