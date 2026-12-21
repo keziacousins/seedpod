@@ -3,13 +3,64 @@ title: Changelog — what each seedpod release changes, and the config changes i
 type: reference
 status: active
 created: 2026-11-29
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # Changelog
 
 Releases follow semver (DR-0060). The public surface is the HTTP API, seedpodctl, and the config
 repository's format. Each entry has a **Config changes** section: start an upgrade there.
+
+## 2.4.1 — 2026-12-22
+
+The metrics of 2.4.0 showed "no data" for every instance. The collector reads an instance over ssh against the
+host keys pinned at provision (DR-0063), and nothing stored those keys on the instance. This release stores them.
+
+### Fixed
+- A provision now records the host keys that `trust_host` captured. `InstanceProvisioned` has a new required
+  field, `known_hosts`. The machine records it on the instance, in the `known_hosts` column, which has existed
+  since 0005. The write goes through `Dispatcher.apply()` like every other state change, and a later write never
+  blanks it. No response carries the keys.
+- Empty keys do not fail the instance. It has an address and ids, so it can be reached and destroyed, and it was
+  `active` before. It stays `active`, nothing is recorded, and the collector shows "no data" for it.
+- The collector now has a test that provisions through the shipped workflow files, then reads the instance. Its
+  other tests gave it a row that already had keys, which is why 2.4.0 passed them.
+
+### Changed
+- The workflow check at startup (V8) now also refuses an outcome or `emit` payload that leaves out a field its
+  event requires. Before, only a key that was not on the event was refused. A payload like that would have
+  raised in the terminal step of a run, after the run had made its VM. It is a stricter check, not new grammar,
+  and no shipped file fails it. A workflow file of your own that names an event is checked the same way: if it
+  now fails, the error names the file, the outcome and the missing field.
+- The audit row of an `InstanceProvisioned` now holds the host keys in `context`. They are public keys. The
+  audit endpoint does not return `context`.
+
+### Config changes
+- **Workflows: copy two files just before the restart into 2.4.1.** Copy `provision-instance-digitalocean.yml`
+  and `provision-instance-tart.yml` from the release's `config/workflows`. No other file changes: not the
+  cluster workflows, a template, a profile or a provider file. In both files the `succeeded` outcome is now:
+
+  ```yaml
+  outcome:
+    succeeded: {event: InstanceProvisioned,
+                payload: {address: {from: vm.address}, resource_ids: {from: create.resource_ids},
+                          known_hosts: {from: trust_host.known_hosts}}}
+  ```
+
+  If you keep your own copy of either file, add the `known_hosts` line to its `payload`.
+- **If you do not copy them, seedpod 2.4.1 does not start.** It checks every workflow against its verbs and
+  events at startup. The error names the file and the field, for example `provision-instance-tart: [V8]
+  outcome.succeeded: payload lacks the field(s) event InstanceProvisioned requires: ['known_hosts']`. It does
+  not start and then leave instances without keys.
+- The reverse also holds: 2.4.0 refuses the new files, because its event has no `known_hosts`. To go back to
+  2.4.0, stop seedpod, restore the two old files, and install 2.4.0. There is no migration and nothing to undo
+  in the database. The keys that were recorded stay in the column, and 2.4.0 ignores them.
+- **A provision that is running at the restart carries on.** It is adopted under the new file. If it had not
+  yet captured the keys, `trust_host` runs and its keys are recorded. If it had, they are read from the stored
+  step. A provision that was in the middle of `instance.boot` fails and is destroyed, as it did in every release.
+- **Instances that are `active` at the upgrade keep an empty value.** There is no backfill. The collector shows
+  "no data" for them until they are replaced. An instance that provisions after the restart has its keys.
+- No migration runs.
 
 ## 2.4.0 — 2026-12-22
 
