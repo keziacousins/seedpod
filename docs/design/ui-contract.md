@@ -3,7 +3,7 @@ title: UI contract — v1 SPA consumption audit & v2 migration worklist
 type: design
 status: active
 created: 2026-07-12
-updated: 2026-10-06
+updated: 2026-12-21
 ---
 
 # UI contract — SPA consumption audit & v2 migration worklist
@@ -69,7 +69,8 @@ Direction (DR-0002): **we own the UI, so the SPA adapts to the clean v2 contract
 | `GET /api/config/deployment-profiles`, `/{name}` (DeploymentProfilesList.jsx:14, ProfileDetail.jsx:18) | `status==="success"`; list: map of `{version, environment_type, services[names], resolution_strategy}`; detail: `config{version, environment_type, resolution_strategy, services[]:{name,repository,port,replicas,image}, cluster{cpu,memory,region}}` | parity intended | `environment_type` is profile config, untouched by the origin refactor. |
 | `GET /api/config/resolution-strategies`, `/{name}` (ResolutionStrategiesList.jsx:14, StrategyDetail.jsx:17) | `status, strategies{}: name, description, fallback_branches, require_triggering_repo, allow_external_fallback, explanation` | parity intended | none |
 | `POST /api/rules/reload`, `POST /api/deployment-profiles/reload` (ConfigOverview.jsx:37,55,78-79) | `status, summary{...}`; `status, deployment_profiles_count` | parity intended | none |
-| `GET /api/health/detailed` (Health.jsx:35; moved from `/health` by DR-0042) — **polled every 5s** (Health.jsx:15; the only polling loop in the app) | `status==="healthy", service, version, timestamp, database{connected,cluster_count,deployment_count,api_key_count}, scheduler{running,job_count}, reconciler{running,last_sync}` | CHANGED (shape) | `scheduler` block replaced per DR-0003 (obligation 7); Health.jsx:138-155 adapts. |
+| `GET /api/health/detailed` (Health.jsx:35; moved from `/health` by DR-0042) — **polled every 5s** (Health.jsx:15; with the metrics views below, the only polling loops in the app) | `status==="healthy", service, version, timestamp, database{connected,cluster_count,deployment_count,api_key_count}, scheduler{running,job_count}, reconciler{running,last_sync}` | CHANGED (shape) | `scheduler` block replaced per DR-0003 (obligation 7); Health.jsx:138-155 adapts. |
+| `GET /api/metrics` (DR-0063; `pages/Metrics.jsx` at `/metrics`, a tab in `app.jsx`'s `NAV_ITEMS`; `components/Usage.jsx` on the instance, cluster, pod and container pages; `hooks/useMetrics.js` over `lib/poller.js`) — **polled every `interval_seconds` (15 by default), only while the tab is visible; it does not use SSE** (the hub scopes by environment only, DR-0010, and an instance is visible only to its own key). `?instance=<id or slug>`, `?cluster=<id or slug>` (adds `nodes[]` and `pods[]` with `containers[]`, with `current` only), `?cluster=..&namespace=..&pod=..` (the one pod, with its hour's `series` and its containers') | `now, collecting, interval_seconds, window_seconds`; `instances[]` and `clusters[]`: `id, slug, status, environment, current (null = no data), sampled_at, series{t[], cpu_percent[], memory_percent[], swap_percent[], pressure_percent[], load1[], disk_percent[]}`; a cluster adds `nodes_total, nodes_reporting`; a node, pod or container has `current` and `series` (pods and containers: `cpu_millicores, memory_bytes, swap_bytes`). `null` is no data and is shown as the words "no data", never as 0; `swap_total_bytes: 0` is "no swap" | NEW | The same visibility as `GET /api/instances` and `GET /api/clusters` for the same key (destroyed items left out); another key's instance is 404, another environment is 403. A key sees the instances part with `instances:read` and the clusters part with `clusters:read`. |
 | `GET /api/events/stream?token=` (sse-client.js:30, EventSource) | see §2 | CHANGED (new topic) | see §2 |
 
 ## 2 SSE pipeline

@@ -133,6 +133,14 @@ from seedpod.core.errors import (
     PermanentError,
     ProviderError,
 )
+from seedpod.core.metrics import (
+    MAX_NODE_LIST_BYTES,
+    MAX_SUMMARY_BYTES,
+    NodeStats,
+    is_node_name,
+    parse_node_capacities,
+    parse_node_summary,
+)
 from seedpod.core.tempfiles import TempFileRegistry
 from seedpod.providers.classify import TRANSIENT_STDERR_PHRASES, classify_subprocess
 from seedpod.providers.contract import (
@@ -155,6 +163,7 @@ from seedpod.providers.contract import (
     Progress,
     ProviderCommand,
     ProviderEvent,
+    ReadNodeStats,
     Result,
     RolloutState,
     RolloutUndoResult,
@@ -249,6 +258,9 @@ class KubectlConfig:
     rollout_status_timeout_s: float = 15.0
     rollout_undo_timeout_s: float = 30.0
     events_timeout_s: float = 20.0
+    # DR-0063: `ReadNodeStats`. A read must never hold up the next, so the limits are short: one call for
+    # the node list, and one for each node's summary, all the nodes at once.
+    node_stats_timeout_s: float = 12.0
 
     # v1's readline-heartbeat poll interval (reference-code .../kubernetes.py:1151,
     # `min(remaining, 30.0)`) — preserved as DATA per Seam C §5.4 ("physics constants become
@@ -276,6 +288,7 @@ class KubectlProvider:
             KubeRolloutUndo,
             KubeRun,
             KubeWatchPods,
+            ReadNodeStats,
         }
     )
 
@@ -352,6 +365,8 @@ class KubectlProvider:
             return self._run(cmd)
         if isinstance(cmd, KubeWatchPods):
             return self._watch_pods(cmd)
+        if isinstance(cmd, ReadNodeStats):
+            return self._read_node_stats(cmd)
         raise AssertionError(f"unreachable: {cmd!r} is in `supported` but has no handler")  # pragma: no cover
 
     # ------------------------------------------------------------------
@@ -376,6 +391,46 @@ class KubectlProvider:
         data = self._parse_json(result, kubeconfig=cmd.kubeconfig, command_name="get_nodes")
         now = self.clock.now()
         yield Result(tuple(_parse_node(item, now=now) for item in data.get("items", [])))
+
+    async def _read_node_stats(self, cmd: ReadNodeStats) -> AsyncIterator[ProviderEvent]:
+        """DR-0063 decision 3. The node list is read first, and any failure of it is classified as ever
+        (``InfrastructureUnreachableError`` stays that). A list that cannot be read in full is
+        ``MALFORMED_RESPONSE``, because no list is not "no nodes". Then each node's summary is read, all at once,
+        so one slow node does not delay the rest. A node that fails, or answers with something unusable, is that
+        node's ``NodeStats(summary=None)``: the cluster is up, and this node's figures are not known."""
+        listing = await self._kubectl(
+            cmd.kubeconfig, ["get", "nodes", "-o", "json", "--request-timeout=10s"],
+            timeout=self.config.node_stats_timeout_s, command_name="read_node_stats",
+            max_output_bytes=MAX_NODE_LIST_BYTES,
+        )
+        if not listing.output_limit_exceeded and (listing.timed_out or listing.binary_missing or listing.returncode != 0):
+            raise self._classify_failure(kubeconfig=cmd.kubeconfig, result=listing, command_name="read_node_stats")
+        # Over the limit, the runner has killed kubectl and held no more than the limit: not a node list.
+        capacities = None if listing.output_limit_exceeded else parse_node_capacities(listing.stdout)
+        if capacities is None:
+            raise InfrastructureUnreachableError(
+                "kubectl.read_node_stats: the node list could not be read",
+                code=ErrorCode.MALFORMED_RESPONSE,
+                provider=self.name,
+                command="read_node_stats",
+                detail={"stdout_bytes": str(len(listing.stdout))},
+                host=_apiserver_host(cmd.kubeconfig),
+            )
+
+        async def one(capacity) -> NodeStats:
+            if not is_node_name(capacity.name):  # the parser checked it; the path is built here, so check here too
+                return NodeStats(capacity.name, None, capacity.cpu_cores)
+            result = await self._kubectl(
+                cmd.kubeconfig,
+                ["get", "--raw", f"/api/v1/nodes/{capacity.name}/proxy/stats/summary", "--request-timeout=10s"],
+                timeout=self.config.node_stats_timeout_s, command_name="read_node_stats.summary",
+                max_output_bytes=MAX_SUMMARY_BYTES,
+            )
+            if result.output_limit_exceeded or result.timed_out or result.binary_missing or result.returncode != 0:
+                return NodeStats(capacity.name, None, capacity.cpu_cores)
+            return NodeStats(capacity.name, parse_node_summary(result.stdout, capacity), capacity.cpu_cores)
+
+        yield Result(tuple(await asyncio.gather(*(one(capacity) for capacity in capacities))))
 
     async def _get_pods(self, cmd: KubeGetPods) -> AsyncIterator[ProviderEvent]:
         args = ["get", "pods", "-o", "json"]
@@ -637,14 +692,18 @@ class KubectlProvider:
     # internals — subprocess plumbing + classification
     # ------------------------------------------------------------------
 
-    async def _kubectl(self, kubeconfig: str, args: list[str], *, timeout: float, command_name: str) -> SubprocessResult:
+    async def _kubectl(
+        self, kubeconfig: str, args: list[str], *, timeout: float, command_name: str, max_output_bytes: int | None = None
+    ) -> SubprocessResult:
         """One bounded ``kubectl`` invocation via the injected transport (no internal retry —
         H4-H6, the engine's Schedule owns retry). Writes ``kubeconfig`` to a 0600 registered
         temp file, unlinked in ``finally`` — closes H18 (kubeconfig always a command field) and
         H17 (deterministic cleanup on every exit path, incl. cancellation)."""
         with self._tempfiles.file(kubeconfig, suffix=".yml") as kubeconfig_path:
             env = {"KUBECONFIG": str(kubeconfig_path)}
-            return await self.transport.run(["kubectl", *args], env=env, timeout=timeout)
+            if max_output_bytes is None:  # every call before DR-0063: the transport sees no new argument
+                return await self.transport.run(["kubectl", *args], env=env, timeout=timeout)
+            return await self.transport.run(["kubectl", *args], env=env, timeout=timeout, max_output_bytes=max_output_bytes)
 
     def _classify_failure(self, *, kubeconfig: str, result: SubprocessResult, command_name: str) -> ProviderError:
         """Rows 27-29 + the generic ``SCRIPT_FAILED`` fallback. Pre-maps kubectl-specific

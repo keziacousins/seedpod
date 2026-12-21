@@ -11,6 +11,52 @@ updated: 2026-12-21
 Releases follow semver (DR-0060). The public surface is the HTTP API, seedpodctl, and the config
 repository's format. Each entry has a **Config changes** section: start an upgrade there.
 
+## 2.4.0 — 2026-12-22
+
+Seedpod now shows what each instance and cluster uses, live (DR-0063). Until now an operator had to log in to
+each node to see how busy it was.
+
+### Added
+- A collector reads every `active` instance and cluster every 15 seconds. It keeps the last hour of each
+  series in memory. It writes nothing to the database, and a restart loses the history.
+- An instance is read over ssh, as the template's `ssh_user`, with seedpod's key and the host keys pinned at
+  provision. The command is fixed and takes no input: it reads `/proc/loadavg`, `/proc/stat` (twice, a second
+  apart, for the CPU), `/proc/meminfo`, `/proc/pressure/memory` and `df` of `/`. Nothing is installed on the
+  VM. ssh runs in batch mode, with no agent and no forwarding.
+- A cluster is read through the kubelet: one `kubectl get nodes` and one
+  `kubectl get --raw /api/v1/nodes/<node>/proxy/stats/summary` for each node. That gives CPU, memory and swap
+  for the node, and CPU, memory and swap for each pod and container. Nothing is installed in the cluster.
+- `GET /api/metrics` gives the current figures and the hour's series. It shows the instances and clusters
+  that `GET /api/instances` and `GET /api/clusters` show to the same key, without the destroyed ones. A key
+  needs `instances:read` for the instances and `clusters:read` for the clusters, and there is no new
+  permission. `?instance=<id or slug>` gives one instance: another key's instance is 404, as on
+  `GET /api/instances/{id}`. `?cluster=<id or slug>` gives one cluster with its nodes, pods and containers,
+  and `namespace` and `pod` narrow the pods to one.
+- A Metrics page, linked from the top navigation, shows CPU, memory, swap and memory pressure with a line for
+  the hour, for every instance and cluster the key can see. The instance, cluster, pod and container pages show
+  the same figures for that one item. The page asks again every 15 seconds while it is visible. No new npm
+  package: the lines are inline SVG.
+- Two provider commands, `ReadInstanceStats` (ssh-k3s) and `ReadNodeStats` (kubectl), with conformance row C-27.
+- `SubprocessRunner.run` takes an optional `max_output_bytes`. The two reads use it: a VM or a kubelet that writes more than 8 KiB (an instance), 1 MiB (a node list) or 4 MiB (a node summary) is killed at once, and its output is never held in memory. Over the limit is "no data". Every other command runs as before.
+
+### Changed
+- A read that fails, times out or returns something unusable is shown as "no data". It changes no state:
+  no transition, no compensation, no retry. An answer from an instance is untrusted (a VM can report any
+  figure), so it is read as numbers only, in fixed fields, under a size cap and inside bounds.
+- An instance whose ssh access is blocked, for example by a firewall that leaves out seedpod's address, shows
+  "no data".
+- The instance read runs ssh with `-F /dev/null`, so no ssh config of seedpod's own host (a `ProxyCommand`, a `Match exec`) applies to it. No other ssh command changes.
+- Pod and container series, whose number a cluster chooses, have their own share of memory: half of the series budget in all and a quarter for each cluster. A cluster with many pods or many Jobs cannot starve the series of instances, clusters and nodes. Series of pods that are gone are dropped first. `GET /api/metrics?cluster=<id>` gives pods and containers with current figures only; the hour's series of a pod comes with `&namespace=..&pod=..`.
+- Each active instance gets one short ssh connection every 15 seconds, and each cluster node one API call.
+
+### Config changes
+- **None are required.** No workflow file in `config/workflows` changes, no migration runs, and no template,
+  profile or provider file changes. To go back to 2.3.0, stop seedpod and install it. There is nothing to undo.
+- New and optional: the environment variable `SEEDPOD_METRICS_INTERVAL_SECONDS`, the seconds between two reads.
+  The default is `15`. `0` turns the collector off. A value that is not a number, is negative, or is above 0 and
+  below 5 stops startup, and the error names the variable. The collector runs only when
+  `SEEDPOD_BACKGROUND_TASKS` is on, like the reconciler and the health loop. `.env.example` lists it.
+
 ## 2.3.0 — 2026-12-21
 
 DigitalOcean sometimes stops offering a droplet size in a region for some hours. A create then fails at once

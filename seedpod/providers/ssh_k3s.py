@@ -94,6 +94,11 @@ import yaml
 from seedpod.core.acme import AcmeConfig
 from seedpod.core.errors import ErrorCode, PermanentError, ProviderError, TransientError
 from seedpod.core.instance_template import BOOT_PAYLOAD_DIR, BOOT_PAYLOAD_PATH, validate_entrypoint
+from seedpod.core.metrics import (
+    INSTANCE_STATS_SCRIPT,
+    MAX_INSTANCE_OUTPUT_BYTES,
+    parse_instance_stats,
+)
 from seedpod.core.tempfiles import TempFileRegistry
 from seedpod.providers.classify import classify_subprocess
 from seedpod.providers.contract import (
@@ -110,9 +115,11 @@ from seedpod.providers.contract import (
     Progress,
     ProviderCommand,
     ProviderEvent,
+    ReadInstanceStats,
     Result,
     SshPortState,
     SSHTarget,
+    SubprocessResult,
     SubprocessRunner,
 )
 
@@ -126,6 +133,17 @@ _SERVER_RE = re.compile(r"(https?://)[^:/]+(:\d+)?")
 # unambiguous at that one call site and deliberately NOT applied to `_run_strict`, whose
 # remote commands can and do exit non-zero with a real, authoritative answer.
 _SSH_TRANSPORT_FAILURE_RC = 255
+
+# DR-0063: the extra ssh options of a read that runs on a schedule (`_strict_result(hardened=True)`).
+_HARDENED_SSH_OPTIONS = (
+    "-F", "/dev/null",  # no ssh config at all, user's or system's (see `_strict_result`)
+    "-o", "BatchMode=yes",
+    "-o", "IdentitiesOnly=yes",
+    "-o", "IdentityAgent=none",
+    "-o", "ForwardAgent=no",
+    "-o", "ForwardX11=no",
+    "-o", "ClearAllForwardings=yes",
+)
 
 # ...but 255 covers BOTH "could not reach it yet" and "will never be let in", and only the
 # first is worth retrying. These are the second kind: a wrong/missing key or a host-key
@@ -230,7 +248,7 @@ def _traefik_helm_config(
 class SshK3sProvider:
     name: ClassVar[str] = "ssh-k3s"
     supported: ClassVar[frozenset[type]] = frozenset(
-        {ProbeSshPort, CaptureHostKeys, InstallK3s, ProbeK3s, FetchKubeconfig, BootInstance}
+        {ProbeSshPort, CaptureHostKeys, InstallK3s, ProbeK3s, FetchKubeconfig, BootInstance, ReadInstanceStats}
     )
 
     def __init__(self, config: SshK3sConfig, transport: SubprocessRunner) -> None:
@@ -287,6 +305,8 @@ class SshK3sProvider:
             return self._fetch_kubeconfig(cmd)
         if isinstance(cmd, BootInstance):
             return self._boot_instance(cmd)
+        if isinstance(cmd, ReadInstanceStats):
+            return self._read_instance_stats(cmd)
         raise AssertionError(f"unreachable: {cmd!r} is in `supported` but has no handler")  # pragma: no cover
 
     # ------------------------------------------------------------------
@@ -496,6 +516,28 @@ class SshK3sProvider:
         await self._run_strict(cmd.ssh, cmd.known_hosts, command, command_name="boot_instance", stdin=cmd.payload)
         yield Result(None)
 
+    async def _read_instance_stats(self, cmd: ReadInstanceStats) -> AsyncIterator[ProviderEvent]:
+        """DR-0063 decision 2: ONE strict-checked, batch-mode ssh call that runs the fixed
+        ``INSTANCE_STATS_SCRIPT``. Nothing from the caller, or from anywhere else, is part of the command. No
+        agent, no forwarding, no password prompt. It writes nothing on the VM and sends no stdin.
+
+        A connection, key or host-key failure is classified as for every strict call. What the VM printed is
+        untrusted: ``parse_instance_stats`` reads it under a size cap and inside bounds, and a bad answer is
+        ``Result(None)``, "no data", not an error."""
+        if not cmd.known_hosts:
+            raise PermanentError(
+                "ssh-k3s.read_instance_stats: known_hosts is empty: CaptureHostKeys must run first",
+                code=ErrorCode.INVALID_INPUT,
+                provider=self.name,
+                command="read_instance_stats",
+            )
+        result = await self._strict_result(
+            cmd.ssh, cmd.known_hosts, INSTANCE_STATS_SCRIPT, command_name="read_instance_stats", hardened=True,
+            max_output_bytes=MAX_INSTANCE_OUTPUT_BYTES,
+        )
+        # Over the limit, the runner has killed ssh and held no more than the limit: that is "no data".
+        yield Result(None if result.output_limit_exceeded else parse_instance_stats(result.stdout))
+
     # ------------------------------------------------------------------
     # SSH internals
     # ------------------------------------------------------------------
@@ -599,6 +641,32 @@ class SshK3sProvider:
         the engine's ``ssh_default`` Schedule replaces it (H4-H6). Rows 16/17: connectivity
         symptom ⇒ Transient/``ENDPOINT_UNREACHABLE``; other non-zero exit ⇒
         Permanent/``SCRIPT_FAILED``."""
+        result = await self._strict_result(ssh, known_hosts, command, command_name=command_name, stdin=stdin)
+        return result.stdout.decode(errors="replace").strip()
+
+    async def _strict_result(
+        self,
+        ssh: SSHTarget,
+        known_hosts: str,
+        command: str,
+        *,
+        command_name: str,
+        stdin: bytes | None = None,
+        hardened: bool = False,
+        max_output_bytes: int | None = None,
+    ) -> SubprocessResult:
+        """``_run_strict`` before the output is decoded, so a caller can apply a size cap to the bytes. A
+        failure is classified here, exactly as ``_run_strict`` always did.
+
+        ``hardened`` (DR-0063: a read that runs on a schedule, with no one watching) adds: no password or
+        passphrase prompt, no agent (``IdentityAgent=none``) and only the key given, no forwarding of any
+        kind. ``-o`` on the command line beats the user's ssh config, and ``-F /dev/null`` (this read only; no
+        other ssh command here has it) makes ssh read neither the user's ``~/.ssh/config`` nor the system's
+        ``ssh_config``, so no ``ProxyCommand``, ``Match exec`` or ``LocalCommand`` of seedpod's own host can run
+        for a read into an agent's VM. Everything the read needs is on the command line.
+
+        ``max_output_bytes`` is passed to the transport (DR-0063), which then stops a child that writes more,
+        and the result is returned with ``output_limit_exceeded`` set, before any exit code is read."""
         with self._tempfiles.file(known_hosts, suffix=".known_hosts") as known_hosts_path:
             argv = [
                 "ssh",
@@ -608,26 +676,28 @@ class SshK3sProvider:
                 "-o", "StrictHostKeyChecking=yes",
                 "-o", "LogLevel=ERROR",
                 "-o", f"ConnectTimeout={ssh.connection_timeout_s}",
+                *(_HARDENED_SSH_OPTIONS if hardened else ()),
                 "-p", str(ssh.port),
                 "-T",
                 f"{ssh.user}@{ssh.host}",
                 command,
             ]
-            result = await self.transport.run(argv, stdin=stdin, timeout=ssh.command_timeout_s)
-        stdout_text = result.stdout.decode(errors="replace").strip()
-        stderr_text = result.stderr.decode(errors="replace").strip()
+            limit = {} if max_output_bytes is None else {"max_output_bytes": max_output_bytes}  # no new argument for the rest
+            result = await self.transport.run(argv, stdin=stdin, timeout=ssh.command_timeout_s, **limit)
+        if result.output_limit_exceeded:
+            return result  # the child was killed: its exit code is the kill's, not an answer
         if result.timed_out or result.binary_missing or result.returncode != 0:
             raise classify_subprocess(
                 provider=self.name,
                 command=command_name,
                 host=ssh.host,
                 rc=result.returncode,
-                stderr=stderr_text,
+                stderr=result.stderr.decode(errors="replace").strip(),
                 timed_out=result.timed_out,
                 binary_missing=result.binary_missing,
                 observing_infra=False,
             )
-        return stdout_text
+        return result
 
     async def _create_traefik_config(
         self,

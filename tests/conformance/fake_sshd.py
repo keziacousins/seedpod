@@ -20,9 +20,9 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 
 from seedpod.providers.contract import SubprocessResult
-from tests.conformance.harness import Fault
+from tests.conformance.harness import Fault, apply_output_limit
 
-__all__ = ["FakeSshdBackend", "FakeSshTransport"]
+__all__ = ["STATS_SAMPLE", "FakeSshdBackend", "FakeSshTransport"]
 
 _DEFAULT_KUBECONFIG = """\
 apiVersion: v1
@@ -42,6 +42,27 @@ users:
 - name: default
   user:
     token: fake-token
+"""
+
+
+# What the fixed instance stats command prints on a healthy guest (the format is `core/metrics.py`'s).
+STATS_SAMPLE = """\
+#loadavg
+0.52 0.40 0.31 2/180 12345
+#stat1
+cpu  1000 0 500 8000 100 0 50 0 0 0
+#stat2
+cpu  1100 0 540 8160 100 0 50 0 0 0
+#meminfo
+MemTotal:        2048000 kB
+MemAvailable:    1024000 kB
+SwapTotal:       4194304 kB
+SwapFree:        4194000 kB
+#pressure
+some avg10=1.50 avg60=0.80 avg300=0.20 total=123456
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+#disk
+/dev/vda1       20640636  5160159  15463477  26% /
 """
 
 
@@ -75,6 +96,11 @@ class FakeSshdBackend:
     boot: tuple[tuple[str, ...], bytes | None] | None = None
     boot_exit_code: int = 0
 
+    # DR-0063 `ReadInstanceStats`: what the fixed stats command prints on this guest, and the ssh argv it was
+    # run with. A test replaces `stats_stdout` with garbage, an oversize blob or a lie.
+    stats_stdout: bytes = STATS_SAMPLE.encode()
+    stats_calls: list[tuple[str, ...]] = field(default_factory=list)
+
 
 class FakeSshTransport:
     """Implements ``seedpod.providers.contract.SubprocessRunner`` against a
@@ -89,6 +115,20 @@ class FakeSshTransport:
         self._transient_once_consumed = False
 
     async def run(
+        self,
+        argv: Sequence[str],
+        *,
+        stdin: bytes | None = None,
+        env: Mapping[str, str] | None = None,
+        timeout: float | None = None,
+        cluster_id: str | None = None,
+        max_output_bytes: int | None = None,
+    ) -> SubprocessResult:
+        """The answer, cut at ``max_output_bytes`` as the real runner does (DR-0063)."""
+        result = await self._run(argv, stdin=stdin, env=env, timeout=timeout, cluster_id=cluster_id)
+        return apply_output_limit(result, max_output_bytes)
+
+    async def _run(
         self,
         argv: Sequence[str],
         *,
@@ -138,6 +178,9 @@ class FakeSshTransport:
             if "/run/seedpod-boot" in command:
                 self.backend.boot = (tuple(argv), stdin)
                 return SubprocessResult(returncode=self.backend.boot_exit_code, stdout=b"", stderr=b"")
+            if "/proc/loadavg" in command:
+                self.backend.stats_calls.append(tuple(argv))
+                return SubprocessResult(returncode=0, stdout=self.backend.stats_stdout, stderr=b"")
             if self.backend.install_delay_s and "INSTALL_K3S_EXEC" in command:
                 await asyncio.sleep(self.backend.install_delay_s)
             return self._handle_ssh_command(command)

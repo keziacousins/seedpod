@@ -1551,3 +1551,116 @@ button:disabled {
     font-size: var(--text-sm);
     margin-left: var(--space-3);
 }
+
+/* Metrics (DR-0063) */
+.metrics-note {
+    margin-bottom: var(--space-3);
+    color: var(--text-light);
+    font-size: var(--text-base);
+}
+
+.metrics-note-error {
+    color: var(--red);
+}
+
+.metric-nodata,
+.metric-nodata-block {
+    color: var(--text-light);
+    font-style: italic;
+}
+
+.metric-nodata-block {
+    margin-bottom: var(--space-3);
+}
+
+.figure-list {
+    display: grid;
+    gap: var(--space-2);
+}
+
+.figure-row {
+    display: grid;
+    grid-template-columns: 10rem 1fr;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.figure-label {
+    color: var(--text-light);
+}
+
+.figure-body {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+}
+
+.figure-detail {
+    color: var(--text-light);
+    font-size: var(--text-sm);
+}
+
+.figure-cell {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 7.5rem;
+}
+
+.figure-value {
+    font-variant-numeric: tabular-nums;
+}
+
+.figure-none {
+    color: var(--text-light);
+    font-style: italic;
+}
+
+.figure-ok {
+    color: var(--text);
+}
+
+.figure-warn {
+    color: var(--orange);
+}
+
+.figure-high {
+    color: var(--red);
+    font-weight: 600;
+}
+
+.sparkline {
+    display: block;
+    overflow: visible;
+}
+
+.sparkline-base {
+    stroke: var(--border);
+    stroke-width: 1;
+}
+
+.sparkline-line {
+    stroke: var(--blue);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+
+.sparkline-warn .sparkline-line {
+    stroke: var(--orange);
+}
+
+.sparkline-high .sparkline-line {
+    stroke: var(--red);
+}
+
+.usage-subtitle {
+    margin: var(--space-4) 0 var(--space-2);
+    font-size: var(--text-base);
+}
+
+.figure-link {
+    color: var(--blue);
+}

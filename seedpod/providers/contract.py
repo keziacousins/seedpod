@@ -36,6 +36,7 @@ from typing import Literal, Protocol, runtime_checkable
 
 from seedpod.core.acme import AcmeConfig
 from seedpod.core.cluster_spec import ClusterSpecification
+from seedpod.core.metrics import MachineFigures, NodeStats
 from seedpod.core.reconciliation_intents import ReconciliationIntent
 from seedpod.providers.kube_types import (
     DeploymentInfo,
@@ -88,6 +89,8 @@ __all__ = [
     "RolloutUndoResult",
     "KubectlOutput",
     "WatchEnded",
+    "MachineFigures",
+    "NodeStats",
     # commands — machine plane
     "CreateInstance",
     "ProbeInstance",
@@ -109,6 +112,7 @@ __all__ = [
     "ProbeK3s",
     "FetchKubeconfig",
     "BootInstance",
+    "ReadInstanceStats",
     # commands — kubernetes plane
     "KubeGetClusterInfo",
     "KubeGetNodes",
@@ -124,6 +128,7 @@ __all__ = [
     "KubeRolloutUndo",
     "KubeRun",
     "KubeWatchPods",
+    "ReadNodeStats",
     # unions
     "MachineCommand",
     "BareInstanceCommand",
@@ -647,6 +652,20 @@ class BootInstance:
     # Result: None
 
 
+@dataclass(frozen=True)
+class ReadInstanceStats:
+    """DR-0063 decision 2: one read of what an instance uses, over strict host-key checking. The command on the
+    VM is fixed (``seedpod.core.metrics.INSTANCE_STATS_SCRIPT``) and takes no input from any source. ssh runs
+    in batch mode, with no agent, no forwarding and no TTY. Read-only: it changes nothing, so it may be
+    repeated. ``known_hosts`` empty => PermanentError(INVALID_INPUT).
+
+    The answer is untrusted (DR-0063 decision 5). A bad one is ``Result(None)``: "no data", not an error."""
+
+    ssh: SSHTarget  # the short timeouts are the caller's: a read must never hold up the next one
+    known_hosts: str
+    # Result: MachineFigures | None
+
+
 # ============================================================================
 # 5.3 — commands: kubernetes plane ("kubectl" provider) — kubeconfig ALWAYS a
 # field (closes H18)
@@ -785,6 +804,22 @@ class KubeRun:
 
 
 @dataclass(frozen=True)
+class ReadNodeStats:
+    """DR-0063 decision 3: what each node of a cluster uses, and each pod and container on it. One
+    ``kubectl get nodes -o json``, then one ``kubectl get --raw /api/v1/nodes/<node>/proxy/stats/summary`` for
+    each node, with the kubeconfig the caller holds. Read-only.
+
+    The node list failing is classified as ever, and ``InfrastructureUnreachableError`` still means "cannot
+    determine state". A node list that is not a node list, or has more nodes than the cap, is
+    ``InfrastructureUnreachableError(MALFORMED_RESPONSE)``: no node list is not "no nodes". One node that does
+    not answer, or answers with something unusable, is that node's ``NodeStats(summary=None)``, and the rest
+    are still returned."""
+
+    kubeconfig: str
+    # Result: tuple[NodeStats, ...]
+
+
+@dataclass(frozen=True)
 class KubeWatchPods:
     """The one natively streaming command: each watch event ⇒
     ``Progress(phase="pods.watch", data={"event": PodWatchEvent})``. ALL v1 hardening
@@ -810,7 +845,7 @@ MachineCommand = (
 # them, same convention as FetchKubeconfig's kind/orbstack-only membership below).
 BareInstanceCommand = CreateBareInstance | DestroyBareInstance | ListBareInstances  # DR-0055
 DigitalOceanCommand = ApplyFirewalls | AssignToProject
-K3sCommand = ProbeSshPort | CaptureHostKeys | InstallK3s | ProbeK3s | FetchKubeconfig | BootInstance
+K3sCommand = ProbeSshPort | CaptureHostKeys | InstallK3s | ProbeK3s | FetchKubeconfig | BootInstance | ReadInstanceStats
 KubectlCommand = (
     KubeGetClusterInfo
     | KubeGetNodes
@@ -826,6 +861,7 @@ KubectlCommand = (
     | KubeRolloutUndo
     | KubeRun
     | KubeWatchPods
+    | ReadNodeStats
 )
 ProviderCommand = MachineCommand | BareInstanceCommand | DigitalOceanCommand | K3sCommand | KubectlCommand
 
@@ -887,6 +923,10 @@ class SubprocessResult:
     stderr: bytes
     timed_out: bool = False
     binary_missing: bool = False
+    # DR-0063: set only when the caller passed ``max_output_bytes`` and the child wrote more than that to stdout
+    # (or more than the stderr share of it). The child was killed, ``stdout``/``stderr`` hold at most the limit,
+    # and ``returncode`` is the kill's, not an answer: a caller reads this flag before it reads the exit code.
+    output_limit_exceeded: bool = False
 
 
 class SubprocessRunner(Protocol):
@@ -907,12 +947,20 @@ class SubprocessRunner(Protocol):
         env: Mapping[str, str] | None = None,
         timeout: float | None = None,
         cluster_id: str | None = None,
+        max_output_bytes: int | None = None,
     ) -> SubprocessResult:
         """Run ``argv`` to completion (or ``timeout``) and collect its output. Never
         raises for a clean non-zero exit; ``FileNotFoundError`` (binary missing) and
         wall-clock timeout are reported via the result's flags, not exceptions, so a
         single ``classify_subprocess`` call downstream handles every case
-        uniformly."""
+        uniformly.
+
+        ``max_output_bytes`` (DR-0063; ``None`` = no limit, exactly the behaviour of
+        every call before it): read stdout and stderr in chunks, and once stdout has more
+        than this many bytes, or stderr more than ``min(this, 16 KiB)``, kill the child's
+        process group at once and return with ``output_limit_exceeded=True``. The result
+        never holds more than the limit, and the runner never holds more than the limit
+        plus one chunk. For a read of an answer that someone else controls."""
         ...
 
     def stream(

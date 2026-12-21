@@ -56,6 +56,8 @@ from seedpod.providers.contract import (
     ProbeK3s,
     ProbeSshPort,
     ProviderCommand,
+    ReadInstanceStats,
+    ReadNodeStats,
     Reconcile,
     SSHTarget,
 )
@@ -100,6 +102,8 @@ COMMAND_INSTANCES: dict[type, ProviderCommand] = {
     DestroyBareInstance: DestroyBareInstance(instance_id="i1", slug="box"),
     ListBareInstances: ListBareInstances(),
     BootInstance: BootInstance(ssh=_SSH, known_hosts="h ssh-ed25519 AAAA", payload=b"{}", entrypoint="/opt/boot"),
+    ReadInstanceStats: ReadInstanceStats(ssh=_SSH, known_hosts="h ssh-ed25519 AAAA"),
+    ReadNodeStats: ReadNodeStats(kubeconfig="apiVersion: v1"),
     DestroyInstance: DestroyInstance(slug="s1", resource_ids={"droplet_id": "123"}),
     ProbeDestruction: ProbeDestruction(resource_ids={"droplet_id": "123"}),
     ListInstances: ListInstances(),

@@ -18,6 +18,7 @@ import { CreateApiKey } from "./pages/CreateApiKey";
 import { ApiKeyDetail } from "./pages/ApiKeyDetail";
 import { Workflows } from "./pages/Workflows";
 import { Health } from "./pages/Health";
+import { Metrics } from "./pages/Metrics";
 import { Config } from "./pages/Config";
 import { RuleDetail } from "./pages/RuleDetail";
 import { ProfileDetail } from "./pages/ProfileDetail";
@@ -35,6 +36,7 @@ import "./styles/app.css";
 const NAV_ITEMS = [
   { path: "/clusters", label: "Clusters" },
   { path: "/instances", label: "Instances" },
+  { path: "/metrics", label: "Metrics" },
   { path: "/deployments", label: "Deployments" },
   { path: "/presets", label: "Presets" },
   { path: "/snapshots", label: "Snapshots" },
@@ -132,6 +134,7 @@ export function App() {
           <CreateApiKey path="/keys/create" />
           <ApiKeyDetail path="/keys/:keyId" />
           <Workflows path="/workflows" />
+          <Metrics path="/metrics" />
           <Health path="/health" />
           <Config path="/config" />
           <RuleDetail path="/config/rules/:ruleName" />
