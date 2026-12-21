@@ -45,7 +45,10 @@ with a 422. Since this release, a size can name equivalents, and seedpod uses on
   file.
 
 ### Config changes
-- **Workflows: update them before the restart.** Copy `provision-digitalocean.yml`,
+- **Workflows: update them just before the restart into 2.3.0.** 2.2.0 refuses to start with the new
+  workflow files, or with a template that has `equivalents`. It starts with a size list in
+  `node_size_mapping`, but cannot create a cluster of that size. So do not restart 2.2.0 after this step, and
+  to go back to 2.2.0, restore the old config too. Copy `provision-digitalocean.yml`,
   `provision-instance-digitalocean.yml` and `provision-instance-tart.yml` from the release's
   `config/workflows`. Seedpod checks every workflow against its verbs at startup. The two instance files
   from before 2.3.0 are refused, because `instance.create` now requires `equivalents` and `size_prices`.
@@ -63,7 +66,7 @@ with a 422. Since this release, a size can name equivalents, and seedpod uses on
              equivalents: {from: spec.equivalents}, size_prices: {from: spec.size_prices}}
       timeout_seconds: 300              # DR-0061: was 120, for one POST. A refused size adds a GET /sizes (45 s) and a POST
                                         # (60 s) per equivalent. A timeout in the middle of a POST can leave a droplet with no
-                                        # id recorded. A template with more than three equivalents needs more.
+                                        # id recorded. A list of more than three sizes needs more.
       emit:                             # the ids, and (DR-0061) the size made and the template's price for it
         event: InstanceResourcesAllocated
         payload: {resource_ids: {from: create.resource_ids}, provider_size: {from: create.provider_size},
@@ -90,9 +93,9 @@ with a 422. Since this release, a size can name equivalents, and seedpod uses on
   sizes needs a longer limit.
 - **Provisions in progress survive the upgrade.** An instance or cluster that is being provisioned when
   seedpod restarts into 2.3.0 is resumed, or undone, as it was before. The step rows that 2.2.0 wrote have no
-  `equivalents`, and seedpod reads them as empty. Such an instance is made without equivalents and records no
-  size, and it keeps the price it was admitted at. This is tested on tart and DigitalOcean, with no VM left
-  over. Copy the workflow files first, as above.
+  `equivalents`, and seedpod reads them as empty. Such an instance is made without equivalents and
+  keeps the price it was admitted at. If its droplet was already made, no size is recorded. The instance case is tested on tart and
+  DigitalOcean, with no VM left over. Copy the workflow files first, as above.
 - Optional. To use equivalents for clusters, put a list in `config/providers/digitalocean.yml`, and set a
   limit if you accept a dearer size. Without `size_fallback`, only a size at the same price or less is used:
 
