@@ -53,6 +53,8 @@ from seedpod.providers.contract import (
     Progress,
     Provider,
     ProviderCommand,
+    ReadInstanceStats,
+    ReadNodeStats,
     Reconcile,
     Result,
     SubprocessRunner,
@@ -83,7 +85,7 @@ MACHINE_TYPES = {
 }
 BARE_INSTANCE_TYPES = {CreateBareInstance, DestroyBareInstance, ListBareInstances}  # DR-0055
 DIGITALOCEAN_TYPES = {ApplyFirewalls, AssignToProject}
-K3S_TYPES = {ProbeSshPort, CaptureHostKeys, InstallK3s, ProbeK3s, FetchKubeconfig, BootInstance}
+K3S_TYPES = {ProbeSshPort, CaptureHostKeys, InstallK3s, ProbeK3s, FetchKubeconfig, BootInstance, ReadInstanceStats}
 KUBECTL_TYPES = {
     KubeGetClusterInfo,
     KubeGetNodes,
@@ -99,6 +101,7 @@ KUBECTL_TYPES = {
     KubeRolloutUndo,
     KubeRun,
     KubeWatchPods,
+    ReadNodeStats,
 }
 
 
@@ -132,8 +135,8 @@ def test_provider_command_union_covers_every_command_dataclass_exactly_once():
     accepts (contract.py's own comment on this)."""
     expected = MACHINE_TYPES | BARE_INSTANCE_TYPES | DIGITALOCEAN_TYPES | K3S_TYPES | KUBECTL_TYPES
     assert _flatten_union(ProviderCommand) == expected
-    # machine + bare instance + digitalocean-only + k3s (with BootInstance) + kubectl, FetchKubeconfig once
-    assert len(expected) == 6 + 3 + 2 + 6 + 14
+    # machine + bare instance + digitalocean-only + k3s (with BootInstance, ReadInstanceStats) + kubectl (with ReadNodeStats), FetchKubeconfig once
+    assert len(expected) == 6 + 3 + 2 + 7 + 15
 
 
 def test_fetch_kubeconfig_is_reachable_through_provider_command():
