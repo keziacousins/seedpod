@@ -12,6 +12,7 @@ fault injection happens at the actual transport seam the provider talks to, neve
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import httpx
@@ -19,6 +20,27 @@ import httpx
 from tests.conformance.harness import Fault
 
 __all__ = ["FakeDigitalOceanBackend", "FakeDigitalOceanTransport"]
+
+
+def make_size(slug, vcpus, memory_mb, disk_gb, monthly, *, available=True, regions=("ams3", "fra1", "nyc1", "nyc3")) -> dict:
+    """One entry of ``GET /v2/sizes``, in DigitalOcean's shape: memory in MB, disk in GB, prices in dollars."""
+    return {
+        "slug": slug, "vcpus": vcpus, "memory": memory_mb, "disk": disk_gb, "transfer": 5.0,
+        "price_monthly": monthly, "price_hourly": round(monthly / 672, 5), "available": available,
+        "regions": list(regions),
+    }
+
+
+# What DigitalOcean listed on 2026-12-17 (DR-0061): the regular 4 vCPU / 8 GB size at $48 and its AMD and
+# Intel twins at $56.
+DEFAULT_SIZES = (
+    make_size("s-1vcpu-1gb", 1, 1024, 25, 6),
+    make_size("s-2vcpu-4gb", 2, 4096, 80, 24),
+    make_size("s-4vcpu-8gb", 4, 8192, 160, 48),
+    make_size("s-4vcpu-8gb-amd", 4, 8192, 160, 56),
+    make_size("s-4vcpu-8gb-intel", 4, 8192, 160, 56),
+    make_size("s-4vcpu-16gb-amd", 4, 16384, 200, 84),
+)
 
 
 @dataclass
@@ -34,6 +56,13 @@ class FakeDigitalOceanBackend:
     vpcs: dict[str, dict] = field(default_factory=dict)
     firewalls: dict[str, dict] = field(default_factory=dict)
     tags: set[str] = field(default_factory=set)  # a tag exists once it is created, or once a droplet has it
+    # DR-0061: the size list `GET /v2/sizes` answers with, the sizes `POST /v2/droplets` refuses with a 422
+    # ("Size is not available in this region."), and every request seen, as (method, route, size for a POST).
+    sizes: list[dict] = field(default_factory=lambda: [dict(s) for s in DEFAULT_SIZES])
+    refused_sizes: set[str] = field(default_factory=set)
+    requests: list[tuple[str, str, str | None]] = field(default_factory=list)
+    # A test's own answer for a request: a Response, an exception to raise, or None to carry on. Runs first.
+    intercept: Callable[[httpx.Request], httpx.Response | None] | None = None
     call_count: int = 0
     _next_id: int = 10_000
     _next_vpc_id: int = 20_000
@@ -122,6 +151,14 @@ class FakeDigitalOceanTransport(httpx.AsyncBaseTransport):
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         self.backend.call_count += 1
+        posted_size = None
+        if request.method == "POST" and request.url.path == "/v2/droplets":
+            posted_size = json.loads(request.content or b"{}").get("size")
+        self.backend.requests.append((request.method, request.url.path.removeprefix("/v2"), posted_size))
+        if self.backend.intercept is not None:
+            answer = self.backend.intercept(request)  # may raise: that is the fault
+            if answer is not None:
+                return answer
 
         if Fault.UNREACHABLE in self.faults:
             # Row 9: a timed-out DO API call ⇒ Unreachable/API_TIMEOUT. ConnectTimeout is a
@@ -163,8 +200,13 @@ class FakeDigitalOceanTransport(httpx.AsyncBaseTransport):
 
         if request.method == "POST" and route == "/droplets":
             payload = json.loads(request.content or b"{}")
+            if payload.get("size") in self.backend.refused_sizes:  # no droplet is made
+                return self._json(422, {"id": "unprocessable_entity", "message": "Size is not available in this region."})
             droplet = self.backend.create_droplet(payload)
             return self._json(202, {"droplet": droplet})
+
+        if request.method == "GET" and route == "/sizes":
+            return self._json(200, {"sizes": self.backend.sizes, "links": {}, "meta": {"total": len(self.backend.sizes)}})
 
         if request.method == "GET" and route == "/droplets" and "tag_name" in params:
             return self._json(200, {"droplets": self.backend.list_by_tag(params["tag_name"])})

@@ -121,9 +121,11 @@ from seedpod.core.reconciliation_intents import (
     ReconciliationIntent,
     ZombieIntent,
 )
+from seedpod.core.size_selection import SizeInfo, select_equivalents
 from seedpod.providers.classify import classify_http
 from seedpod.providers.contract import (
     RESOURCE_ALLOCATED,
+    SIZE_SUBSTITUTED,
     ApplyFirewalls,
     AssignToProject,
     BareInstanceCreated,
@@ -177,7 +179,12 @@ class DigitalOceanConfig:
     api_base_url: str = f"https://{_HOST}/v2"
 
     region_mapping: Mapping[str, str] = field(default_factory=dict)
-    node_size_mapping: Mapping[str, str] = field(default_factory=dict)
+    # "cpu,memory_gb" -> a droplet size, or an ordered list of equivalents whose first entry is the
+    # preferred size (DR-0061 decision 1). `core.size_selection.normalize_size_mapping` checks the shape at load.
+    node_size_mapping: Mapping[str, str | Sequence[str]] = field(default_factory=dict)
+    # DR-0061 decision 3: how much dearer than the preferred size an equivalent may be. 0: only the same
+    # price or less. `config/providers/digitalocean.yml` `size_fallback.max_price_increase_percent`.
+    size_fallback_max_price_increase_percent: float = 0.0
     default_region: str = "ams3"
     default_droplet_size: str = "s-2vcpu-4gb"
     default_image: str = "ubuntu-22-04-x64"
@@ -228,6 +235,58 @@ class DigitalOceanConfig:
     application_firewall_name_prefix: str = "seedpod-apps"
     ssh_allowed_sources: tuple[str, ...] = ("0.0.0.0/0",)
     k8s_api_allowed_sources: tuple[str, ...] = ("0.0.0.0/0",)
+
+
+@dataclass(frozen=True)
+class _Placed:
+    """A droplet that was made, the size it was made in, and the ``size-substituted`` event if that is not
+    the preferred size."""
+
+    droplet: dict
+    size: str
+    substituted: Progress | None
+
+
+def _size_list(value: object) -> tuple[str, ...]:
+    """A mapping value as an ordered tuple: a string is a list of one (DR-0061 decision 1)."""
+    if isinstance(value, str):
+        return (value,) if value else ()
+    if isinstance(value, Sequence):
+        return tuple(item for item in value if isinstance(item, str) and item)
+    return ()
+
+
+def _key_floor(key: str | None) -> tuple[int, int]:
+    """The vCPUs and memory in MB that a mapping key asks for. No key: no floor."""
+    if key is None:
+        return 0, 0
+    cpu, memory_gb = (int(part) for part in key.split(","))
+    return cpu, memory_gb * 1024
+
+
+def _size_of(droplet: Mapping[str, object]) -> str | None:
+    size = droplet.get("size_slug")
+    return size if isinstance(size, str) and size else None
+
+
+def _size_info(entry: object) -> SizeInfo | None:
+    """One entry of ``GET /v2/sizes``, or ``None`` if it is not usable (a size we cannot read is a size
+    we do not offer)."""
+    if not isinstance(entry, Mapping):
+        return None
+    slug, regions = entry.get("slug"), entry.get("regions")
+    vcpus, memory, disk = entry.get("vcpus"), entry.get("memory"), entry.get("disk")
+    price = entry.get("price_hourly")
+    if not isinstance(slug, str) or not slug or not isinstance(regions, list):
+        return None
+    if any(isinstance(n, bool) or not isinstance(n, int) for n in (vcpus, memory, disk)):
+        return None
+    return SizeInfo(
+        slug=slug, vcpus=vcpus, memory_mb=memory, disk_gb=disk,
+        price_hourly=float(price) if isinstance(price, (int, float)) and not isinstance(price, bool) else None,
+        available=entry.get("available") is True,
+        regions=tuple(r for r in regions if isinstance(r, str)),
+    )
 
 
 def _public_ipv4(droplet: Mapping[str, object]) -> str | None:
@@ -360,11 +419,14 @@ class DigitalOceanProvider:
                     effective_pod_cidr=cmd.pod_cidr,
                     effective_service_cidr=cmd.service_cidr,
                     adopted_existing=True,
+                    provider_size=_size_of(droplet),  # the droplet's own size, not the preferred one (DR-0061)
                 )
             )
             return
 
         region, size, image = self._translate_node_spec(cmd.spec.node_specification)
+        key, sizes = self._size_choice(cmd.spec.node_specification)
+        floor_vcpus, floor_memory_mb = _key_floor(key)
         ssh_key_id = await self._resolve_ssh_key_id(command="create_instance")
         vpc_uuid = await self._ensure_vpc_exists(region, command="create_instance.ensure_vpc")
 
@@ -385,11 +447,17 @@ class DigitalOceanProvider:
         }
         if vpc_uuid:
             payload["vpc_uuid"] = vpc_uuid
-        droplet = await self._post_droplet(payload, command="create_instance")
+        placed = await self._create_droplet(
+            payload, equivalents=sizes[1:], region=region, floor_vcpus=floor_vcpus,
+            floor_memory_mb=floor_memory_mb, command="create_instance",
+        )
+        droplet = placed.droplet
         resource_ids = {"droplet_id": str(droplet["id"])}
         # Tag-before-boot: DO assigns `tags` atomically in the create payload above — no
         # separate tagging call, so there is no window where the droplet exists untagged.
         yield Progress(phase=RESOURCE_ALLOCATED, data={"resource_ids": resource_ids})
+        if placed.substituted is not None:
+            yield placed.substituted
 
         # §5.7.4: v1's triple project-assignment (create + twice in _provision_cluster)
         # collapses to this one best-effort, awaited call.
@@ -402,6 +470,7 @@ class DigitalOceanProvider:
                 effective_pod_cidr=cmd.pod_cidr,
                 effective_service_cidr=cmd.service_cidr,
                 adopted_existing=False,
+                provider_size=placed.size,
             )
         )
 
@@ -592,8 +661,10 @@ class DigitalOceanProvider:
         await self._ensure_instance_firewall(command=f"{command}.firewall")  # before any droplet exists
         tag = f"instance-uuid:{cmd.instance_id}"
         existing = await self._list_droplets(tag, command=f"{command}.adopt_check")
+        substituted: Progress | None = None
         if existing:
             droplet = existing[0]
+            size = _size_of(droplet)  # the droplet's own size, not the preferred one (DR-0061)
         else:
             payload = {
                 "name": f"spi-{cmd.slug}",
@@ -603,11 +674,20 @@ class DigitalOceanProvider:
                 "ssh_keys": [await self._resolve_ssh_key_id(command=command)],
                 "tags": [_INSTANCE_TAG, tag],
             }
-            droplet = await self._post_droplet(payload, command=command)
+            placed = await self._create_droplet(
+                payload, equivalents=cmd.equivalents, region=payload["region"], floor_vcpus=cmd.vcpu,
+                floor_memory_mb=cmd.memory_mb, command=command,
+            )
+            droplet, size, substituted = placed.droplet, placed.size, placed.substituted
         resource_ids = {"droplet_id": str(droplet["id"])}
         yield Progress(phase=RESOURCE_ALLOCATED, data={"resource_ids": resource_ids})
+        if substituted is not None:
+            yield substituted
         yield Result(
-            BareInstanceCreated(resource_ids=resource_ids, address=_public_ipv4(droplet), adopted_existing=bool(existing))
+            BareInstanceCreated(
+                resource_ids=resource_ids, address=_public_ipv4(droplet), adopted_existing=bool(existing),
+                provider_size=size,
+            )
         )
 
     async def _destroy_bare_instance(self, cmd: DestroyBareInstance) -> AsyncIterator[ProviderEvent]:
@@ -709,15 +789,30 @@ class DigitalOceanProvider:
 
     def _translate_node_spec(self, spec) -> tuple[str, str, str]:
         """Salvaged from ``translate_node_spec``
-        (reference-code/seedpod/seedpod/providers/digitalocean.py:124-166)."""
+        (reference-code/seedpod/seedpod/providers/digitalocean.py:124-166). The size is the PREFERRED one:
+        the first of the mapping's list (DR-0061 decision 1)."""
         region = self.config.region_mapping.get(spec.region_hint, self.config.default_region)
-        size_key = f"{spec.cpu_cores},{spec.memory_gb}"
-        size = self.config.node_size_mapping.get(size_key) or self._closest_droplet_size(spec.cpu_cores, spec.memory_gb)
-        return region, size, self.config.default_image
+        _, sizes = self._size_choice(spec)
+        return region, sizes[0], self.config.default_image
 
-    def _closest_droplet_size(self, cpu_cores: int, memory_gb: int) -> str:
+    def _size_choice(self, spec) -> tuple[str | None, tuple[str, ...]]:
+        """The mapping key chosen for ``spec`` and its ordered sizes, preferred first. The key is
+        ``None`` when nothing in the mapping fits and the provider's default size is used: that size has no
+        equivalents. The exact key wins; else the closest match (DR-0061 decision 1)."""
+        key = f"{spec.cpu_cores},{spec.memory_gb}"
+        sizes = _size_list(self.config.node_size_mapping.get(key))
+        if sizes:
+            return key, sizes
+        key = self._closest_size_key(spec.cpu_cores, spec.memory_gb)
+        sizes = _size_list(self.config.node_size_mapping.get(key)) if key is not None else ()
+        if sizes:
+            return key, sizes
+        return None, (self.config.default_droplet_size,)
+
+    def _closest_size_key(self, cpu_cores: int, memory_gb: int) -> str | None:
         """Salvaged verbatim from ``_find_closest_droplet_size``
-        (reference-code/seedpod/seedpod/providers/digitalocean.py:168-193)."""
+        (reference-code/seedpod/seedpod/providers/digitalocean.py:168-193), now answering with the mapping
+        key, so the caller has its list and its floor."""
         best_match: str | None = None
         best_score = float("inf")
         for size_key, droplet_size in self.config.node_size_mapping.items():
@@ -725,34 +820,127 @@ class DigitalOceanProvider:
                 available_cpu, available_mem = (int(part) for part in size_key.split(","))
             except ValueError:
                 continue
-            if available_cpu >= cpu_cores and available_mem >= memory_gb:
+            if available_cpu >= cpu_cores and available_mem >= memory_gb and _size_list(droplet_size):
                 score = (available_cpu - cpu_cores) + (available_mem - memory_gb)
                 if score < best_score:
-                    best_score, best_match = score, droplet_size
-        return best_match or self.config.default_droplet_size
+                    best_score, best_match = score, size_key
+        return best_match
 
-    async def _post_droplet(self, payload: dict, *, command: str) -> dict:
+    async def _post_droplet_once(self, payload: dict, *, command: str) -> tuple[dict | None, str]:
+        """One ``POST /droplets``. ``(droplet, "")`` when DigitalOcean made it; ``(None, message)`` on a 422,
+        which makes no droplet; anything else is classified and raised (so an unreachable API stays
+        ``InfrastructureUnreachableError``)."""
         response, body = await self._request_json(
             "POST", "/droplets", json_body=payload, timeout=self.config.create_timeout_s, command=command
         )
         if response.status_code == 422:
-            # Row 14: DO create quota exceeded ⇒ Permanent/CAPACITY. DO's droplet-limit error
-            # has no distinct HTTP status from other validation failures (both are 422); this
-            # is the one place this provider treats a structural DO response shape as
-            # capacity rather than routing through classify_http's generic INVALID_INPUT
-            # fallback — no free-form message sniffing, keyed on the status DO actually uses
-            # for "no more droplets can be created" in practice.
-            message = str(body.get("message", "")) if isinstance(body, dict) else ""
-            raise PermanentError(
-                f"digitalocean.{command}: {message or 'droplet creation rejected (422)'}",
-                code=ErrorCode.CAPACITY,
-                provider=self.name,
-                command=command,
-                detail={"status": "422", "message": message},
-            )
+            return None, str(body.get("message", "")) if isinstance(body, dict) else ""
         if response.status_code not in (200, 201, 202):
             self._raise_for_status(response, command)
-        return body["droplet"]
+        return body["droplet"], ""
+
+    def _capacity_error(self, command: str, message: str, *, sizes: str = "") -> PermanentError:
+        # Row 14: DO create quota exceeded ⇒ Permanent/CAPACITY. DO's droplet-limit error
+        # has no distinct HTTP status from other validation failures (both are 422); this
+        # is the one place this provider treats a structural DO response shape as
+        # capacity rather than routing through classify_http's generic INVALID_INPUT
+        # fallback — no free-form message sniffing, keyed on the status DO actually uses
+        # for "no more droplets can be created" in practice.
+        detail = {"status": "422", "message": message}
+        if sizes:
+            detail["sizes"] = sizes
+        return PermanentError(
+            f"digitalocean.{command}: {sizes or message or 'droplet creation rejected (422)'}",
+            code=ErrorCode.CAPACITY,
+            provider=self.name,
+            command=command,
+            detail=detail,
+        )
+
+    async def _post_droplet(self, payload: dict, *, command: str) -> dict:
+        droplet, message = await self._post_droplet_once(payload, command=command)
+        if droplet is None:
+            raise self._capacity_error(command, message)
+        return droplet
+
+    async def _create_droplet(
+        self,
+        payload: dict,
+        *,
+        equivalents: Sequence[str],
+        region: str,
+        floor_vcpus: int,
+        floor_memory_mb: int,
+        command: str,
+    ) -> _Placed:
+        """DR-0061 decision 4. ``payload["size"]`` is the preferred size, and it is always tried first, with
+        no other request. On a 422, and only if there are ``equivalents``: ONE ``GET /sizes``, then one POST
+        per equivalent that ``select_equivalents`` keeps, in order. A 422 moves to the next; any other
+        failure is classified as ever and selection stops. This is not a retry loop: each request differs,
+        a 422 makes no droplet, and the list bounds the count. No sleep.
+
+        If every size is refused or skipped: ``PermanentError(CAPACITY)`` naming each size and its answer. If
+        the size list cannot be read (a non-200 answer or a body that is not a size list): the same error,
+        with the preferred size's answer and a note that the sizes could not be read. An unreachable API
+        stays ``InfrastructureUnreachableError`` at every step: it says "cannot tell", never "refused"."""
+        preferred = payload["size"]
+        droplet, message = await self._post_droplet_once(payload, command=command)
+        if droplet is not None:
+            return _Placed(droplet, preferred, None)
+        if not equivalents:
+            raise self._capacity_error(command, message)
+
+        sizes = await self._read_sizes(command=command)
+        if sizes is None:
+            raise self._capacity_error(
+                command, message, sizes=f"{preferred}: {message or 'refused (422)'}; the sizes could not be read, so no other size was tried"
+            )
+        selection = select_equivalents(
+            preferred=preferred, candidates=equivalents, sizes=sizes, region=region, floor_vcpus=floor_vcpus,
+            floor_memory_mb=floor_memory_mb,
+            max_price_increase_percent=self.config.size_fallback_max_price_increase_percent,
+        )
+        answers: dict[str, str] = {preferred: message or "refused (422)"}
+        answers.update({skip.slug: f"skipped, {skip.reason}" for skip in selection.skipped})
+        for slug in selection.kept:
+            droplet, answer = await self._post_droplet_once({**payload, "size": slug}, command=command)
+            if droplet is not None:
+                return _Placed(droplet, slug, self._substitution(preferred, slug, sizes))
+            answers[slug] = answer or "refused (422)"
+        ordered = [preferred, *(slug for slug in equivalents if slug != preferred)]
+        text = "; ".join(f"{slug}: {answers[slug]}" for slug in dict.fromkeys(ordered) if slug in answers)
+        raise self._capacity_error(command, message, sizes=f"no size could be created in {region}: {text}")
+
+    async def _read_sizes(self, *, command: str) -> dict[str, SizeInfo] | None:
+        """``GET /sizes?per_page=200`` as ``{slug: SizeInfo}``, or ``None`` if DigitalOcean answered with
+        anything but a size list. An unreachable API raises, as everywhere."""
+        response, body = await self._request_json(
+            "GET", "/sizes?per_page=200", timeout=self.config.list_timeout_s, command=f"{command}.sizes"
+        )
+        raw = body.get("sizes") if response.status_code == 200 else None
+        if not isinstance(raw, list):
+            return None
+        sizes: dict[str, SizeInfo] = {}
+        for entry in raw:
+            info = _size_info(entry)
+            if info is not None:
+                sizes[info.slug] = info
+        return sizes
+
+    @staticmethod
+    def _substitution(preferred: str, used: str, sizes: Mapping[str, SizeInfo]) -> Progress:
+        """The ``size-substituted`` progress event (DR-0061 decision 5): sizes and prices only, no secret."""
+        wanted, got = sizes.get(preferred), sizes.get(used)
+        return Progress(
+            phase=SIZE_SUBSTITUTED,
+            message=SIZE_SUBSTITUTED,
+            data={
+                "preferred_size": preferred,
+                "size_used": used,
+                "preferred_price_hourly": wanted.price_hourly if wanted else None,
+                "price_hourly": got.price_hourly if got else None,
+            },
+        )
 
     async def _resolve_ssh_key_id(self, *, command: str) -> int:
         """Honestly named replacement for v1's misleadingly-named ``_get_or_create_ssh_key``
