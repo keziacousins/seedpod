@@ -365,3 +365,15 @@ def test_the_equivalents_params_stay_required_but_a_persisted_row_from_2_2_0_sti
     assert (built.equivalents, built.size_prices) == ([], {})
     kept = CreateParams(**row, equivalents=["a"], size_prices={"a": 0.1})  # a row that has them is not overwritten
     assert (kept.equivalents, kept.size_prices) == (["a"], {"a": 0.1})
+
+
+@pytest.mark.parametrize(
+    ("name", "timeout"),
+    [("provision-digitalocean.yml", 300), ("provision-instance-digitalocean.yml", 300), ("provision-instance-tart.yml", 120)],
+)
+def test_a_digitalocean_create_has_room_for_the_size_selection(name, timeout):
+    """DR-0061: a create can be a POST, a GET /sizes and a POST per equivalent. A step timeout in the middle of a POST
+    can leave a droplet with no id recorded. Tart has no sizes, so its limit is as it was."""
+    wf = _load(WORKFLOWS_DIR / name)
+    create = next(s for s in wf.steps if getattr(s, "id", None) == "create")
+    assert create.timeout_seconds == timeout

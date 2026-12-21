@@ -30,7 +30,9 @@ steps:
            disk_gb: {from: spec.disk_gb},
            provider_size: {from: spec.provider_size}, region: {from: spec.region},
            equivalents: {from: spec.equivalents}, size_prices: {from: spec.size_prices}}
-    timeout_seconds: 120
+    timeout_seconds: 300              # DR-0061: was 120, for one POST. A refused size adds a GET /sizes (45 s) and a POST
+                                      # (60 s) per equivalent. A timeout in the middle of a POST can leave a droplet with no
+                                      # id recorded. A template with more than three equivalents needs more.
     emit:                             # the ids, and (DR-0061) the size made and the template's price for it
       event: InstanceResourcesAllocated
       payload: {resource_ids: {from: create.resource_ids}, provider_size: {from: create.provider_size},
