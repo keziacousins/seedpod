@@ -111,9 +111,11 @@ async def test_the_ssh_transport_gets_the_commands_own_timeout_and_no_stdin():
     seen = {}
 
     class Spy(FakeSshTransport):
-        async def run(self, argv, *, stdin=None, env=None, timeout=None, cluster_id=None):
+        async def run(self, argv, *, stdin=None, env=None, timeout=None, cluster_id=None, max_output_bytes=None):
             seen.update(stdin=stdin, timeout=timeout)
-            return await super().run(argv, stdin=stdin, env=env, timeout=timeout, cluster_id=cluster_id)
+            return await super().run(
+                argv, stdin=stdin, env=env, timeout=timeout, cluster_id=cluster_id, max_output_bytes=max_output_bytes
+            )
 
     await _value(_ssh(transport=Spy(FakeSshdBackend(), frozenset())), _read())
     assert seen == {"stdin": None, "timeout": 10}
@@ -342,3 +344,88 @@ async def test_node_stats_is_stateless_and_writes_nothing():
 
 async def test_the_other_kubectl_commands_still_work_beside_it():
     assert await _value(_kubectl(), KubeGetClusterInfo(kubeconfig=FAKE_KUBECONFIG))
+
+
+# ---------------------------------------------------------------------------
+# The limit on what a child may write (the runner's ``max_output_bytes``)
+# ---------------------------------------------------------------------------
+
+
+class _Recording:
+    """Wraps a fake transport and keeps the ``max_output_bytes`` each call was given."""
+
+    def __init__(self, inner) -> None:
+        self.inner, self.limits = inner, []
+
+    async def run(self, argv, **kw):
+        self.limits.append((argv[0], tuple(argv[1:3]) if argv[0] == "kubectl" else (), kw.get("max_output_bytes")))
+        return await self.inner.run(argv, **kw)
+
+
+async def test_the_instance_read_asks_the_transport_to_stop_a_child_that_writes_more_than_the_cap():
+    transport = _Recording(FakeSshTransport(FakeSshdBackend(), frozenset()))
+    await _value(_ssh(transport=transport), _read())
+    assert transport.limits == [("ssh", (), MAX_INSTANCE_OUTPUT_BYTES)]
+
+
+async def test_a_transport_that_stopped_the_child_is_no_data_not_an_error_whatever_the_exit_code():
+    for code in (0, 1, 255, -9, -15):
+        transport = _Scripted(
+            SubprocessResult(returncode=code, stdout=STATS_SAMPLE.encode(), stderr=b"", output_limit_exceeded=True)
+        )
+        assert await _value(_ssh(transport=transport), _read()) is None
+    assert await _value(_ssh(FakeSshdBackend(stats_stdout=b"x" * (50 * MAX_INSTANCE_OUTPUT_BYTES))), _read()) is None
+
+
+async def test_a_flood_on_stderr_is_no_data_too():
+    class Noisy(FakeSshTransport):
+        async def run(self, argv, **kw):
+            if "/proc/loadavg" in argv[-1]:
+                from tests.conformance.harness import apply_output_limit
+
+                return apply_output_limit(
+                    SubprocessResult(returncode=0, stdout=STATS_SAMPLE.encode(), stderr=b"e" * 100_000), kw.get("max_output_bytes")
+                )
+            return await super().run(argv, **kw)
+
+    assert await _value(_ssh(transport=Noisy(FakeSshdBackend(), frozenset())), _read()) is None
+
+
+async def test_node_stats_asks_for_the_list_and_each_summary_with_their_caps():
+    transport = _Recording(FakeKubectlTransport(FakeKubectlBackend(), frozenset()))
+    await _value(_kubectl(transport=transport), ReadNodeStats(kubeconfig=FAKE_KUBECONFIG))
+    assert transport.limits == [
+        ("kubectl", ("get", "nodes"), MAX_NODE_LIST_BYTES),
+        ("kubectl", ("get", "--raw"), MAX_SUMMARY_BYTES),
+    ]
+
+
+async def test_a_node_list_the_transport_cut_off_is_unreachable_never_no_nodes():
+    big = b'{"items": []' + b" " * (2 * MAX_NODE_LIST_BYTES) + b"}"  # valid JSON, but over the cap
+    for transport in (
+        _Scripted(SubprocessResult(returncode=-15, stdout=b'{"items": []}', stderr=b"", output_limit_exceeded=True)),
+        FakeKubectlTransport(FakeKubectlBackend(node_list_raw_override=big), frozenset()),
+    ):
+        with pytest.raises(InfrastructureUnreachableError) as excinfo:
+            await drain(_kubectl(transport=transport), ReadNodeStats(kubeconfig=FAKE_KUBECONFIG))
+        assert excinfo.value.code == ErrorCode.MALFORMED_RESPONSE
+
+
+async def test_a_summary_the_transport_cut_off_is_no_data_for_that_node_only():
+    valid_but_big = FakeKubectlBackend().node_summaries["node-1"] + b" " * (2 * MAX_SUMMARY_BYTES)
+    nodes = await _value(_kubectl(_two_nodes(valid_but_big)), ReadNodeStats(kubeconfig=FAKE_KUBECONFIG))
+    assert {n.name: n.summary is None for n in nodes} == {"node-1": False, "node-2": True}
+
+
+async def test_only_the_two_new_reads_ask_for_a_limit():
+    """Every other command reaches the transport exactly as before: no new argument."""
+    seen = []
+
+    class Strict(FakeSshTransport):
+        async def run(self, argv, *, stdin=None, env=None, timeout=None, cluster_id=None):  # no max_output_bytes
+            seen.append(argv[0])
+            return await super().run(argv, stdin=stdin, env=env, timeout=timeout, cluster_id=cluster_id)
+
+    provider = _ssh(transport=Strict(FakeSshdBackend(), frozenset()))
+    await drain(provider, ProbeK3s(ssh=_SSH, known_hosts=_HOSTS))
+    assert seen == ["ssh", "ssh"]

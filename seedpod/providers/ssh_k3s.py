@@ -94,7 +94,11 @@ import yaml
 from seedpod.core.acme import AcmeConfig
 from seedpod.core.errors import ErrorCode, PermanentError, ProviderError, TransientError
 from seedpod.core.instance_template import BOOT_PAYLOAD_DIR, BOOT_PAYLOAD_PATH, validate_entrypoint
-from seedpod.core.metrics import INSTANCE_STATS_SCRIPT, parse_instance_stats
+from seedpod.core.metrics import (
+    INSTANCE_STATS_SCRIPT,
+    MAX_INSTANCE_OUTPUT_BYTES,
+    parse_instance_stats,
+)
 from seedpod.core.tempfiles import TempFileRegistry
 from seedpod.providers.classify import classify_subprocess
 from seedpod.providers.contract import (
@@ -132,6 +136,7 @@ _SSH_TRANSPORT_FAILURE_RC = 255
 
 # DR-0063: the extra ssh options of a read that runs on a schedule (`_strict_result(hardened=True)`).
 _HARDENED_SSH_OPTIONS = (
+    "-F", "/dev/null",  # no ssh config at all, user's or system's (see `_strict_result`)
     "-o", "BatchMode=yes",
     "-o", "IdentitiesOnly=yes",
     "-o", "IdentityAgent=none",
@@ -527,9 +532,11 @@ class SshK3sProvider:
                 command="read_instance_stats",
             )
         result = await self._strict_result(
-            cmd.ssh, cmd.known_hosts, INSTANCE_STATS_SCRIPT, command_name="read_instance_stats", hardened=True
+            cmd.ssh, cmd.known_hosts, INSTANCE_STATS_SCRIPT, command_name="read_instance_stats", hardened=True,
+            max_output_bytes=MAX_INSTANCE_OUTPUT_BYTES,
         )
-        yield Result(parse_instance_stats(result.stdout))
+        # Over the limit, the runner has killed ssh and held no more than the limit: that is "no data".
+        yield Result(None if result.output_limit_exceeded else parse_instance_stats(result.stdout))
 
     # ------------------------------------------------------------------
     # SSH internals
@@ -646,13 +653,20 @@ class SshK3sProvider:
         command_name: str,
         stdin: bytes | None = None,
         hardened: bool = False,
+        max_output_bytes: int | None = None,
     ) -> SubprocessResult:
         """``_run_strict`` before the output is decoded, so a caller can apply a size cap to the bytes. A
         failure is classified here, exactly as ``_run_strict`` always did.
 
         ``hardened`` (DR-0063: a read that runs on a schedule, with no one watching) adds: no password or
         passphrase prompt, no agent (``IdentityAgent=none``) and only the key given, no forwarding of any
-        kind. ``-o`` on the command line beats the user's ssh config."""
+        kind. ``-o`` on the command line beats the user's ssh config, and ``-F /dev/null`` (this read only; no
+        other ssh command here has it) makes ssh read neither the user's ``~/.ssh/config`` nor the system's
+        ``ssh_config``, so no ``ProxyCommand``, ``Match exec`` or ``LocalCommand`` of seedpod's own host can run
+        for a read into an agent's VM. Everything the read needs is on the command line.
+
+        ``max_output_bytes`` is passed to the transport (DR-0063), which then stops a child that writes more,
+        and the result is returned with ``output_limit_exceeded`` set, before any exit code is read."""
         with self._tempfiles.file(known_hosts, suffix=".known_hosts") as known_hosts_path:
             argv = [
                 "ssh",
@@ -668,7 +682,10 @@ class SshK3sProvider:
                 f"{ssh.user}@{ssh.host}",
                 command,
             ]
-            result = await self.transport.run(argv, stdin=stdin, timeout=ssh.command_timeout_s)
+            limit = {} if max_output_bytes is None else {"max_output_bytes": max_output_bytes}  # no new argument for the rest
+            result = await self.transport.run(argv, stdin=stdin, timeout=ssh.command_timeout_s, **limit)
+        if result.output_limit_exceeded:
+            return result  # the child was killed: its exit code is the kill's, not an answer
         if result.timed_out or result.binary_missing or result.returncode != 0:
             raise classify_subprocess(
                 provider=self.name,

@@ -30,7 +30,7 @@ import yaml
 
 from seedpod.core.errors import ErrorCode, InfrastructureUnreachableError
 from seedpod.providers.contract import SubprocessResult
-from tests.conformance.harness import Fault
+from tests.conformance.harness import Fault, apply_output_limit
 
 __all__ = ["FakeKubectlBackend", "FakeKubectlTransport"]
 
@@ -233,6 +233,20 @@ class FakeKubectlTransport:
     # ------------------------------------------------------------------
 
     async def run(
+        self,
+        argv: Sequence[str],
+        *,
+        stdin: bytes | None = None,
+        env: Mapping[str, str] | None = None,
+        timeout: float | None = None,
+        cluster_id: str | None = None,
+        max_output_bytes: int | None = None,
+    ) -> SubprocessResult:
+        """The answer, cut at ``max_output_bytes`` as the real runner does (DR-0063)."""
+        result = await self._run(argv, stdin=stdin, env=env, timeout=timeout, cluster_id=cluster_id)
+        return apply_output_limit(result, max_output_bytes)
+
+    async def _run(
         self,
         argv: Sequence[str],
         *,

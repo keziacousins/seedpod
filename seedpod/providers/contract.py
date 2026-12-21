@@ -923,6 +923,10 @@ class SubprocessResult:
     stderr: bytes
     timed_out: bool = False
     binary_missing: bool = False
+    # DR-0063: set only when the caller passed ``max_output_bytes`` and the child wrote more than that to stdout
+    # (or more than the stderr share of it). The child was killed, ``stdout``/``stderr`` hold at most the limit,
+    # and ``returncode`` is the kill's, not an answer: a caller reads this flag before it reads the exit code.
+    output_limit_exceeded: bool = False
 
 
 class SubprocessRunner(Protocol):
@@ -943,12 +947,20 @@ class SubprocessRunner(Protocol):
         env: Mapping[str, str] | None = None,
         timeout: float | None = None,
         cluster_id: str | None = None,
+        max_output_bytes: int | None = None,
     ) -> SubprocessResult:
         """Run ``argv`` to completion (or ``timeout``) and collect its output. Never
         raises for a clean non-zero exit; ``FileNotFoundError`` (binary missing) and
         wall-clock timeout are reported via the result's flags, not exceptions, so a
         single ``classify_subprocess`` call downstream handles every case
-        uniformly."""
+        uniformly.
+
+        ``max_output_bytes`` (DR-0063; ``None`` = no limit, exactly the behaviour of
+        every call before it): read stdout and stderr in chunks, and once stdout has more
+        than this many bytes, or stderr more than ``min(this, 16 KiB)``, kill the child's
+        process group at once and return with ``output_limit_exceeded=True``. The result
+        never holds more than the limit, and the runner never holds more than the limit
+        plus one chunk. For a read of an answer that someone else controls."""
         ...
 
     def stream(

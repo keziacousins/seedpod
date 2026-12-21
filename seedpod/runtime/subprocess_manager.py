@@ -94,6 +94,8 @@ logger = logging.getLogger(__name__)
 # TrackedSubprocessRunner's cancel/timeout kill path and SubprocessManager.shutdown's
 # per-process kill path. Matches engine/step.py's StepContext._kill_group's 10.0s.
 _KILL_GRACE_S = 10.0
+_READ_CHUNK = 16 * 1024  # one read of a limited run (``max_output_bytes``)
+_STDERR_LIMIT_BYTES = 16 * 1024  # stderr's share of a limited run
 
 
 class SubprocessManager:
@@ -249,6 +251,7 @@ class TrackedSubprocessRunner:
         env: Mapping[str, str] | None = None,
         timeout: float | None = None,
         cluster_id: str | None = None,
+        max_output_bytes: int | None = None,
     ) -> SubprocessResult:
         merged_env = {**os.environ, **env} if env else None
         try:
@@ -265,6 +268,8 @@ class TrackedSubprocessRunner:
 
         self._manager.register(process, cluster_id=cluster_id)
         try:
+            if max_output_bytes is not None:
+                return await self._run_limited(process, stdin, timeout, max_output_bytes)
             try:
                 stdout, stderr = await asyncio.wait_for(process.communicate(stdin), timeout=timeout)
             except TimeoutError:
@@ -277,6 +282,65 @@ class TrackedSubprocessRunner:
             return SubprocessResult(returncode=process.returncode, stdout=stdout, stderr=stderr)
         finally:
             self._manager.unregister(process)
+
+    async def _run_limited(
+        self, process: asyncio.subprocess.Process, stdin: bytes | None, timeout: float | None, limit: int
+    ) -> SubprocessResult:
+        """``run`` with ``max_output_bytes`` (DR-0063). stdout and stderr are read a chunk at a time into buffers
+        that never pass their cap (the rest is read and dropped, a chunk at a time), and the first to pass it kills the child's process group: a VM or a kubelet
+        that sends 400 MB is never held in memory. A timeout and a cancellation kill the group as in ``run``."""
+        assert process.stdout is not None and process.stderr is not None
+        out, err = bytearray(), bytearray()
+        over = asyncio.Event()
+
+        async def pump(stream: asyncio.StreamReader, buffer: bytearray, cap: int) -> None:
+            while True:
+                chunk = await stream.read(_READ_CHUNK)
+                if not chunk:
+                    return
+                room = cap - len(buffer)
+                buffer += chunk[:room]
+                if len(chunk) > room:
+                    # Over: the main task kills the child at once. Keep reading, and throw the bytes away,
+                    # so the pipe reaches EOF when the child dies (asyncio's `Process.wait()` does not
+                    # return while a pipe it owns is paused with data in it).
+                    over.set()
+
+        async def feed() -> None:
+            assert process.stdin is not None
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                process.stdin.write(stdin or b"")
+                await process.stdin.drain()
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError, OSError):
+                process.stdin.close()
+
+        work = [
+            asyncio.ensure_future(pump(process.stdout, out, limit)),
+            asyncio.ensure_future(pump(process.stderr, err, min(limit, _STDERR_LIMIT_BYTES))),
+            asyncio.ensure_future(process.wait()),
+        ]
+        if stdin is not None:
+            work.append(asyncio.ensure_future(feed()))
+        finished = asyncio.ensure_future(asyncio.wait(work))
+        tripped = asyncio.ensure_future(over.wait())
+        try:
+            await asyncio.wait({finished, tripped}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+            if finished.done() and not over.is_set():
+                assert process.returncode is not None
+                return SubprocessResult(returncode=process.returncode, stdout=bytes(out), stderr=bytes(err))
+            await self._kill_group(process)
+            if over.is_set():
+                return SubprocessResult(
+                    returncode=process.returncode or 1, stdout=bytes(out), stderr=bytes(err), output_limit_exceeded=True
+                )
+            return SubprocessResult(returncode=1, stdout=b"", stderr=b"", timed_out=True)
+        except asyncio.CancelledError:
+            await self._kill_group(process)
+            raise
+        finally:
+            for task in (*work, finished, tripped):
+                task.cancel()
+            await asyncio.gather(*work, finished, tripped, return_exceptions=True)
 
     def stream(
         self,
@@ -374,9 +438,14 @@ class DetachedLaunchRunner:
         env: Mapping[str, str] | None = None,
         timeout: float | None = None,
         cluster_id: str | None = None,
+        max_output_bytes: int | None = None,
     ) -> SubprocessResult:
         if not self._matches(argv):
-            return await self._inner.run(argv, stdin=stdin, env=env, timeout=timeout, cluster_id=cluster_id)
+            if max_output_bytes is None:  # the call every caller made before the limit existed
+                return await self._inner.run(argv, stdin=stdin, env=env, timeout=timeout, cluster_id=cluster_id)
+            return await self._inner.run(
+                argv, stdin=stdin, env=env, timeout=timeout, cluster_id=cluster_id, max_output_bytes=max_output_bytes
+            )
 
         # v1 run_detached, verbatim: stdio -> DEVNULL x3, start_new_session=True,
         # never awaited, never registered with SubprocessManager.
