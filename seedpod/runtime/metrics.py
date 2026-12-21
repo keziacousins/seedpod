@@ -144,6 +144,7 @@ class MetricsCollector:
         self._max_points = int(window_seconds / interval) + 2 if interval > 0 else 2
         self._series: dict[Key, deque[Point]] = {}
         self._failing: dict[Key, str] = {}
+        self._cap_logged = False
         self._task: asyncio.Task[None] | None = None
         self._last_pass: float | None = None
 
@@ -193,6 +194,7 @@ class MetricsCollector:
             clusters = self._repos.clusters.list_by_status(tx, ("active",))
         started = self._clock.now().timestamp()
         self._last_pass = started
+        self._cap_logged = False
         self._drop_gone({r.id for r in instances}, {r.id for r in clusters})
         semaphore = asyncio.Semaphore(self._concurrency)
         reads = [self._read_instance(semaphore, row, started) for row in instances]
@@ -288,7 +290,9 @@ class MetricsCollector:
         series = self._series.get(key)
         if series is None:
             if len(self._series) >= self._max_series:
-                _log.warning("metrics: %d series held, a new one (%s) is not recorded", len(self._series), key[0])
+                if not self._cap_logged:  # once a pass: a cluster can offer thousands of new names
+                    self._cap_logged = True
+                    _log.warning("metrics: %d series held, new ones are not recorded", len(self._series))
                 return
             series = self._series[key] = deque(maxlen=self._max_points)
         series.append(Point(t, figures))
