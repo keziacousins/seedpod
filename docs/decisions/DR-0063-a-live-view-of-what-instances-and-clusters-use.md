@@ -31,9 +31,13 @@ What exists:
 ## Decision
 
 **1. A collector in `seedpod/runtime/`.** One loop reads every `active` instance and cluster, every 15 seconds by
-default (`metrics.interval_seconds` in config). It does the IO with no transaction open, as the health loop does
-(DR-0008). Each read has its own timeout. A read that fails is shown as "no data", and changes no state: metrics
-never trigger a transition, compensation or retry. A failure is never shown as an absence.
+default. The setting is the environment variable `SEEDPOD_METRICS_INTERVAL_SECONDS`, read by
+`AppConfig.from_env()` into `AppConfig.metrics_interval_seconds`, as for every other setting of seedpod. There is
+no `metrics` section in a config file. `0` turns the collector off. A value that is not a number, is negative, or is
+above 0 and below 5 stops startup. Like the reconciler and the health loop, the collector runs only when
+`SEEDPOD_BACKGROUND_TASKS` is on. It does the IO with no transaction open, as the health loop does (DR-0008). Each
+read has its own timeout. A read that fails is shown as "no data", and changes no state: metrics never trigger a
+transition, compensation or retry. A failure is never shown as an absence.
 
 **2. An instance is read over SSH.** One fixed command with no input reads `/proc/loadavg`, `/proc/stat`,
 `/proc/meminfo`, `/proc/pressure/memory` and `df` of `/`. It runs as the template's `ssh_user`, with seedpod's
