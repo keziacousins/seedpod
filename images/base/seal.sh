@@ -11,7 +11,7 @@ chage -d "$(date +%F)" -M 99999 root
 passwd -l root > /dev/null
 rm -f /root/.ssh/authorized_keys /home/agent/.ssh/authorized_keys
 rm -f /etc/ssh/ssh_host_*
-rm -f /tmp/seedpod-boot
+rm -f /tmp/seedpod-boot /tmp/seedpod-swap /tmp/seedpod-swap.service
 cloud-init clean --logs
 truncate -s 0 /etc/machine-id
 journalctl --rotate > /dev/null 2>&1 || true

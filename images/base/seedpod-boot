@@ -6,7 +6,8 @@ Seedpod runs it as root, once, with the payload path as its one argument:
 The payload is {"ssh_public_key": ..., "slug": ..., "secrets": {NAME: value}}. In order, it:
   1. gives the requester's public key to the user `agent` (it replaces the key; it does not add one);
   2. sets the hostname spi-{slug};
-  3. writes each secret to /run/seedpod/secrets/{NAME}: mode 0400, owner agent, on tmpfs;
+  3. writes each secret to /run/seedpod/secrets/{NAME}: mode 0400, owner agent, on a tmpfs of its own that
+     is never swapped out (DR-0062);
   4. joins the tailnet if TAILSCALE_AUTHKEY was delivered. That key is consumed: it is not written
      to /run/seedpod/secrets, so code that runs as `agent` cannot read it.
 A failure exits non-zero, so the boot step fails and seedpod destroys the VM. A secret value is never
@@ -72,6 +73,9 @@ def set_hostname(hostname: str) -> None:
 
 def write_secrets(secrets: dict, agent: pwd.struct_passwd) -> None:
     os.makedirs(SECRETS_DIR, mode=0o700, exist_ok=True)
+    if not os.path.ismount(SECRETS_DIR):  # /run is a tmpfs too, but its pages can go to the swap file on disk
+        options = "noswap,size=16m,mode=0700,nosuid,nodev,noexec"
+        subprocess.run(["mount", "-t", "tmpfs", "-o", options, "seedpod-secrets", SECRETS_DIR], check=True)
     if not on_tmpfs(SECRETS_DIR):
         raise SystemExit(f"seedpod-boot: {SECRETS_DIR} is not on tmpfs, so no secret is written")
     os.chown(SECRETS_DIR, agent.pw_uid, agent.pw_gid)

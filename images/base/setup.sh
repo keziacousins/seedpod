@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # The base image layer (DR-0057 decision 2), for Ubuntu 24.04 on amd64 or arm64.
-# Run as root on a fresh VM, with seedpod-boot next to this script:
-#   ssh root@<vm> 'bash -s' < setup.sh        (after copying seedpod-boot to /tmp/seedpod-boot)
+# Run as root on a fresh VM, after copying seedpod-boot, seedpod-swap and seedpod-swap.service to /tmp:
+#   ssh root@<vm> 'bash -s' < setup.sh        (on DigitalOcean, ../build-digitalocean.sh does all of this)
 # Then run seal.sh, power off, and save the image.
 #
 # Installs: build tools, git, gh, jq, ripgrep, tmux, Node 24, Docker, uv with Python 3.12,
-# Claude Code, Tailscale (not logged in), and the seedpod-boot entrypoint.
+# Claude Code, Tailscale (not logged in), swap, and the seedpod-boot entrypoint.
 # Makes the user `agent`, with passwordless sudo and the docker group. Docker access is root
 # access, so sudo adds nothing that the docker group does not give.
 # A project's own toolchain is its project layer, not this one.
@@ -50,6 +50,12 @@ runuser -l agent -c 'curl -fsSL https://claude.ai/install.sh | bash'
 
 echo "==> seedpod-boot"
 install -m 0755 /tmp/seedpod-boot /usr/local/sbin/seedpod-boot
+
+echo "==> swap, made at the first boot (DR-0062)"
+install -m 0755 /tmp/seedpod-swap /usr/local/sbin/seedpod-swap
+install -m 0644 /tmp/seedpod-swap.service /etc/systemd/system/seedpod-swap.service
+systemctl enable seedpod-swap.service  # not --now: a swap file in the image would only make it bigger
+echo 'vm.swappiness=10' > /etc/sysctl.d/60-seedpod-swap.conf  # swap idle pages under pressure, not before
 
 echo "==> SSH: keys only"
 printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/10-keys-only.conf

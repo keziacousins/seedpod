@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Builds a project image on DigitalOcean: the base snapshot, plus the project's layer, saved as a new
-# snapshot (DR-0057, decisions 2 and 3). Run it from an operator's shell that has a working `doctl`.
+# Builds an image on DigitalOcean and saves it as a snapshot (DR-0057, decisions 2 and 3): a project image
+# (the base snapshot plus the project's layer), or the base image itself. Run it from
+# an operator's shell that has a working `doctl`.
 #
 #   images/build-digitalocean.sh <name> <base-snapshot-id> <layer-script> [region] [size]
+#
+# The base image: images/build-digitalocean.sh base-<yyyymmdd> ubuntu-24-04-x64 images/base/setup.sh
 #
 #   name          the new snapshot's name, {project}-{yyyymmdd}, for example mapco-20261220
 #   base-snapshot the id of the base snapshot to build on (see `doctl compute snapshot list`)
@@ -19,7 +22,7 @@
 set -euo pipefail
 
 if [ $# -lt 3 ]; then
-  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 fi
 NAME=$1 BASE=$2 LAYER=$3 REGION=${4:-ams3} SIZE=${5:-s-2vcpu-2gb}
@@ -71,7 +74,12 @@ for _ in $(seq 60); do
 done
 "${SSH[@]}" "root@$IP" 'cloud-init status --wait > /dev/null || true'
 
-echo "==> project layer: $LAYER"
+echo "==> layer: $LAYER"
+if [ "$LAYER" -ef "$HERE/base/setup.sh" ]; then  # the base layer installs these from /tmp; seal.sh removes them
+  for f in seedpod-boot seedpod-swap seedpod-swap.service; do
+    "${SSH[@]}" "root@$IP" "cat > /tmp/$f" < "$HERE/base/$f"
+  done
+fi
 "${SSH[@]}" "root@$IP" 'cat > /tmp/image.sh' < "$LAYER"
 "${SSH[@]}" "root@$IP" 'bash /tmp/image.sh && rm -f /tmp/image.sh'
 
