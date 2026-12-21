@@ -42,6 +42,7 @@ from seedpod.runtime.effect_executor import EffectExecutor
 from seedpod.runtime.health import HealthMonitor
 from seedpod.runtime.instance_liveness import InstanceLivenessSweep
 from seedpod.runtime.instance_reconcile import InstanceReconciler
+from seedpod.runtime.metrics import MetricsCollector
 from seedpod.runtime.reconciliation import ReconciliationService
 from seedpod.runtime.sse import SSEHub
 from seedpod.runtime.subprocess_manager import SubprocessManager
@@ -155,6 +156,7 @@ class App:
     executor: EffectExecutor
     instance_liveness: InstanceLivenessSweep  # DR-0055: correctness, like the executor and timers
     instance_reconciler: InstanceReconciler  # DR-0055: periodic, behind `background_tasks` like the cluster reconciler
+    metrics: MetricsCollector  # DR-0063: periodic, behind `background_tasks`; memory only, writes nothing
     services: Services
     api: FastAPI
     http_transport: httpx.AsyncClient  # DR-0015: shared outbound-HTTP seam for GHCR/DNS
@@ -208,6 +210,7 @@ class App:
             await self.services.reconciliation.start()
             await self.instance_reconciler.start()
             await self.services.health.start()
+            await self.metrics.start()  # DR-0063; a no-op when the interval is 0
             # DR-0044. Behind the flag like the other periodic loops (tests stay
             # deterministic and call `flush_last_used()` directly), but note the
             # DELIBERATE asymmetry in `stop()`: the final flush is unconditional.
@@ -249,6 +252,7 @@ class App:
         # leans on must still be there while it runs.
         await self.instance_liveness.stop()
         if self.config.background_tasks:
+            await self.metrics.stop()  # reverse of `start()`: it reads the database and runs ssh and kubectl
             await self.services.health.stop()
             await self.instance_reconciler.stop()
             await self.services.reconciliation.stop()

@@ -587,6 +587,34 @@ def test_config_from_env_requires_database_url_and_secret_key(monkeypatch):
         raise AssertionError("from_env() must fail loudly when required vars are unset")
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(None, 15.0), ("", 15.0), ("15", 15.0), ("5", 5.0), ("60.5", 60.5), ("0", 0.0), (" 30 ", 30.0)],
+)
+def test_config_from_env_reads_the_metrics_interval(monkeypatch, raw, expected):
+    """DR-0063: `SEEDPOD_METRICS_INTERVAL_SECONDS`. Default 15; 0 turns the collector off."""
+    monkeypatch.setenv("SEEDPOD_DATABASE_URL", "sqlite:///./x.db")
+    monkeypatch.setenv("SEEDPOD_SECRET_KEY_DEV", "dev-key")
+    if raw is None:
+        monkeypatch.delenv("SEEDPOD_METRICS_INTERVAL_SECONDS", raising=False)
+    else:
+        monkeypatch.setenv("SEEDPOD_METRICS_INTERVAL_SECONDS", raw)
+    assert AppConfig.from_env().metrics_interval_seconds == expected
+
+
+@pytest.mark.parametrize("raw", ["fast", "-1", "-0.5", "0.5", "4.9", "nan", "inf", "1e400"])
+def test_config_from_env_refuses_a_metrics_interval_that_is_not_off_or_at_least_five_seconds(monkeypatch, raw):
+    monkeypatch.setenv("SEEDPOD_DATABASE_URL", "sqlite:///./x.db")
+    monkeypatch.setenv("SEEDPOD_SECRET_KEY_DEV", "dev-key")
+    monkeypatch.setenv("SEEDPOD_METRICS_INTERVAL_SECONDS", raw)
+    with pytest.raises(ValueError, match="SEEDPOD_METRICS_INTERVAL_SECONDS"):
+        AppConfig.from_env()
+
+
+def test_the_metrics_interval_defaults_to_15_seconds_when_built_directly():
+    assert AppConfig(database_url="sqlite://", secret_key_dev="k").metrics_interval_seconds == 15.0
+
+
 def test_config_from_env_reads_required_and_optional_vars(monkeypatch):
     monkeypatch.setenv("SEEDPOD_DATABASE_URL", "sqlite:///./x.db")
     monkeypatch.setenv("SEEDPOD_SECRET_KEY_DEV", "dev-key")

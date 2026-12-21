@@ -204,6 +204,7 @@ from seedpod.runtime.effect_executor import EffectExecutor
 from seedpod.runtime.health import HealthMonitor
 from seedpod.runtime.instance_liveness import InstanceLivenessSweep
 from seedpod.runtime.instance_reconcile import InstanceReconciler
+from seedpod.runtime.metrics import MetricsCollector
 from seedpod.runtime.reconciliation import ReconciliationService
 from seedpod.runtime.sse import SSEHub
 from seedpod.runtime.subprocess_manager import (
@@ -449,6 +450,12 @@ def build_app(
     # database and the engine's task table only; every change goes through the Dispatcher.
     instance_liveness = InstanceLivenessSweep(uow, repos, dispatcher, engine, clock)
     instance_reconciler = InstanceReconciler(uow, repos, dispatcher, providers, clock)
+    # DR-0063: reads what each active instance and cluster uses, into memory. It reads the templates from
+    # `app` at each pass (the same mapping the API uses), so it never holds a second copy.
+    metrics = MetricsCollector(
+        uow, repos, ssh_k3s_provider, kubectl_provider, crypto, lambda: app.instance_templates, ssh_identities,
+        clock, interval=config.metrics_interval_seconds,
+    )
 
     # 9 -- thin application services (seedpod/app/services/) + the Round-5 runtime
     # services this component must wire (seam-d Decision 8 predates
@@ -507,6 +514,7 @@ def build_app(
         executor=executor,
         instance_liveness=instance_liveness,
         instance_reconciler=instance_reconciler,
+        metrics=metrics,
         services=services,
         api=api,
         http_transport=transport,
