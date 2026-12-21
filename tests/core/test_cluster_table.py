@@ -211,6 +211,16 @@ def test_provisioning_infra_allocated_overwrites_same_key():
     assert result.effects == (_persist(new, old.version), _cn(new, "provisioning"))
 
 
+def test_provisioning_infra_allocated_records_the_size_used_and_a_later_event_without_one_keeps_it():
+    """DR-0061 decision 5: `provider_size` is the droplet size the provider really used."""
+    old = a_cluster(state=rec.ClusterState.PROVISIONING)
+    sized = transition(old, ev.InfraAllocated(at=AT, actor="engine:run:1", resource_ids={"droplet_id": "1"}, provider_size="s-4vcpu-8gb-amd"))
+    assert sized.record.provider_size == "s-4vcpu-8gb-amd"
+    again = transition(sized.record, ev.InfraAllocated(at=AT, actor="engine:run:1", resource_ids={"droplet_id": "1"}))
+    assert again.record.provider_size == "s-4vcpu-8gb-amd"
+    assert transition(old, ev.InfraAllocated(at=AT, actor="engine:run:1", resource_ids={"d": "1"})).record.provider_size is None
+
+
 def test_provisioning_endpoint_ready_sets_public_ip_same_state():
     """Conflict 8 new row: P (sets public_ip), N; state stays PROVISIONING."""
     old = a_cluster(state=rec.ClusterState.PROVISIONING, public_ip=None)

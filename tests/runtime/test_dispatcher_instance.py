@@ -165,6 +165,59 @@ async def test_provision_success_loads_persists_bumps_the_version_and_audits(uow
     ]
 
 
+async def test_resources_allocated_records_the_size_and_replaces_the_admitted_price_through_apply(uow, repos, dispatcher):
+    """DR-0061 decision 5. Until the event, the row holds the admitted (highest) price: the race window a second
+    admission would read. The event then lowers it to the price of the size that was made."""
+    await _born(uow, repos, dispatcher, provider="digitalocean", hourly_price=0.08333)
+    before = await _get(uow, repos)
+    assert (before.provider_size, before.hourly_price) == (None, 0.08333)
+
+    await dispatcher.apply(
+        "instance", "i1",
+        InstanceResourcesAllocated(
+            at=NOW + timedelta(seconds=5), actor="engine:run:r1", resource_ids={"droplet_id": "9"},
+            provider_size="s-4vcpu-8gb", hourly_price=0.07143,
+        ),
+    )
+    after = await _get(uow, repos)
+    assert (after.provider_size, after.hourly_price, after.version) == ("s-4vcpu-8gb", 0.07143, 2)
+    assert dict(after.resource_ids) == {"droplet_id": "9"}
+    async with uow() as tx:
+        (latest, *_rest) = repos.instance_state_audits.list_for_instance(tx, "i1")
+    assert latest.event == "InstanceResourcesAllocated"
+
+
+async def test_an_adopted_droplet_the_template_no_longer_names_records_its_size_and_keeps_the_admitted_price(
+    uow, repos, dispatcher
+):
+    await _born(uow, repos, dispatcher, provider="digitalocean", hourly_price=0.08333)
+    await dispatcher.apply(
+        "instance", "i1",
+        InstanceResourcesAllocated(
+            at=LATER, actor="engine:run:r1", resource_ids={"droplet_id": "9"}, provider_size="s-8vcpu-16gb", hourly_price=None,
+        ),
+    )
+    stored = await _get(uow, repos)
+    assert (stored.provider_size, stored.hourly_price) == ("s-8vcpu-16gb", 0.08333)
+
+
+async def test_a_tart_instance_has_no_size_and_keeps_its_price(uow, repos, dispatcher):
+    await _born(uow, repos, dispatcher, hourly_price=0.25)
+    await dispatcher.apply(
+        "instance", "i1", InstanceResourcesAllocated(at=LATER, actor="engine:run:r1", resource_ids={"tart_vm_name": "spi-box"})
+    )
+    await dispatcher.apply(
+        "instance", "i1", InstanceProvisioned(at=LATER, actor="engine:run:r1", address="192.0.2.7", resource_ids={"tart_vm_name": "spi-box"})
+    )
+    stored = await _get(uow, repos)
+    assert (stored.status, stored.provider_size, stored.hourly_price) == ("active", None, 0.25)
+
+
+async def test_a_birth_keeps_the_admitted_price_the_caller_set(uow, repos, dispatcher):
+    row = await _born(uow, repos, dispatcher, hourly_price=0.08333)
+    assert (await _get(uow, repos)).hourly_price == row.hourly_price == 0.08333
+
+
 async def test_provision_failure_records_the_reason_and_keeps_the_timer_armed(uow, repos, dispatcher):
     await _born(uow, repos, dispatcher)
     await dispatcher.apply(

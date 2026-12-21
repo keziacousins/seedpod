@@ -276,6 +276,9 @@ class HealthCheckFailed(Observation):
 class InfraAllocated(Report):
     # NEW (Conflict 8): mid-provision fact; Ignore everywhere but PROVISIONING per the totality law
     resource_ids: Mapping[str, str]
+    # DR-0061 decision 5: the droplet size the provider actually used, which can be an equivalent of the
+    # mapping's first size. Written to `provider_config.size`. None for a provider with no sizes.
+    provider_size: str | None = None
 
 
 @_event
@@ -403,6 +406,11 @@ class InstanceResourcesAllocated(Report):
     # Mid-provision fact, as InfraAllocated: the ids are recorded the moment the provider
     # returns them, so a destroy can name them even if the run dies before it finishes.
     resource_ids: Mapping[str, str]
+    # DR-0061 decision 5: the droplet size used and its hourly price from the template's own entry for that
+    # size. They replace the price admission took, which was the highest of the size and its equivalents.
+    # None for tart, and for an adopted droplet whose size the template no longer names (the price stays).
+    provider_size: str | None = None
+    hourly_price: float | None = None
 
 
 @_event

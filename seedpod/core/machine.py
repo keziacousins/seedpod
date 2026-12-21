@@ -374,7 +374,10 @@ def _cluster_provisioning_provision_failed(record: ClusterRecord, event: Provisi
 
 def _cluster_provisioning_infra_allocated(record: ClusterRecord, event: InfraAllocated) -> TransitionResult:
     merged = {**dict(record.provider_resources), **dict(event.resource_ids)}
-    return _cluster_result(record, event, state=ClusterState.PROVISIONING, provider_resources=merged)
+    return _cluster_result(
+        record, event, state=ClusterState.PROVISIONING, provider_resources=merged,
+        provider_size=event.provider_size or record.provider_size,
+    )
 
 
 def _cluster_provisioning_endpoint_ready(record: ClusterRecord, event: EndpointReady) -> TransitionResult:
@@ -1093,7 +1096,11 @@ def _instance_provisioning_resources_allocated(
     record: InstanceRecord, event: InstanceResourcesAllocated
 ) -> TransitionResult:
     merged = {**dict(record.resource_ids), **dict(event.resource_ids)}
-    return _instance_result(record, event, state=InstanceStatus.PROVISIONING, resource_ids=merged)
+    return _instance_result(
+        record, event, state=InstanceStatus.PROVISIONING, resource_ids=merged,
+        provider_size=event.provider_size or record.provider_size,
+        hourly_price=record.hourly_price if event.hourly_price is None else event.hourly_price,
+    )
 
 
 def _instance_provisioning_provisioned(record: InstanceRecord, event: InstanceProvisioned) -> TransitionResult:

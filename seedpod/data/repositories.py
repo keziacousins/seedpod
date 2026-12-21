@@ -971,7 +971,15 @@ def _cluster_record_from_row(row: ClusterRow) -> ClusterRecord:
         provider_resources=row.provider_resources,
         pre_destroy_state=ClusterState(row.pre_destroy_state) if row.pre_destroy_state else None,
         failure_reason=row.failure_reason,
+        provider_size=_size_in(row.provider_config),
     )
+
+
+def _size_in(provider_config: Mapping[str, Any] | None) -> str | None:
+    """``provider_config["size"]``: written by reconciliation for a discovered droplet and, since
+    DR-0061, by ``persist`` for a droplet seedpod made. Anything but a non-empty string is no size."""
+    size = (provider_config or {}).get("size")
+    return size if isinstance(size, str) and size else None
 
 
 class ClusterRepository:
@@ -1107,6 +1115,25 @@ class ClusterRepository:
             raise StaleVersion(
                 f"cluster {record.id}: CAS UPDATE matched no row at version {expected_version}"
             )
+        if record.provider_size is not None:
+            self._merge_provider_size(session, record.id, record.provider_size)
+
+    @staticmethod
+    def _merge_provider_size(session: Session, cluster_id: str, size: str) -> None:
+        """DR-0061 decision 5: set ``provider_config["size"]`` and nothing else in that blob (``dns_config``,
+        ``ssl_config``, ``node_specification`` ... stay). ``persist``'s CAS UPDATE has just written, so this
+        transaction holds the write lock and no other writer can change the blob between the read and
+        the write. No write when the size is already there."""
+        raw = session.execute(
+            text("SELECT provider_config FROM clusters WHERE id = :id"), {"id": cluster_id}
+        ).scalar_one()
+        config = _load(raw) or {}
+        if config.get("size") == size:
+            return
+        session.execute(
+            text("UPDATE clusters SET provider_config = :provider_config WHERE id = :id"),
+            {"provider_config": _dump_nn({**config, "size": size}, kind="map"), "id": cluster_id},
+        )
 
     def set_health_failures(
         self, session: Session, cluster_id: str, count: int, *, clock: Clock
@@ -1604,6 +1631,10 @@ class InstanceRow:
     destroyed_at: datetime | None
     ssh_public_key: str | None = None  # the requester's key (0007); `instance.load_spec` reads it
     secret_names: tuple[str, ...] = ()  # boot secrets by NAME (0008, DR-0057 decision 6); never values
+    # The droplet size in use (0009, DR-0061 decision 5). NULL for a row from before 0009, for tart, and
+    # until the create reports it. `size` stays the template's name for the size; `hourly_price` is the
+    # admitted price until the create reports the real one.
+    provider_size: str | None = None
 
 
 def _instance_params(row: InstanceRow) -> dict[str, Any]:
@@ -1632,6 +1663,7 @@ def _instance_params(row: InstanceRow) -> dict[str, Any]:
         "destroyed_at": _iso_or_none(row.destroyed_at),
         "ssh_public_key": row.ssh_public_key,
         "secret_names": _dump(list(row.secret_names)) if row.secret_names else None,
+        "provider_size": row.provider_size,
     }
 
 
@@ -1661,6 +1693,7 @@ def _instance_from_mapping(m: Mapping[str, Any]) -> InstanceRow:
         destroyed_at=_parse_or_none(m["destroyed_at"]),
         ssh_public_key=m["ssh_public_key"],
         secret_names=tuple(_load(m["secret_names"]) or ()),
+        provider_size=m["provider_size"],
     )
 
 
@@ -1681,6 +1714,8 @@ def _instance_record_from_row(row: InstanceRow) -> InstanceRecord:
         resource_ids=row.resource_ids,
         failure_reason=row.failure_reason,
         destroyed_at=row.destroyed_at,
+        provider_size=row.provider_size,
+        hourly_price=row.hourly_price,
     )
 
 
@@ -1718,12 +1753,14 @@ class InstanceRepository:
                     (id, slug, provider, environment, template, size, status, version,
                      owner_key_id, resource_ids, address, known_hosts, lease_seconds,
                      expires_at, hard_expires_at, hourly_price, vcpu, memory_mb,
-                     failure_reason, created_at, updated_at, destroyed_at, ssh_public_key, secret_names)
+                     failure_reason, created_at, updated_at, destroyed_at, ssh_public_key, secret_names,
+                     provider_size)
                 VALUES
                     (:id, :slug, :provider, :environment, :template, :size, :status, :version,
                      :owner_key_id, :resource_ids, :address, :known_hosts, :lease_seconds,
                      :expires_at, :hard_expires_at, :hourly_price, :vcpu, :memory_mb,
-                     :failure_reason, :created_at, :updated_at, :destroyed_at, :ssh_public_key, :secret_names)
+                     :failure_reason, :created_at, :updated_at, :destroyed_at, :ssh_public_key, :secret_names,
+                     :provider_size)
                 """
             ),
             _instance_params(row),
@@ -1734,7 +1771,10 @@ class InstanceRepository:
     ) -> None:
         """CAS UPDATE over exactly the columns the machine owns. ``hard_expires_at``,
         ``lease_seconds``, ``slug``, ``provider`` and ``environment`` are deliberately NOT
-        in the SET list: they are fixed at creation. ``rowcount == 0`` means another writer
+        in the SET list: they are fixed at creation. ``provider_size`` and ``hourly_price``
+        (DR-0061 decision 5) are in it, but a record that does not carry them (``None``) leaves
+        the column as it is, so a record from before 0009 cannot blank a price.
+        ``rowcount == 0`` means another writer
         won the race since ``expected_version`` was read -- raises ``StaleVersion``."""
         result = session.execute(
             text(
@@ -1743,6 +1783,8 @@ class InstanceRepository:
                     status = :status, resource_ids = :resource_ids, address = :address,
                     expires_at = :expires_at, failure_reason = :failure_reason,
                     destroyed_at = :destroyed_at, updated_at = :updated_at,
+                    provider_size = COALESCE(:provider_size, provider_size),
+                    hourly_price = COALESCE(:hourly_price, hourly_price),
                     version = version + 1
                 WHERE id = :id AND version = :expected_version
                 """
@@ -1750,6 +1792,8 @@ class InstanceRepository:
             {
                 "id": record.id,
                 "status": record.state.value,
+                "provider_size": record.provider_size,
+                "hourly_price": record.hourly_price,
                 "resource_ids": _dump_nn(record.resource_ids, kind="map"),
                 "address": record.address,
                 "expires_at": _iso(record.expires_at),
