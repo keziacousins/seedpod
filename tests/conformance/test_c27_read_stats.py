@@ -102,6 +102,7 @@ async def test_instance_stats_runs_the_one_fixed_command_over_strict_hardened_ss
     assert "UserKnownHostsFile=/dev/null" not in joined and "GlobalKnownHostsFile=/dev/null" in joined  # the pinned file, not none
     for option in ("BatchMode=yes", "IdentityAgent=none", "IdentitiesOnly=yes", "ForwardAgent=no", "ForwardX11=no", "ClearAllForwardings=yes"):
         assert option in argv, option
+    assert argv[argv.index("-F") + 1] == "/dev/null"  # no ssh config of seedpod's own host applies to this read
     assert "-T" in argv and "-A" not in argv and "-L" not in argv and "-R" not in argv and "-D" not in argv
     assert options["-i"] == "/tmp/fake-key" and options["-p"] == "22"
     assert "ConnectTimeout=5" in argv
@@ -429,3 +430,11 @@ async def test_only_the_two_new_reads_ask_for_a_limit():
     provider = _ssh(transport=Strict(FakeSshdBackend(), frozenset()))
     await drain(provider, ProbeK3s(ssh=_SSH, known_hosts=_HOSTS))
     assert seen == ["ssh", "ssh"]
+
+
+async def test_the_other_ssh_commands_do_not_get_the_instance_reads_options():
+    """`-F /dev/null` and the batch-mode options belong to the new read only: the rest are as they were."""
+    backend = FakeSshdBackend()
+    await drain(_ssh(backend), ProbeK3s(ssh=_SSH, known_hosts=_HOSTS))
+    for argv in backend.call_log:
+        assert "-F" not in argv and "BatchMode=yes" not in argv and "IdentityAgent=none" not in argv

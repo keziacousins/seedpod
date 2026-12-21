@@ -37,6 +37,7 @@ each node to see how busy it was.
   the same figures for that one item. The page asks again every 15 seconds while it is visible. No new npm
   package: the lines are inline SVG.
 - Two provider commands, `ReadInstanceStats` (ssh-k3s) and `ReadNodeStats` (kubectl), with conformance row C-27.
+- `SubprocessRunner.run` takes an optional `max_output_bytes`. The two reads use it: a VM or a kubelet that writes more than 8 KiB (an instance), 1 MiB (a node list) or 4 MiB (a node summary) is killed at once, and its output is never held in memory. Over the limit is "no data". Every other command runs as before.
 
 ### Changed
 - A read that fails, times out or returns something unusable is shown as "no data". It changes no state:
@@ -44,6 +45,8 @@ each node to see how busy it was.
   figure), so it is read as numbers only, in fixed fields, under a size cap and inside bounds.
 - An instance whose ssh access is blocked, for example by a firewall that leaves out seedpod's address, shows
   "no data".
+- The instance read runs ssh with `-F /dev/null`, so no ssh config of seedpod's own host (a `ProxyCommand`, a `Match exec`) applies to it. No other ssh command changes.
+- Pod and container series, whose number a cluster chooses, have their own share of memory: half of the series budget in all and a quarter for each cluster. A cluster with many pods or many Jobs cannot starve the series of instances, clusters and nodes. Series of pods that are gone are dropped first. `GET /api/metrics?cluster=<id>` gives pods and containers with current figures only; the hour's series of a pod comes with `&namespace=..&pod=..`.
 - Each active instance gets one short ssh connection every 15 seconds, and each cluster node one API call.
 
 ### Config changes
