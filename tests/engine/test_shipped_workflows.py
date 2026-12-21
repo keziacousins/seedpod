@@ -353,3 +353,15 @@ def test_the_shipped_digitalocean_instance_workflow_records_the_size_and_price_t
     create = next(s for s in wf.steps if getattr(s, "id", None) == "create")
     assert create.emit.event == "InstanceResourcesAllocated"
     assert set(create.emit.payload) == {"resource_ids", "provider_size", "hourly_price"}
+
+
+def test_the_equivalents_params_stay_required_but_a_persisted_row_from_2_2_0_still_builds():
+    """Required, so the workflow check refuses an old file. Filled in for a stored row, so the undo can read it."""
+    from seedpod.engine.steps.instance import CreateParams
+
+    assert CreateParams.model_fields["equivalents"].is_required() and CreateParams.model_fields["size_prices"].is_required()
+    row = {"provider": "tart", "instance_id": "i1", "slug": "box", "image": "img", "vcpu": 2, "memory_mb": 2048, "disk_gb": None}
+    built = CreateParams(**row)  # the row 2.2.0 wrote
+    assert (built.equivalents, built.size_prices) == ([], {})
+    kept = CreateParams(**row, equivalents=["a"], size_prices={"a": 0.1})  # a row that has them is not overwritten
+    assert (kept.equivalents, kept.size_prices) == (["a"], {"a": 0.1})

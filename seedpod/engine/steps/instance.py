@@ -13,9 +13,9 @@ never into params, outputs, notes, progress or a log.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import ClassVar, Protocol
+from typing import Any, ClassVar, Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from seedpod.core.errors import ErrorCode, PermanentError
 from seedpod.core.instance_template import InstanceTemplate, build_boot_payload
@@ -134,9 +134,19 @@ class CreateParams(BaseModel):
     provider_size: str | None = None
     region: str | None = None
     # Required on purpose (DR-0061): a workflow file from before this release lacks them, and seedpod
-    # then refuses it at startup instead of ignoring the template's equivalents.
+    # then refuses it at startup instead of ignoring the template's equivalents. The engine rebuilds
+    # `Params(**row)` from a persisted step row on resume and before each undo, and a row written by 2.2.0
+    # has neither key. The validator below fills them in for such a row only, so the undo still runs and
+    # the VM is not left behind. It does not make them optional: the workflow check reads the fields.
     equivalents: list[str]
     size_prices: Mapping[str, float]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _a_row_from_before_dr_0061_has_no_equivalents(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            return {"equivalents": [], "size_prices": {}, **data}
+        return data
 
 
 class CreateOutput(BaseModel):

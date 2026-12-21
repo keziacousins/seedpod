@@ -74,12 +74,20 @@ class _Ssh(SshK3sProvider):
         yield Result(SshPortState(open=True))
 
 
-def _stack(tmp_path, *faults: Fault, provider="tart", template: InstanceTemplate | None = None):
+def _stack(
+    tmp_path, *faults: Fault, provider="tart", template: InstanceTemplate | None = None, backends=None, transports=None
+):
     """Returns the stack, the backend of `provider` (a fake tart or a fake DigitalOcean) and the fake sshd.
-    ``stack.secrets`` is the real ``SecretService`` the boot step reads from."""
+    ``stack.secrets`` is the real ``SecretService`` the boot step reads from.
+
+    ``backends`` is a ``(tart, droplets, sshd)`` triple from an earlier stack: the same cloud, so a second stack on the
+    same ``tmp_path`` is a restarted process. ``transports`` maps ``"tart"`` or ``"digitalocean"`` to a function
+    ``(backend, faults) -> transport``, to put a gate or a fault at the transport seam."""
     clock, repos = FrozenClock(NOW), _repos()
-    tart, sshd = FakeTartBackend(ip_on_run="192.168.64.9"), FakeSshdBackend()
-    droplets = _ActiveDroplets()
+    tart, droplets, sshd = backends or (FakeTartBackend(ip_on_run="192.168.64.9"), _ActiveDroplets(), FakeSshdBackend())
+    transports = transports or {}
+    tart_transport = transports.get("tart", FakeTartTransport)
+    do_transport = transports.get("digitalocean", FakeDigitalOceanTransport)
     box: list = []
     uow = lambda: box[0].uow()  # noqa: E731 -- the steps need the engine harness's own unit of work
     templates = {"ubuntu": template or {"tart": TEMPLATE, "digitalocean": DO_TEMPLATE}[provider]}
@@ -99,10 +107,10 @@ def _stack(tmp_path, *faults: Fault, provider="tart", template: InstanceTemplate
     box.append(h)
     h.engine._step_services.providers.update(  # noqa: SLF001
         {
-            "tart": TartProvider(TartConfig(), FakeTartTransport(tart, frozenset(faults))),
+            "tart": TartProvider(TartConfig(), tart_transport(tart, frozenset(faults))),
             "digitalocean": DigitalOceanProvider(
                 DigitalOceanConfig(api_token="t", ssh_allowed_sources=("198.51.100.0/24",)),  # pragma: allowlist secret
-                httpx.AsyncClient(transport=FakeDigitalOceanTransport(droplets, frozenset(faults))),
+                httpx.AsyncClient(transport=do_transport(droplets, frozenset(faults))),
             ),
             "ssh-k3s": _Ssh(SshK3sConfig(), FakeSshTransport(sshd, frozenset())),
         }
@@ -110,6 +118,7 @@ def _stack(tmp_path, *faults: Fault, provider="tart", template: InstanceTemplate
     executor = EffectExecutor(h.uow, repos, FakeHub(), h.engine, WorkflowDispatch(destroy_by_provider={}), clock, poll_interval=10.0)
     stack = Stack(h, repos, h.dispatcher, executor, None, clock, None, None, None, None, None)
     stack.secrets = secrets
+    stack.backends = (tart, droplets, sshd)
     return stack, {"tart": tart, "digitalocean": droplets}[provider], sshd
 
 
