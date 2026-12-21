@@ -1,10 +1,12 @@
 import { useEffect, useState } from "preact/hooks";
 import { apiClient } from "../lib/api-client";
 import { pollSeconds } from "../lib/metrics";
+import { createPoller } from "../lib/poller";
 
 /**
  * Poll `GET /api/metrics` (DR-0063) for one page.
  *
+ * The rule (visible only, one request at a time) is `createPoller` in `lib/poller.js`, which has tests.
  * `url` is built by `metricsUrl()`. The hook asks at once, then again after `interval_seconds` (15 s if the
  * answer does not say), and only while the page is visible: a hidden tab asks for nothing, and asks at once
  * when it is shown again. One request is in flight at a time, and unmounting cancels it.
@@ -19,51 +21,28 @@ export function useMetrics(url) {
   const [state, setState] = useState({ data: null, error: null, loading: true, lastOkAt: null });
 
   useEffect(() => {
-    let cancelled = false;
-    let inflight = false;
-    let timer = null;
-    let controller = null;
     let seconds = pollSeconds(null);
-
     const visible = () => typeof document === "undefined" || document.visibilityState === "visible";
-    const clear = () => {
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
-    };
-
-    const run = async () => {
-      clear();
-      if (cancelled || inflight || !visible()) return;
-      inflight = true;
-      controller = new AbortController();
-      try {
-        const data = await apiClient.request(url, { method: "GET", signal: controller.signal });
-        if (cancelled) return;
+    const poller = createPoller({
+      request: (signal) => apiClient.request(url, { method: "GET", signal }),
+      onResult: (data) => {
         seconds = pollSeconds(data);
         setState({ data, error: null, loading: false, lastOkAt: Date.now() });
-      } catch (err) {
-        if (cancelled) return;
-        setState((old) => ({ ...old, error: err.message || String(err), loading: false }));
-      } finally {
-        inflight = false;
-        controller = null;
-        if (!cancelled && visible()) timer = setTimeout(run, seconds * 1000);
-      }
-    };
-
-    const onVisibility = () => {
-      if (visible()) run();
-      else clear();
-    };
+      },
+      onError: (err) => setState((old) => ({ ...old, error: err.message || String(err), loading: false })),
+      isVisible: visible,
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (handle) => clearTimeout(handle),
+      seconds: () => seconds,
+    });
+    const onVisibility = () => poller.visibilityChanged();
 
     setState({ data: null, error: null, loading: true, lastOkAt: null });
     document.addEventListener("visibilitychange", onVisibility);
-    run();
+    poller.poke();
     return () => {
-      cancelled = true;
-      clear();
       document.removeEventListener("visibilitychange", onVisibility);
-      if (controller) controller.abort();
+      poller.stop();
     };
   }, [url]);
 
