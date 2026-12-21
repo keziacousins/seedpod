@@ -3,10 +3,11 @@ title: Seam C — Provider contract (Pillar 3)
 type: design
 status: active
 created: 2026-07-12
-updated: 2026-10-11
+updated: 2026-12-21
 amended-by: coherence-review.md   # Conflicts 5–7, 12 override where they touch this spec (incl. errors moving to core/errors.py)
 # DR-0033 adds SshPortState.detail (diagnostic-only); edited in place per DR-0001.
 # DR-0052 adds InstallK3s.k3s_version; edited in place per DR-0001.
+# DR-0061 adds the droplet size equivalents (InstanceCreated.provider_size, CreateBareInstance.equivalents, C-26); edited in place per DR-0001.
 ---
 
 # Seam C — Provider contract (Decision 5): FINAL SPECIFICATION
@@ -146,7 +147,7 @@ def classify_http(*, provider: str, command: str, host: str, status: int,
 | 11 | DO, any API | 401/403 auth | Permanent / `AUTH` (v1: "auth errors are real errors") | abort + undo |
 | 12 | DO, any API | 429 | Transient / `RATE_LIMITED` | retry |
 | 13 | DO, probe | droplet absent, API call **succeeded** | **Result** `phase="absent"` — authoritative | destroy done / Orphan material |
-| 14 | DO, create | quota exceeded | Permanent / `CAPACITY` | abort + undo |
+| 14 | DO, create | 422, and no equivalent size made a droplet (DR-0061) | Permanent / `CAPACITY`, the message names each size and its answer or the reason it was skipped | abort + undo |
 | 15 | DO, probe | droplet exists, status≠active | **Result** `ready=False` | gate polls; deadline ⇒ engine `READINESS_TIMEOUT` ⇒ Permanent ⇒ undo (**the C1 close**) |
 | 16 | ssh-k3s, execute | stderr in `TRANSIENT_STDERR_PHRASES`, or timeout | Transient / `ENDPOINT_UNREACHABLE` | retry (replaces the in-provider loop, H4–H6) |
 | 17 | ssh-k3s, execute | other non-zero exit | Permanent / `SCRIPT_FAILED` (stderr in `detail`) | abort + undo (v1: fail immediately) |
@@ -261,7 +262,14 @@ class CreateInstance:
     api_port: int | None = None             # None ⇒ provider allocates (kind port scan, salvaged as-is)
 # Result: InstanceCreated(resource_ids: Mapping[str,str], address: str | None,
 #                         adopted_existing: bool = False,
-#                         effective_pod_cidr: str, effective_service_cidr: str)
+#                         effective_pod_cidr: str, effective_service_cidr: str,
+#                         provider_size: str | None = None)
+# DR-0061: `provider_size` is the droplet size the VM really has. On DigitalOcean it can be an equivalent
+# of the mapping's first size (`node_size_mapping` may name a list). When it is not the first size, the
+# command also emits `Progress(phase="size-substituted", data={preferred_size, size_used,
+# preferred_price_hourly, price_hourly})` after `RESOURCE_ALLOCATED`. An adopted droplet reports its own
+# `size_slug`. `CreateBareInstance` has the same `provider_size` in `BareInstanceCreated` and takes
+# `equivalents: tuple[str, ...]` from the template (DR-0061 decision 6).
 # MUST emit Progress(RESOURCE_ALLOCATED) the moment ids exist, and MUST write the
 # cluster-uuid identity tag/name atomically with resource creation (tag-before-boot).
 # MUST be re-invocation-safe: same cluster_uuid again ⇒ adopt the tagged/named resource
@@ -562,6 +570,8 @@ class Harness(Protocol):
 | C-22 | `test_cancellation_cleanup` | all | cancelling mid-execute (`KubeWatchPods`, `InstallK3s`) ⇒ tracked subprocess terminated, temp files unlinked, `CancelledError` re-raised |
 | C-23 | `test_undo_mapping_total_and_idempotent` | all | `undo_for` returns `None` or an in-union command for every supported command; every returned undo executed twice succeeds twice |
 | C-24 | `test_unsupported_command_rejected` | all | command outside `supported` ⇒ Permanent(`UNSUPPORTED`) with zero backend traffic |
+| C-25 | `test_c25_bare_instances` | tart, digitalocean, ssh-k3s | `CreateBareInstance`, `DestroyBareInstance`, `ListBareInstances` and `BootInstance` (DR-0055, DR-0056): the VM is `spi-{slug}`, a second create adopts it, destroy refuses a VM that is not the instance's own |
+| C-26 | `test_c26_size_equivalents` | digitalocean | DR-0061, on the fake API, for `CreateInstance` and `CreateBareInstance`. The preferred size accepted ⇒ one `POST`, no `GET /v2/sizes`. Refused (422) ⇒ one `GET /v2/sizes?per_page=200`, then one `POST` per kept equivalent, in order, each 422 moving to the next. Skipped, with a reason, and never posted: over the cost limit (a price exactly at the limit passes), smaller than the preferred size or than the mapping key or template size, not available, not in the region, not in the list; and no equivalent at all when the preferred size is not in the list. Every size refused or skipped ⇒ `CAPACITY` naming each size. `GET /v2/sizes` answering with an error ⇒ `CAPACITY` that says the sizes could not be read. An unreachable API on the list or on an equivalent's `POST` ⇒ `InfrastructureUnreachableError`, never `CAPACITY`. Any other failure on a `POST` is classified as ever and ends the selection. An adopted droplet reports its own size |
 
 Mined-not-ported: intent expectations from `reference-code/tests/unit/test_tart_provider.py` feed C-13; destroy-vocabulary expectations feed C-12; the `Mock`/`patch` scaffolding stays in `reference-code/`.
 
