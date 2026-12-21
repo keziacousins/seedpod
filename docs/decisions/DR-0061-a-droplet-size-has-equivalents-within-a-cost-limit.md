@@ -63,13 +63,20 @@ allows $48 → $56 (+16.7 %).
 3. One `POST /v2/droplets` per kept equivalent, in order. A 422 moves to the next one. Any other
    failure is classified as it is now, and selection stops.
 4. If every size is refused or skipped, the command fails with `PermanentError(CAPACITY)`. The message
-   names each size, and DigitalOcean's answer or the reason it was skipped. If the `GET` fails, the
-   command fails with the preferred size's CAPACITY error, and the message says that the sizes could
-   not be read.
+   names each size, and DigitalOcean's answer or the reason it was skipped. If the `GET` answers with
+   an HTTP error, or with something that is not a list of sizes, the command fails with the preferred
+   size's CAPACITY error, and the message says that the sizes could not be read and gives the HTTP
+   status. If the `GET` times out or cannot reach DigitalOcean, the command fails with
+   `InfrastructureUnreachableError`.
 
 *Note, 2026-12-21.* The proposal read the sizes first and filtered the preferred size too. That
 contradicted "behavior is the same as now" below: the size lists are not reliable, so a wrong list
 could stop a create that works today. The preferred size is now always tried, whatever the list says.
+
+*Note, 2026-12-21, build.* Point 4 said that any failure of the `GET` gives CAPACITY. A timeout or an
+unreachable API means "cannot determine state", and the hard rule says that never becomes a refusal. It stays
+`InfrastructureUnreachableError`, on the `GET` and on each `POST`. The message for an HTTP error gives the
+status, so that a token without the scope to list sizes (403) is not mistaken for a stock-out.
 
 This is not a retry loop. Each request is different. A 422 creates no droplet, so the next request
 cannot make a second one. The list bounds the number of requests. There is no sleep. Retrying the

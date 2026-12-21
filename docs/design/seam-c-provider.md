@@ -269,7 +269,9 @@ class CreateInstance:
 # command also emits `Progress(phase="size-substituted", data={preferred_size, size_used,
 # preferred_price_hourly, price_hourly})` after `RESOURCE_ALLOCATED`. An adopted droplet reports its own
 # `size_slug`. `CreateBareInstance` has the same `provider_size` in `BareInstanceCreated` and takes
-# `equivalents: tuple[str, ...]` from the template (DR-0061 decision 6).
+# `equivalents: tuple[str, ...]` from the template (DR-0061 decision 6). One create can make up to one
+# `GET /v2/sizes` and one `POST` per equivalent, so the workflow's `create` step has 300 s. A list of more
+# than three sizes needs a longer step timeout in `provision-digitalocean.yml` and `provision-instance-digitalocean.yml`.
 # MUST emit Progress(RESOURCE_ALLOCATED) the moment ids exist, and MUST write the
 # cluster-uuid identity tag/name atomically with resource creation (tag-before-boot).
 # MUST be re-invocation-safe: same cluster_uuid again ⇒ adopt the tagged/named resource
@@ -571,7 +573,7 @@ class Harness(Protocol):
 | C-23 | `test_undo_mapping_total_and_idempotent` | all | `undo_for` returns `None` or an in-union command for every supported command; every returned undo executed twice succeeds twice |
 | C-24 | `test_unsupported_command_rejected` | all | command outside `supported` ⇒ Permanent(`UNSUPPORTED`) with zero backend traffic |
 | C-25 | `test_c25_bare_instances` | tart, digitalocean, ssh-k3s | `CreateBareInstance`, `DestroyBareInstance`, `ListBareInstances` and `BootInstance` (DR-0055, DR-0056): the VM is `spi-{slug}`, a second create adopts it, destroy refuses a VM that is not the instance's own |
-| C-26 | `test_c26_size_equivalents` | digitalocean | DR-0061, on the fake API, for `CreateInstance` and `CreateBareInstance`. The preferred size accepted ⇒ one `POST`, no `GET /v2/sizes`. Refused (422) ⇒ one `GET /v2/sizes?per_page=200`, then one `POST` per kept equivalent, in order, each 422 moving to the next. Skipped, with a reason, and never posted: over the cost limit (a price exactly at the limit passes), smaller than the preferred size or than the mapping key or template size, not available, not in the region, not in the list; and no equivalent at all when the preferred size is not in the list. Every size refused or skipped ⇒ `CAPACITY` naming each size. `GET /v2/sizes` answering with an error ⇒ `CAPACITY` that says the sizes could not be read. An unreachable API on the list or on an equivalent's `POST` ⇒ `InfrastructureUnreachableError`, never `CAPACITY`. Any other failure on a `POST` is classified as ever and ends the selection. An adopted droplet reports its own size |
+| C-26 | `test_c26_size_equivalents` | digitalocean | DR-0061, on the fake API, for `CreateInstance` and `CreateBareInstance`. The preferred size accepted ⇒ one `POST`, no `GET /v2/sizes`. Refused (422) ⇒ one `GET /v2/sizes?per_page=200`, then one `POST` per kept equivalent, in order, each 422 moving to the next. Skipped, with a reason, and never posted: over the cost limit (a price exactly at the limit passes), smaller than the preferred size or than the mapping key or template size, not available, not in the region, not in the list; and no equivalent at all when the preferred size is not in the list. Every size refused or skipped ⇒ `CAPACITY` naming each size. `GET /v2/sizes` answering with an HTTP error, or with no list ⇒ `CAPACITY` that says the sizes could not be read and gives the HTTP status. An unreachable API on the list or on an equivalent's `POST` ⇒ `InfrastructureUnreachableError`, never `CAPACITY`. Any other failure on a `POST` is classified as ever and ends the selection. An adopted droplet reports its own size |
 
 Mined-not-ported: intent expectations from `reference-code/tests/unit/test_tart_provider.py` feed C-13; destroy-vocabulary expectations feed C-12; the `Mock`/`patch` scaffolding stays in `reference-code/`.
 
