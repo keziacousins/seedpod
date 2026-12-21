@@ -3,7 +3,7 @@ title: DR-0063 — seedpod reads what each instance and cluster uses, and shows 
 type: decision
 status: active
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # DR-0063: a live view of what instances and clusters use
@@ -77,6 +77,28 @@ figures for that one item. The charts are inline SVG, so the UI gets no new pack
   data".
 - A crew session with a seedpod key can read the figures of its own instances, for example to choose a node or
   to destroy an idle one.
+
+## Note, 2026-12-22: the host keys were never recorded
+
+Decision 2 says the read uses "the pinned host keys". In 2.4.0 nothing wrote them to the row. The provision
+workflows passed `trust_host.known_hosts` to `instance.boot` and dropped it, and the birth row has none. So the
+collector showed "no data" for every instance. Its tests always gave it a row with keys, so none failed.
+
+Fixed in 2.4.1, with no change to the decisions above:
+
+- `InstanceProvisioned` has a required field `known_hosts`. The provision outcome of both instance workflows
+  fills it from `trust_host.known_hosts`. The machine records it on `InstanceRecord`, and `persist` writes it
+  with `COALESCE`, so a later write never blanks it. It goes through `Dispatcher.apply()` like every other state.
+- Empty keys do not fail the instance, as an empty address does. The instance has an address and ids, so it can be
+  reached and destroyed, and it was `active` before the field existed. Nothing is recorded, and the collector shows
+  "no data". Failing it would hide a working VM.
+- A workflow file from 2.4.0 is refused at startup. The workflow check (V8) now also refuses an outcome or
+  `emit` payload that leaves out a field its event requires. This is a stricter check, not new grammar.
+- The audit row of `InstanceProvisioned` now holds the keys in `context` (DR-0007). They are public keys, and no
+  response carries `context`.
+- Instances that were `active` at the upgrade keep an empty value. They show "no data" until they are replaced.
+  There is no backfill.
+- A test now provisions through the shipped workflows and reads the instance with the collector.
 
 ## Not decided here
 

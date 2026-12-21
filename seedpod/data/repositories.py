@@ -1604,8 +1604,9 @@ class InstanceRow:
     """One ``instances`` row, shaped exactly like 0005_instances.sql -- a strict superset of
     what ``InstanceRecord`` (the pure DTO the machine transitions) carries. Used for births
     (``insert``) and every row-level read; ``InstanceRepository.load`` narrows a row to the
-    record. The columns the machine does not own (template, size, owner, price, vcpu, memory,
-    known_hosts) are written once at birth and never by ``persist``."""
+    record. The columns the machine does not own (template, size, owner, vcpu, memory) are written
+    once at birth and never by ``persist``. ``known_hosts``, ``provider_size`` and ``hourly_price``
+    are recorded later through the machine, and ``persist`` never blanks them (DR-0063)."""
 
     id: str
     slug: str
@@ -1716,6 +1717,7 @@ def _instance_record_from_row(row: InstanceRow) -> InstanceRecord:
         destroyed_at=row.destroyed_at,
         provider_size=row.provider_size,
         hourly_price=row.hourly_price,
+        known_hosts=row.known_hosts,
     )
 
 
@@ -1772,8 +1774,9 @@ class InstanceRepository:
         """CAS UPDATE over exactly the columns the machine owns. ``hard_expires_at``,
         ``lease_seconds``, ``slug``, ``provider`` and ``environment`` are deliberately NOT
         in the SET list: they are fixed at creation. ``provider_size`` and ``hourly_price``
-        (DR-0061 decision 5) are in it, but a record that does not carry them (``None``) leaves
-        the column as it is, so a record from before 0009 cannot blank a price.
+        (DR-0061 decision 5) are in it, and so is ``known_hosts`` (DR-0063), but a record that does not
+        carry them (``None``) leaves the column as it is, so a record from before 0009 cannot blank a price
+        and a record that never saw the keys cannot blank them.
         ``rowcount == 0`` means another writer
         won the race since ``expected_version`` was read -- raises ``StaleVersion``."""
         result = session.execute(
@@ -1785,6 +1788,7 @@ class InstanceRepository:
                     destroyed_at = :destroyed_at, updated_at = :updated_at,
                     provider_size = COALESCE(:provider_size, provider_size),
                     hourly_price = COALESCE(:hourly_price, hourly_price),
+                    known_hosts = COALESCE(:known_hosts, known_hosts),
                     version = version + 1
                 WHERE id = :id AND version = :expected_version
                 """
@@ -1794,6 +1798,7 @@ class InstanceRepository:
                 "status": record.state.value,
                 "provider_size": record.provider_size,
                 "hourly_price": record.hourly_price,
+                "known_hosts": record.known_hosts,
                 "resource_ids": _dump_nn(record.resource_ids, kind="map"),
                 "address": record.address,
                 "expires_at": _iso(record.expires_at),

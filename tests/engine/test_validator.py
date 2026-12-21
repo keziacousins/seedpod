@@ -1033,3 +1033,45 @@ steps:
     with pytest.raises(ConfigError) as exc_info:
         parse_workflow(text)
     assert exc_info.value.rule == "grammar"
+
+
+# V8, required fields (DR-0063): the engine builds the event with `cls(**payload)`, so a field the event requires
+# and the file leaves out would raise in the run's terminal transaction. It is refused at load instead.
+
+
+def _outcome_workflow(succeeded: str, failed: str = "{event: DestroyFailed}") -> str:
+    return f"""
+workflow: demo
+version: 1
+on_failure: report
+outcome:
+  succeeded: {succeeded}
+  failed:    {failed}
+  cancelled: {failed}
+steps:
+  - id: step1
+    uses: noop
+"""
+
+
+def test_v8_violating_outcome_payload_without_a_field_the_event_requires(registry: FakeRegistryView) -> None:
+    text = _outcome_workflow("{event: InstanceProvisioned, payload: {address: {from: run.cluster_id}}}")
+    with pytest.raises(ConfigError, match=r"outcome\.succeeded: payload lacks the field\(s\) event InstanceProvisioned requires: \['known_hosts', 'resource_ids'\]"):
+        load(text, registry)
+
+
+def test_v8_valid_outcome_without_reason_or_ok_which_the_engine_attaches(registry: FakeRegistryView) -> None:
+    load(_outcome_workflow("{event: DestroySucceeded}", "{event: DestroyFailed}"), registry)  # `reason` is attached
+    load(_outcome_workflow("{event: RollbackFinished}", "{event: RollbackFinished}"), registry)  # `ok` is attached
+
+
+def test_v8_violating_emit_without_a_field_the_event_requires(registry: FakeRegistryView) -> None:
+    """An emit block has nothing attached for it: `reason` is required there."""
+    text = wf(
+        """
+  - id: step1
+    uses: noop
+    emit: {event: DestroyFailed}
+"""
+    )
+    expect_rule(text, registry, "V8")

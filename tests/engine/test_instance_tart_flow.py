@@ -82,7 +82,8 @@ def _stack(
 
     ``backends`` is a ``(tart, droplets, sshd)`` triple from an earlier stack: the same cloud, so a second stack on the
     same ``tmp_path`` is a restarted process. ``transports`` maps ``"tart"`` or ``"digitalocean"`` to a function
-    ``(backend, faults) -> transport``, to put a gate or a fault at the transport seam."""
+    ``(backend, faults) -> transport``, to put a gate or a fault at the transport seam. The key ``"ssh"`` puts one
+    at the fake sshd."""
     clock, repos = FrozenClock(NOW), _repos()
     tart, droplets, sshd = backends or (FakeTartBackend(ip_on_run="192.168.64.9"), _ActiveDroplets(), FakeSshdBackend())
     transports = transports or {}
@@ -112,7 +113,7 @@ def _stack(
                 DigitalOceanConfig(api_token="t", ssh_allowed_sources=("198.51.100.0/24",)),  # pragma: allowlist secret
                 httpx.AsyncClient(transport=do_transport(droplets, frozenset(faults))),
             ),
-            "ssh-k3s": _Ssh(SshK3sConfig(), FakeSshTransport(sshd, frozenset())),
+            "ssh-k3s": _Ssh(SshK3sConfig(), transports.get("ssh", FakeSshTransport)(sshd, frozenset())),
         }
     )
     executor = EffectExecutor(h.uow, repos, FakeHub(), h.engine, WorkflowDispatch(destroy_by_provider={}), clock, poll_interval=10.0)

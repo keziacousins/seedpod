@@ -1113,8 +1113,13 @@ def _instance_provisioning_provisioned(record: InstanceRecord, event: InstancePr
             record, event, state=InstanceStatus.FAILED, resource_ids=merged,
             failure_reason="provision reported success without an address and resource ids",
         )
+    # Empty keys are not a failure: an instance with an address and ids is reachable and destroyable, and it was
+    # `active` before this field existed. It stays `active`, and nothing is recorded (an empty string would be
+    # stored as a value, and the collector reads None and "" alike as "no keys": "no data", never a guess). The
+    # keys a record already holds are kept.
     return _instance_result(
-        record, event, state=InstanceStatus.ACTIVE, address=event.address, resource_ids=merged, failure_reason=None
+        record, event, state=InstanceStatus.ACTIVE, address=event.address, resource_ids=merged, failure_reason=None,
+        known_hosts=event.known_hosts or record.known_hosts,
     )
 
 

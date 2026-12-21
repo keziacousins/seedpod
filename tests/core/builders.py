@@ -197,7 +197,8 @@ AN_EVENT: dict[type, Event] = {
         at=AT, actor="engine:run:1", resource_ids={"vm": "spi-box"}
     ),
     InstanceProvisioned: InstanceProvisioned(
-        at=AT, actor="engine:run:1", address="192.0.2.7", resource_ids={"vm": "spi-box"}
+        at=AT, actor="engine:run:1", address="192.0.2.7", resource_ids={"vm": "spi-box"},
+        known_hosts="192.0.2.7 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI1\n",
     ),
     InstanceProvisionFailed: InstanceProvisionFailed(at=AT, actor="engine:run:1", reason="boom"),
     InstanceDestroySucceeded: InstanceDestroySucceeded(at=AT, actor="engine:run:1"),
