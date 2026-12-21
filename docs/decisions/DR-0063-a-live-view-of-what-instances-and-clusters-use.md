@@ -1,14 +1,14 @@
 ---
 title: DR-0063 — seedpod reads what each instance and cluster uses, and shows it live
 type: decision
-status: proposal
+status: active
 created: 2026-12-21
 updated: 2026-12-21
 ---
 
 # DR-0063: a live view of what instances and clusters use
 
-**Status: PROPOSAL — drafted 2026-12-21. Not yet agreed with Kezia.**
+**Status: ACTIVE — accepted by Kezia, 2026-12-21.**
 
 ## Context
 
