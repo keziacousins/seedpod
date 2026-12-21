@@ -1,0 +1,12 @@
+[Unit]
+Description=seedpod: a swap file (DR-0062)
+# cloud-init grows the root filesystem. Newer versions call that unit cloud-init-network.
+After=local-fs.target cloud-init.service cloud-init-network.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/seedpod-swap
+
+[Install]
+WantedBy=multi-user.target

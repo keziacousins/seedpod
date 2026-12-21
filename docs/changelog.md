@@ -48,7 +48,9 @@ with a 422. Since this release, a size can name equivalents, and seedpod uses on
 - **Workflows: update them just before the restart into 2.3.0.** 2.2.0 refuses to start with the new
   workflow files, or with a template that has `equivalents`. It starts with a size list in
   `node_size_mapping`, but cannot create a cluster of that size. So do not restart 2.2.0 after this step, and
-  to go back to 2.2.0, restore the old config too. Copy `provision-digitalocean.yml`,
+  to go back to 2.2.0, restore the old config too. 2.2.0 also refuses a database that 2.3.0 has migrated.
+  Stop seedpod and undo the migration first: `ALTER TABLE instances DROP COLUMN provider_size;
+  PRAGMA user_version = 8;`. Copy `provision-digitalocean.yml`,
   `provision-instance-digitalocean.yml` and `provision-instance-tart.yml` from the release's
   `config/workflows`. Seedpod checks every workflow against its verbs at startup. The two instance files
   from before 2.3.0 are refused, because `instance.create` now requires `equivalents` and `size_prices`.
