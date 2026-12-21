@@ -195,7 +195,10 @@ async def create_instance(
         resource_ids={}, address=None, known_hosts=None, lease_seconds=lease,
         expires_at=now + timedelta(seconds=lease),
         hard_expires_at=now + timedelta(seconds=template.max_lifetime_seconds),
-        hourly_price=size.hourly_price, vcpu=size.vcpu, memory_mb=size.memory_mb, failure_reason=None,
+        # The highest price of the size and its equivalents, because the create may use any of them
+        # (DR-0061 decision 6). `instance.create` records the real one, through `Dispatcher.apply()`; until it
+        # does, this is what the limits count, so no request can slip in under a price that may not hold.
+        hourly_price=size.admission_price(), vcpu=size.vcpu, memory_mb=size.memory_mb, failure_reason=None,
         created_at=now, updated_at=now, destroyed_at=None, ssh_public_key=body.ssh_public_key,
         secret_names=tuple(body.secrets),
     )

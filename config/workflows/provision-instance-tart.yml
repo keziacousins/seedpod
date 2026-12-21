@@ -25,11 +25,13 @@ steps:
     with: {provider: {from: spec.provider}, instance_id: {from: run.instance_id}, slug: {from: spec.slug},
            image: {from: spec.image}, vcpu: {from: spec.vcpu}, memory_mb: {from: spec.memory_mb},
            disk_gb: {from: spec.disk_gb},
-           provider_size: {from: spec.provider_size}, region: {from: spec.region}}
+           provider_size: {from: spec.provider_size}, region: {from: spec.region},
+           equivalents: {from: spec.equivalents}, size_prices: {from: spec.size_prices}}
     timeout_seconds: 120
-    emit:
+    emit:                             # the ids, and (DR-0061) the size made and the template's price for it
       event: InstanceResourcesAllocated
-      payload: {resource_ids: {from: create.resource_ids}}
+      payload: {resource_ids: {from: create.resource_ids}, provider_size: {from: create.provider_size},
+                hourly_price: {from: create.hourly_price}}
 
   - id: vm                            # `tart ip` until an address is assigned
     uses: infra.await_instance

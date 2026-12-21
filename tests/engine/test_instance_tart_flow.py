@@ -17,7 +17,7 @@ from seedpod.app.factory import load_instance_templates
 from seedpod.app.services.secret_service import SecretService
 from seedpod.core.clock import FrozenClock
 from seedpod.core.events import InstanceCreateRequested, InstanceDestroyRequested
-from seedpod.core.instance_template import InstanceSize, InstanceTemplate
+from seedpod.core.instance_template import InstanceSize, InstanceTemplate, SizeEquivalent
 from seedpod.data.repositories import SecretAuditRepository, SecretRepository
 from seedpod.engine.dispatch_table import WorkflowDispatch
 from seedpod.engine.steps.cluster import SshIdentity
@@ -74,12 +74,20 @@ class _Ssh(SshK3sProvider):
         yield Result(SshPortState(open=True))
 
 
-def _stack(tmp_path, *faults: Fault, provider="tart", template: InstanceTemplate | None = None):
+def _stack(
+    tmp_path, *faults: Fault, provider="tart", template: InstanceTemplate | None = None, backends=None, transports=None
+):
     """Returns the stack, the backend of `provider` (a fake tart or a fake DigitalOcean) and the fake sshd.
-    ``stack.secrets`` is the real ``SecretService`` the boot step reads from."""
+    ``stack.secrets`` is the real ``SecretService`` the boot step reads from.
+
+    ``backends`` is a ``(tart, droplets, sshd)`` triple from an earlier stack: the same cloud, so a second stack on the
+    same ``tmp_path`` is a restarted process. ``transports`` maps ``"tart"`` or ``"digitalocean"`` to a function
+    ``(backend, faults) -> transport``, to put a gate or a fault at the transport seam."""
     clock, repos = FrozenClock(NOW), _repos()
-    tart, sshd = FakeTartBackend(ip_on_run="192.168.64.9"), FakeSshdBackend()
-    droplets = _ActiveDroplets()
+    tart, droplets, sshd = backends or (FakeTartBackend(ip_on_run="192.168.64.9"), _ActiveDroplets(), FakeSshdBackend())
+    transports = transports or {}
+    tart_transport = transports.get("tart", FakeTartTransport)
+    do_transport = transports.get("digitalocean", FakeDigitalOceanTransport)
     box: list = []
     uow = lambda: box[0].uow()  # noqa: E731 -- the steps need the engine harness's own unit of work
     templates = {"ubuntu": template or {"tart": TEMPLATE, "digitalocean": DO_TEMPLATE}[provider]}
@@ -99,10 +107,10 @@ def _stack(tmp_path, *faults: Fault, provider="tart", template: InstanceTemplate
     box.append(h)
     h.engine._step_services.providers.update(  # noqa: SLF001
         {
-            "tart": TartProvider(TartConfig(), FakeTartTransport(tart, frozenset(faults))),
+            "tart": TartProvider(TartConfig(), tart_transport(tart, frozenset(faults))),
             "digitalocean": DigitalOceanProvider(
                 DigitalOceanConfig(api_token="t", ssh_allowed_sources=("198.51.100.0/24",)),  # pragma: allowlist secret
-                httpx.AsyncClient(transport=FakeDigitalOceanTransport(droplets, frozenset(faults))),
+                httpx.AsyncClient(transport=do_transport(droplets, frozenset(faults))),
             ),
             "ssh-k3s": _Ssh(SshK3sConfig(), FakeSshTransport(sshd, frozenset())),
         }
@@ -110,6 +118,7 @@ def _stack(tmp_path, *faults: Fault, provider="tart", template: InstanceTemplate
     executor = EffectExecutor(h.uow, repos, FakeHub(), h.engine, WorkflowDispatch(destroy_by_provider={}), clock, poll_interval=10.0)
     stack = Stack(h, repos, h.dispatcher, executor, None, clock, None, None, None, None, None)
     stack.secrets = secrets
+    stack.backends = (tart, droplets, sshd)
     return stack, {"tart": tart, "digitalocean": droplets}[provider], sshd
 
 
@@ -156,6 +165,105 @@ async def test_a_droplet_is_provisioned_and_destroyed_through_the_shipped_workfl
     await stack.dispatcher.apply("instance", "i1", InstanceDestroyRequested(at=NOW, actor="api:alice"))
     await settle(stack)
     assert (await instance(stack)).status == "destroyed" and do.droplets == {}
+
+
+# --- DR-0061: a refused droplet size is replaced by an equivalent the template names ---------------------------
+
+_PRICE, _EQ_PRICE = 0.07143, 0.08333  # $48 and $56 a month
+EQ_TEMPLATE = InstanceTemplate(
+    provider="digitalocean", image="ubuntu-22-04-x64", ssh_user="root", entrypoint="/usr/local/sbin/seedpod-boot", region="ams3",
+    sizes={
+        "large": InstanceSize(
+            vcpu=4, memory_mb=8192, provider_size="s-4vcpu-8gb", hourly_price=_PRICE,
+            equivalents=(SizeEquivalent(provider_size="s-4vcpu-8gb-amd", hourly_price=_EQ_PRICE),),
+        )
+    },
+    lease_seconds=3600, max_lifetime_seconds=86400,
+)
+
+
+async def _progress(stack, message: str) -> list[dict]:
+    """The `workflow_progress` payloads of a message, as the workflow run shows them."""
+    async with stack.uow() as tx:
+        rows = tx.execute(text("SELECT payload FROM effects_outbox WHERE kind = 'notify' AND aggregate_type = 'run'")).all()
+    notifies = [json.loads(r[0])["payload"] for r in rows]
+    return [n for n in notifies if n.get("message") == message]
+
+
+async def test_a_refused_size_is_replaced_and_the_size_and_real_price_are_recorded_through_the_workflow(tmp_path):
+    stack, do, _ = _stack(tmp_path, provider="digitalocean", template=EQ_TEMPLATE)
+    do.refused_sizes.add("s-4vcpu-8gb")
+    await _birth(stack, "digitalocean", size="large", hourly_price=_EQ_PRICE)  # admitted at the highest of the two
+    assert (await instance(stack)).hourly_price == _EQ_PRICE
+    # the equivalent costs $56 against $48: the provider's own limit, here 20 %, allows it
+    stack.h.engine._step_services.providers["digitalocean"].config = DigitalOceanConfig(  # noqa: SLF001
+        api_token="t", ssh_allowed_sources=("198.51.100.0/24",), size_fallback_max_price_increase_percent=20,  # pragma: allowlist secret
+    )
+    await settle(stack)
+
+    row = await instance(stack)
+    (droplet,) = do.droplets.values()
+    assert (row.status, droplet["size_slug"]) == ("active", "s-4vcpu-8gb-amd")
+    assert (row.provider_size, row.hourly_price) == ("s-4vcpu-8gb-amd", _EQ_PRICE)
+    assert row.size == "large"  # the template's name for the size is unchanged
+    (event,) = await _progress(stack, "size-substituted")
+    assert (event["preferred_size"], event["size_used"]) == ("s-4vcpu-8gb", "s-4vcpu-8gb-amd")
+    assert (event["preferred_price_hourly"], event["price_hourly"]) == (_PRICE, _EQ_PRICE)
+    assert "workflow" in event and "step_path" in event
+
+
+async def test_an_accepted_preferred_size_lowers_the_admitted_price_to_its_own(tmp_path):
+    stack, do, _ = _stack(tmp_path, provider="digitalocean", template=EQ_TEMPLATE)
+    await _birth(stack, "digitalocean", size="large", hourly_price=_EQ_PRICE)
+    await settle(stack)
+
+    row = await instance(stack)
+    assert (row.status, row.provider_size, row.hourly_price) == ("active", "s-4vcpu-8gb", _PRICE)
+    assert await _progress(stack, "size-substituted") == []
+    assert [size for method, route, size in do.requests if route in ("/sizes",)] == []  # no extra request
+
+
+async def test_with_the_default_limit_a_dearer_equivalent_is_not_used_and_the_instance_fails_with_capacity(tmp_path):
+    stack, do, _ = _stack(tmp_path, provider="digitalocean", template=EQ_TEMPLATE)
+    do.refused_sizes.add("s-4vcpu-8gb")
+    await _birth(stack, "digitalocean", size="large", hourly_price=_EQ_PRICE)
+    await settle(stack)
+
+    row = await instance(stack)
+    assert row.status == "failed" and "s-4vcpu-8gb-amd: skipped, costs more than the limit of +0 %" in (row.failure_reason or "")
+    assert do.droplets == {} and (row.provider_size, row.hourly_price) == (None, _EQ_PRICE)  # nothing made, nothing recorded
+
+
+async def test_an_adopted_droplet_is_recorded_with_its_own_size_and_the_templates_price_for_it(tmp_path):
+    """A re-invocation finds the droplet by its tag. Its size is what DigitalOcean says, not the preferred one."""
+    stack, do, _ = _stack(tmp_path, provider="digitalocean", template=EQ_TEMPLATE)
+    do.create_droplet({"name": "spi-box", "size": "s-4vcpu-8gb-amd", "region": "ams3", "tags": ["seedpod-instance", "instance-uuid:i1"]})
+    do.activate(next(iter(do.droplets)))
+    await _birth(stack, "digitalocean", size="large", hourly_price=_EQ_PRICE)
+    await settle(stack)
+
+    row = await instance(stack)
+    assert (row.status, row.provider_size, row.hourly_price) == ("active", "s-4vcpu-8gb-amd", _EQ_PRICE)
+    assert len(do.droplets) == 1
+
+
+async def test_an_adopted_droplet_of_a_size_the_template_no_longer_names_keeps_the_admitted_price_and_does_not_crash(tmp_path):
+    stack, do, _ = _stack(tmp_path, provider="digitalocean", template=EQ_TEMPLATE)
+    do.create_droplet({"name": "spi-box", "size": "s-8vcpu-16gb", "region": "ams3", "tags": ["seedpod-instance", "instance-uuid:i1"]})
+    do.activate(next(iter(do.droplets)))
+    await _birth(stack, "digitalocean", size="large", hourly_price=0.09)
+    await settle(stack)
+
+    row = await instance(stack)
+    assert (row.status, row.provider_size, row.hourly_price) == ("active", "s-8vcpu-16gb", 0.09)
+
+
+async def test_a_tart_instance_records_no_size_and_keeps_its_price(tmp_path):
+    stack, _, _ = _stack(tmp_path)
+    await _birth(stack, hourly_price=0.25)
+    await settle(stack)
+    row = await instance(stack)
+    assert (row.status, row.provider_size, row.hourly_price) == ("active", None, 0.25)
 
 
 @pytest.mark.parametrize("failure", ["boot", "run"])

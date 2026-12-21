@@ -3,13 +3,120 @@ title: Changelog — what each seedpod release changes, and the config changes i
 type: reference
 status: active
 created: 2026-11-29
-updated: 2026-12-04
+updated: 2026-12-21
 ---
 
 # Changelog
 
 Releases follow semver (DR-0060). The public surface is the HTTP API, seedpodctl, and the config
 repository's format. Each entry has a **Config changes** section: start an upgrade there.
+
+## 2.3.0 — 2026-12-21
+
+DigitalOcean sometimes stops offering a droplet size in a region for some hours. A create then fails at once
+with a 422. Since this release, a size can name equivalents, and seedpod uses one when the first is refused
+(DR-0061).
+
+### Added
+- A DigitalOcean `node_size_mapping` entry can be a list of sizes. The first is the preferred size. If
+  DigitalOcean refuses it, seedpod tries the next sizes in order. It skips a size that is smaller than the
+  preferred size or than what was asked for, is not available in the region, or costs more than the limit.
+  A single string still works.
+- `size_fallback.max_price_increase_percent` in `config/providers/digitalocean.yml` is that limit. The
+  default is `0`: only an equal or lower price.
+- An instance template size can have `equivalents`, each with its own `provider_size` and `hourly_price`.
+  Seedpod refuses a template at startup if an equivalent costs more than the limit. The error names the
+  file and the size.
+- A create that uses an equivalent emits a `size-substituted` progress event with both sizes and both
+  prices. The workflow run shows it.
+- The size used is recorded. A cluster has it in `provider_config.size`. An instance has it in the new
+  `provider_size` column, and `hourly_price` is then the price of that size, taken from the template.
+- A create whose preferred size is accepted makes no extra request. A refused one makes one more request,
+  `GET /v2/sizes`, and one more `POST` for each size it tries.
+
+### Changed
+- Instance admission counts the highest `hourly_price` among a size and its equivalents. After the create,
+  the API, `seedpodctl` and later limit checks show and use the price of the size that was made.
+- `"4,16"` in `config/providers/digitalocean.yml` is now `s-4vcpu-16gb-amd`. It was `c-4`, which has 8 GB.
+  `"4,8"` is now the list of three sizes below.
+- Migration `0009_instance_provider_size.sql` adds a nullable `instances.provider_size` column. It runs at
+  startup. A row from before it, and a tart instance, have no size, and keep their price.
+- `size_fallback` or a `node_size_mapping` entry that is not valid stops startup, and the error names the
+  file.
+
+### Config changes
+- **Workflows: update them just before the restart into 2.3.0.** 2.2.0 refuses to start with the new
+  workflow files, or with a template that has `equivalents`. It starts with a size list in
+  `node_size_mapping`, but cannot create a cluster of that size. So do not restart 2.2.0 after this step, and
+  to go back to 2.2.0, restore the old config too. Copy `provision-digitalocean.yml`,
+  `provision-instance-digitalocean.yml` and `provision-instance-tart.yml` from the release's
+  `config/workflows`. Seedpod checks every workflow against its verbs at startup. The two instance files
+  from before 2.3.0 are refused, because `instance.create` now requires `equivalents` and `size_prices`.
+  `provision-digitalocean.yml` from before 2.3.0 still starts, but then no cluster records its size, and its
+  `create` step keeps the old 60 s limit. In `provision-instance-digitalocean.yml`, the `create` step is now
+  (`provision-instance-tart.yml` has the same `with` and `emit`, and keeps `timeout_seconds: 120`):
+
+  ```yaml
+    - id: create                        # firewall, then the droplet spi-{slug}
+      uses: instance.create
+      with: {provider: {from: spec.provider}, instance_id: {from: run.instance_id}, slug: {from: spec.slug},
+             image: {from: spec.image}, vcpu: {from: spec.vcpu}, memory_mb: {from: spec.memory_mb},
+             disk_gb: {from: spec.disk_gb},
+             provider_size: {from: spec.provider_size}, region: {from: spec.region},
+             equivalents: {from: spec.equivalents}, size_prices: {from: spec.size_prices}}
+      timeout_seconds: 300              # DR-0061: was 120, for one POST. A refused size adds a GET /sizes (45 s) and a POST
+                                        # (60 s) per equivalent. A timeout in the middle of a POST can leave a droplet with no
+                                        # id recorded. A list of more than three sizes needs more.
+      emit:                             # the ids, and (DR-0061) the size made and the template's price for it
+        event: InstanceResourcesAllocated
+        payload: {resource_ids: {from: create.resource_ids}, provider_size: {from: create.provider_size},
+                  hourly_price: {from: create.hourly_price}}
+  ```
+
+  In `provision-digitalocean.yml`, these lines of the `create` step change. The other lines are as before:
+
+  ```yaml
+      timeout_seconds: 300              # DR-0061: 60 was one POST. A refused size now costs a GET /sizes (45 s) and one
+                                         # POST (60 s) per equivalent, after the adopt, key and VPC reads. A step timeout
+                                         # in the middle of a POST can leave a droplet that nothing records, so this is the
+                                         # engine's default step limit. A list of more than three sizes needs more.
+                                         # `provider` is DR-0022 ruling 1's late-binding key
+      ...
+      emit:                             #
+        event: InfraAllocated           # persists resource_ids onto the cluster record via
+        payload: {resource_ids: {from: create.resource_ids},   # Pillar 1, same tx as step success;
+                  provider_size: {from: create.provider_size}} # DR-0061: and the droplet size used -> provider_config.size
+  ```
+
+  The `create` step of both DigitalOcean files now has 300 s. A refused size costs one more request for
+  the size list (up to 45 s) and one `POST` (up to 60 s) for each equivalent. A list of more than three
+  sizes needs a longer limit.
+- **Provisions in progress survive the upgrade.** An instance or cluster that is being provisioned when
+  seedpod restarts into 2.3.0 is resumed, or undone, as it was before. The step rows that 2.2.0 wrote have no
+  `equivalents`, and seedpod reads them as empty. Such an instance is made without equivalents and
+  keeps the price it was admitted at. If its droplet was already made, no size is recorded. The instance case is tested on tart and
+  DigitalOcean, with no VM left over. Copy the workflow files first, as above.
+- Optional. To use equivalents for clusters, put a list in `config/providers/digitalocean.yml`, and set a
+  limit if you accept a dearer size. Without `size_fallback`, only a size at the same price or less is used:
+
+  ```yaml
+  node_size_mapping:
+    "4,8": [s-4vcpu-8gb, s-4vcpu-8gb-amd, s-4vcpu-8gb-intel]
+    "4,16": "s-4vcpu-16gb-amd"
+  size_fallback:
+    max_price_increase_percent: 20   # $48 -> $56 is +16.7 %
+  ```
+- Optional. To use equivalents for instances, add them to a DigitalOcean template in
+  `config/instance-templates/`. The template needs `hourly_price` on the size, and a price on each
+  equivalent. The limit above applies at startup:
+
+  ```yaml
+  sizes:
+    large: {vcpu: 4, memory_mb: 8192, provider_size: s-4vcpu-8gb, hourly_price: 0.07143,
+            equivalents: [{provider_size: s-4vcpu-8gb-amd, hourly_price: 0.08333}]}
+  ```
+- Your deployment's own copy of `config/providers/digitalocean.yml` keeps its old `"4,16": "c-4"` until you
+  change it.
 
 ## 2.2.0 — 2026-12-04
 

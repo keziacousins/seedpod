@@ -49,6 +49,7 @@ from seedpod.providers.kube_types import (
 __all__ = [
     # stream vocabulary
     "RESOURCE_ALLOCATED",
+    "SIZE_SUBSTITUTED",
     "Progress",
     "Result",
     "ProviderEvent",
@@ -142,6 +143,10 @@ __all__ = [
 # ============================================================================
 
 RESOURCE_ALLOCATED = "resource-allocated"  # the ONE contractual phase name (see §5.5)
+# DR-0061: informational, not contractual. DigitalOcean emits it, after RESOURCE_ALLOCATED, when it made the
+# droplet in an equivalent size. ``data`` has preferred_size, size_used, preferred_price_hourly and
+# price_hourly (from the provider's own size list, so each may be None); never a secret.
+SIZE_SUBSTITUTED = "size-substituted"
 
 
 @dataclass(frozen=True)
@@ -264,15 +269,19 @@ class InstanceCreated:
     effective_pod_cidr: str
     effective_service_cidr: str
     adopted_existing: bool = False
+    # DR-0061: the droplet size the VM really has. It can be an equivalent of the mapping's first size.
+    # For an adopted droplet it is that droplet's own size. None for a provider with no sizes.
+    provider_size: str | None = None
 
 
 @dataclass(frozen=True)
 class BareInstanceCreated:
-    """No CIDRs: a bare VM is not a cluster."""
+    """No CIDRs: a bare VM is not a cluster. ``provider_size`` is as on ``InstanceCreated`` (DR-0061)."""
 
     resource_ids: Mapping[str, str]
     address: str | None
     adopted_existing: bool = False
+    provider_size: str | None = None
 
 
 @dataclass(frozen=True)
@@ -488,6 +497,10 @@ class CreateBareInstance:
     tags: tuple[str, ...] = ()  # ignored by a provider with no tags (tart)
     provider_size: str | None = None  # DigitalOcean's droplet size (required there); tart ignores it
     region: str | None = None  # None: the provider's default; tart ignores it
+    # DR-0061: other droplet sizes that may stand in for ``provider_size``, in the order to try them, if
+    # DigitalOcean refuses it (422). The provider keeps only those that are not smaller than ``provider_size``,
+    # ``vcpu`` and ``memory_mb``, and within its price limit. Tart ignores it.
+    equivalents: tuple[str, ...] = ()
     # Result: BareInstanceCreated
 
 

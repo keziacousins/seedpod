@@ -179,6 +179,34 @@ def test_resources_allocated_merges_ids_while_provisioning_and_stays_provisionin
     assert result.record.version == record.version + 1
 
 
+def test_resources_allocated_records_the_size_and_price_used_and_keeps_them_when_a_later_event_has_none():
+    """DR-0061 decision 5: the real size and price replace the admitted ones; None never blanks them."""
+    record = dataclasses.replace(_a_live_instance(S.PROVISIONING), hourly_price=0.0833)  # admitted: the highest
+    result = transition(
+        record, InstanceResourcesAllocated(
+            at=AT, actor="engine:run:1", resource_ids={"droplet_id": "1"}, provider_size="s-4vcpu-8gb", hourly_price=0.0714,
+        ),
+    )
+    assert (result.record.provider_size, result.record.hourly_price) == ("s-4vcpu-8gb", 0.0714)
+    again = transition(result.record, InstanceResourcesAllocated(at=AT, actor="engine:run:1", resource_ids={"droplet_id": "1"}))
+    assert (again.record.provider_size, again.record.hourly_price) == ("s-4vcpu-8gb", 0.0714)
+
+
+def test_resources_allocated_with_a_size_but_no_price_keeps_the_admitted_price():
+    """An adopted droplet whose size the template no longer names: the price is None and stays as admitted."""
+    record = dataclasses.replace(_a_live_instance(S.PROVISIONING), hourly_price=0.0833)
+    result = transition(
+        record, InstanceResourcesAllocated(at=AT, actor="engine:run:1", resource_ids={"d": "1"}, provider_size="s-8vcpu-16gb")
+    )
+    assert (result.record.provider_size, result.record.hourly_price) == ("s-8vcpu-16gb", 0.0833)
+
+
+def test_resources_allocated_without_a_size_changes_neither_field_for_tart():
+    record = _a_live_instance(S.PROVISIONING)
+    result = transition(record, InstanceResourcesAllocated(at=AT, actor="engine:run:1", resource_ids={"tart_vm_name": "spi-box"}))
+    assert (result.record.provider_size, result.record.hourly_price) == (None, None)
+
+
 def test_provision_failure_goes_failed_and_leaves_the_expiry_timer_armed():
     record = _a_live_instance(S.PROVISIONING, resource_ids={"vm": "1"})
     result = transition(record, InstanceProvisionFailed(at=AT, actor="engine:run:1", reason="boom"))

@@ -69,6 +69,7 @@ async def test_load_narrows_the_row_to_the_pure_record(uow):
         id="i1", slug="box", state=InstanceStatus.ACTIVE, version=4, provider="tart", environment="ephemeral",
         lease_seconds=3600, expires_at=NOW + HOUR, hard_expires_at=NOW + 24 * HOUR, address="a",
         resource_ids={"vm": "v"}, failure_reason=None, destroyed_at=None,
+        hourly_price=0.25, provider_size=None,  # the price is the machine's since DR-0061; no size until reported
     )
 
 
@@ -88,8 +89,28 @@ async def test_persist_writes_only_what_the_machine_owns_and_bumps_the_version(u
     assert after.updated_at == clock.now()
     # everything it does not own is exactly as inserted
     for name in ("slug", "provider", "environment", "template", "size", "owner_key_id", "known_hosts",
-                 "lease_seconds", "hard_expires_at", "hourly_price", "vcpu", "memory_mb", "created_at"):
+                 "lease_seconds", "hard_expires_at", "hourly_price", "provider_size", "vcpu", "memory_mb", "created_at"):
         assert getattr(after, name) == getattr(before, name), name
+
+
+async def test_persist_writes_the_size_and_the_price_the_record_carries(uow):
+    """DR-0061 decision 5: the real size and price replace the admitted ones, in the machine's own CAS UPDATE."""
+    async with uow() as tx:
+        repo.insert(tx, _row(owner=_owner(tx), status="provisioning", version=1, hourly_price=0.0833))
+        record = dataclasses.replace(repo.load(tx, "i1"), version=2, provider_size="s-4vcpu-8gb", hourly_price=0.0714)
+        repo.persist(tx, record, 1, clock=FrozenClock(NOW))
+        after = repo.get(tx, "i1")
+    assert (after.provider_size, after.hourly_price) == ("s-4vcpu-8gb", 0.0714)
+
+
+async def test_persist_of_a_record_with_no_size_or_price_leaves_both_columns(uow):
+    """A record is `None` for what it does not know: a persist must not blank the admitted price."""
+    async with uow() as tx:
+        repo.insert(tx, _row(owner=_owner(tx), status="provisioning", version=1, hourly_price=0.0833, provider_size="s-x"))
+        record = dataclasses.replace(repo.load(tx, "i1"), version=2, provider_size=None, hourly_price=None)
+        repo.persist(tx, record, 1, clock=FrozenClock(NOW))
+        after = repo.get(tx, "i1")
+    assert (after.provider_size, after.hourly_price) == ("s-x", 0.0833)
 
 
 async def test_persist_cannot_move_the_hard_limit_even_if_the_record_says_so(uow):

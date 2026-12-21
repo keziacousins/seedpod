@@ -13,9 +13,9 @@ never into params, outputs, notes, progress or a log.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import ClassVar, Protocol
+from typing import Any, ClassVar, Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from seedpod.core.errors import ErrorCode, PermanentError
 from seedpod.core.instance_template import InstanceTemplate, build_boot_payload
@@ -61,6 +61,11 @@ class LoadSpecOutput(BaseModel):
     disk_gb: int | None
     provider_size: str | None = None
     region: str | None = None
+    # DR-0061 decision 6. The sizes that may stand in for `provider_size`, in order, and the template's own
+    # hourly price for each droplet size it names (`provider_size` and the equivalents), so `instance.create`
+    # can report the price of the size that was really made. Both are empty for tart.
+    equivalents: list[str] = []
+    size_prices: Mapping[str, float] = {}
     entrypoint: str
     ssh_user: str
     ssh_private_key_path: str
@@ -107,6 +112,12 @@ class InstanceLoadSpec(Step[LoadSpecParams, LoadSpecOutput]):
         return LoadSpecOutput(
             provider=row.provider, slug=row.slug, image=template.image, vcpu=size.vcpu, memory_mb=size.memory_mb,
             disk_gb=size.disk_gb, provider_size=size.provider_size, region=template.region,
+            equivalents=[e.provider_size for e in size.equivalents],
+            size_prices={
+                slug: price
+                for slug in (size.provider_size, *(e.provider_size for e in size.equivalents))
+                if slug is not None and (price := size.price_of(slug)) is not None
+            },
             entrypoint=template.entrypoint, ssh_user=template.ssh_user,
             ssh_private_key_path=key_path, ssh_public_key=public_key,
         )
@@ -122,12 +133,31 @@ class CreateParams(BaseModel):
     disk_gb: int | None
     provider_size: str | None = None
     region: str | None = None
+    # Required on purpose (DR-0061): a workflow file from before this release lacks them, and seedpod
+    # then refuses it at startup instead of ignoring the template's equivalents. The engine rebuilds
+    # `Params(**row)` from a persisted step row on resume and before each undo, and a row written by 2.2.0
+    # has neither key. The validator below fills them in for such a row only, so the undo still runs and
+    # the VM is not left behind. It does not make them optional: the workflow check reads the fields.
+    equivalents: list[str]
+    size_prices: Mapping[str, float]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _a_row_from_before_dr_0061_has_no_equivalents(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            return {"equivalents": [], "size_prices": {}, **data}
+        return data
 
 
 class CreateOutput(BaseModel):
     resource_ids: Mapping[str, str]
     address: str | None = None
     adopted_existing: bool = False
+    # DR-0061 decision 5: the droplet size the VM has, and the template's own price for it. The price is
+    # None when there is no size (tart) or the template does not name the size (an adopted droplet from
+    # before the template changed): the row then keeps the price admission took.
+    provider_size: str | None = None
+    hourly_price: float | None = None
 
 
 class InstanceCreate(LateBoundProviderStep[CreateParams, CreateOutput]):
@@ -141,14 +171,21 @@ class InstanceCreate(LateBoundProviderStep[CreateParams, CreateOutput]):
         return CreateBareInstance(
             instance_id=params.instance_id, slug=params.slug, image=params.image, vcpu=params.vcpu,
             memory_mb=params.memory_mb, disk_gb=params.disk_gb, tags=_TAGS,
-            provider_size=params.provider_size, region=params.region,
+            provider_size=params.provider_size, region=params.region, equivalents=tuple(params.equivalents),
         )
 
     def output_from(self, value: object) -> CreateOutput:
         created = _expect(value, BareInstanceCreated, verb=self.verb)
         return CreateOutput(
-            resource_ids=created.resource_ids, address=created.address, adopted_existing=created.adopted_existing
+            resource_ids=created.resource_ids, address=created.address, adopted_existing=created.adopted_existing,
+            provider_size=created.provider_size,
         )
+
+    async def execute(self, params: CreateParams, ctx: StepContext) -> CreateOutput:
+        """The provider knows the size it made; only the template knows the price it states for that size."""
+        output = await super().execute(params, ctx)
+        price = params.size_prices.get(output.provider_size) if output.provider_size else None
+        return output.model_copy(update={"hourly_price": price})
 
 
 class SecretReader(Protocol):

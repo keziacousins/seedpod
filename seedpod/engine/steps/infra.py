@@ -215,6 +215,9 @@ class InstanceCreatedOutput(BaseModel):
     resource_ids: Mapping[str, str]
     address: str | None = None
     adopted_existing: bool = False
+    # DR-0061 decision 5: the droplet size the provider used, which can be an equivalent of the mapping's
+    # first size. `provision-digitalocean.yml` binds it into the `InfraAllocated` emit.
+    provider_size: str | None = None
 
 
 class InfraCreateInstance(LateBoundProviderStep[CreateInstanceParams, InstanceCreatedOutput]):
@@ -246,7 +249,8 @@ class InfraCreateInstance(LateBoundProviderStep[CreateInstanceParams, InstanceCr
     def output_from(self, value: object) -> InstanceCreatedOutput:
         created = _expect(value, InstanceCreated, verb=self.verb)
         return InstanceCreatedOutput(
-            resource_ids=created.resource_ids, address=created.address, adopted_existing=created.adopted_existing
+            resource_ids=created.resource_ids, address=created.address, adopted_existing=created.adopted_existing,
+            provider_size=created.provider_size,
         )
     # result_value_from: the base identity default suffices -- InstanceCreatedOutput
     # already exposes `.resource_ids`, exactly what compensation.py's

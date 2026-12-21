@@ -3,7 +3,8 @@ title: DR-0056 — a DigitalOcean instance has its own tag firewall, an explicit
 type: decision
 status: active
 created: 2026-11-28
-updated: 2026-11-28
+updated: 2026-12-21
+amended-by: DR-0061
 ---
 
 # DR-0056: an instance droplet has its own firewall

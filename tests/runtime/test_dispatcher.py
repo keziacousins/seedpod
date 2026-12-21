@@ -34,7 +34,9 @@ from seedpod.core.events import (
     DestroyRequested,
     Discovered,
     DiscoveredInfo,
+    EndpointReady,
     HealthCheckFailed,
+    InfraAllocated,
     InfraMissingObserved,
     ProvisionFailed,
     ProvisionSucceeded,
@@ -217,6 +219,57 @@ async def test_audit_reason_derives_from_event_field_full_event_in_context(uow, 
     assert len(audits) == 1
     assert audits[0].reason == "quota exceeded"  # the event's OWN field -- never invented
     assert audits[0].context == encode(event)
+
+
+# ---------------------------------------------------------------------------
+# DR-0061 decision 5: the droplet size used is written to provider_config.size, through apply()
+# ---------------------------------------------------------------------------
+
+
+async def test_infra_allocated_writes_the_size_into_provider_config_and_keeps_every_other_key(uow, repos, dispatcher):
+    blob = {
+        "node_specification": {"cpu_cores": 4, "memory_gb": 8, "region_hint": "europe-west"},
+        "dns_config": {"enabled": True, "zone": "example.test"},
+        "ssl_config": {"enabled": True, "email": "ops@example.test"},
+        "cluster_config": {"k3s": {"channel": "stable"}},
+    }
+    async with uow() as tx:
+        repos.clusters.insert(tx, make_cluster_row("c1", "demo", status="provisioning", provider_config=blob))
+    event = InfraAllocated(
+        at=NOW, actor="engine:run:r1", resource_ids={"droplet_id": "9"}, provider_size="s-4vcpu-8gb-amd"
+    )
+    await dispatcher.apply("cluster", "c1", event)
+
+    async with uow() as tx:
+        row = repos.clusters.get(tx, "c1")
+    assert dict(row.provider_config) == {**blob, "size": "s-4vcpu-8gb-amd"}
+    assert dict(row.provider_resources) == {"droplet_id": "9"}
+    assert row.version == 1
+
+
+async def test_a_later_transition_keeps_the_size_and_an_event_without_one_changes_nothing_in_provider_config(
+    uow, repos, dispatcher
+):
+    async with uow() as tx:
+        repos.clusters.insert(tx, make_cluster_row("c1", "demo", status="provisioning", provider_config={"dns_config": {"x": 1}}))
+    await dispatcher.apply(
+        "cluster", "c1", InfraAllocated(at=NOW, actor="engine:run:r1", resource_ids={"droplet_id": "9"}, provider_size="s-x")
+    )
+    await dispatcher.apply("cluster", "c1", InfraAllocated(at=NOW, actor="engine:run:r1", resource_ids={"droplet_id": "9"}))
+    await dispatcher.apply("cluster", "c1", EndpointReady(at=NOW, actor="engine:run:r1", public_ip="192.0.2.5"))
+    async with uow() as tx:
+        row = repos.clusters.get(tx, "c1")
+    assert dict(row.provider_config) == {"dns_config": {"x": 1}, "size": "s-x"} and row.public_ip == "192.0.2.5"
+
+
+async def test_the_size_event_is_audited_in_the_same_transaction_with_the_size_in_its_context(uow, repos, dispatcher):
+    async with uow() as tx:
+        repos.clusters.insert(tx, make_cluster_row("c1", "demo", status="provisioning"))
+    event = InfraAllocated(at=NOW, actor="engine:run:r1", resource_ids={"droplet_id": "9"}, provider_size="s-4vcpu-8gb-amd")
+    await dispatcher.apply("cluster", "c1", event)
+    async with uow() as tx:
+        (audit,) = repos.cluster_state_audits.list_for_cluster(tx, "c1")
+    assert audit.event == "InfraAllocated" and "s-4vcpu-8gb-amd" in str(audit.context)
 
 
 # ---------------------------------------------------------------------------
