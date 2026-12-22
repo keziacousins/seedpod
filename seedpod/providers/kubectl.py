@@ -223,6 +223,7 @@ _NOT_FOUND_STDERR_PHRASES = ("notfound", "not found")
 _MANIFEST_IN_STDERR = (
     re.compile(r"^\s*\{.*$", re.MULTILINE),  # the patch, as JSON on a line of its own
     re.compile(r"(?<=Invalid value: )[^\"\n]*\{.*(?=: )"),  # a whole object, such as an immutable pod template
+    re.compile(r'(?<=Invalid value: )"(map\[|\{).*"(?=: )'),  # the same, in quotes: a patch the server cannot read
     re.compile(r"(?<= byte of ).*"),  # the text around a decoding error
     re.compile(r"(?<=cannot unmarshal )(!!\w+ )?`.*`"),  # a YAML value of the wrong type
 )

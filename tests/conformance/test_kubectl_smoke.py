@@ -284,6 +284,11 @@ _MANIFEST_IN_STDERR = {
         'The Job "migrate" is invalid: spec.template: Invalid value: {"env":[{"value":"hunter2"}]}: field is immutable\n',
         ["spec.template: Invalid value: (not shown): field is immutable"],
     ),
+    "patch_type": (
+        'The request is invalid: patch: Invalid value: "map[metadata:map[annotations:map[last-applied-configuration:'
+        '{\\"p\\":\\"hunter2\\"}]] stringData:map[p:hunter2 port:5432]]": unrecognized type: int32\n',
+        ["patch: Invalid value: (not shown): unrecognized type: int32"],
+    ),
     "decoding": (
         'Error from server (BadRequest): error when creating "/tmp/m.yml": Secret in version "v1" cannot be handled as a '
         'Secret: illegal base64 data at input byte 4, error found in #10 byte of ...|"hunter2"},"kind"|..., bigger '
