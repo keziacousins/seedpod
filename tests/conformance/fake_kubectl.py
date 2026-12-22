@@ -636,14 +636,13 @@ class _LogLineIterator:
         return self
 
     async def __anext__(self) -> bytes:
+        line: bytes | None = None
         if self._lines:
             line = self._lines.pop(0)
         elif self._backend.log_queue is not None:
             line = await self._backend.log_queue.get()
         elif self._backend.log_hold:
             await asyncio.Event().wait()
-        else:
-            line = None
         if line is None:
             raise StopAsyncIteration
         # As the real transport does: no more than the limit and one byte, and then no newline.
