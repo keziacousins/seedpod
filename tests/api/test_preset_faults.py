@@ -78,11 +78,14 @@ async def test_a_deploy_with_a_missing_image_creates_no_cluster(app, client, aut
 @pytest.mark.parametrize("hours", [-1, 10**30, 8761])
 async def test_a_default_ttl_out_of_range_is_422(client, auth_headers, hours):
     body = {"name": "p2", "profile_name": "infrastructure-only", "default_ttl_hours": hours}
-    assert (await client.post("/api/presets", headers=auth_headers, json=body)).status_code == 422
+    answer = await client.post("/api/presets", headers=auth_headers, json=body)
+    assert answer.status_code == 422
     preset = await _preset(client, auth_headers)
     url = f"/api/presets/{preset}"
-    assert (await client.put(url, headers=auth_headers, json={"default_ttl_hours": hours})).status_code == 422
-    assert (await client.post(f"{url}/deploy", headers=auth_headers, json={"ttl_hours": hours})).status_code == 422
+    answer = await client.put(url, headers=auth_headers, json={"default_ttl_hours": hours})
+    assert answer.status_code == 422
+    answer = await client.post(f"{url}/deploy", headers=auth_headers, json={"ttl_hours": hours})
+    assert answer.status_code == 422
 
 
 async def test_a_default_ttl_of_zero_still_clears_it(client, auth_headers):
