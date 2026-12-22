@@ -104,7 +104,7 @@ reading is that the rule belongs to the build that was approved. This is not pro
 1. **Run seedpod as a child of one live session** — a single
    `ssh <host> '/path/to/run-everything.sh'` that starts the server *and* drives the work. This is
    what made smoke 5 pass. It is a workaround, not a fix: it borrows the session's grant, and the
-   grant ends with the session. It is the only fix here that covers `kubectl`.
+   grant ends with the session. It covers `kubectl` too.
 2. **Start seedpod from Terminal.app on the console.** This is how it runs on this host. With 3.13 it covers seedpod
    and its `kubectl` (2026-10-07). Seedpod needs 3.15 since DR-0041 erratum E5, and Homebrew 3.15.3 fails the
    detached test (2026-12-22: errno 65 to three VMs, while 3.13.12 connects). Before the first start on a new
