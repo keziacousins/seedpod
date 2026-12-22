@@ -106,8 +106,9 @@ reading is that the rule belongs to the build that was approved. This is not pro
    what made smoke 5 pass. It is a workaround, not a fix: it borrows the session's grant, and the
    grant ends with the session. It is the only fix here that covers `kubectl`.
 2. **Run seedpod on an interpreter that passes the detached test.** On this host that is Homebrew
-   `python3.13`: `uv sync --locked --python /opt/homebrew/bin/python3.13`. The test suite passes on
-   3.13, and release `2.0.0a0+94257164` ran on it. This is half a fix: the server's own
+   `python3.13`: `uv sync --locked --python /opt/homebrew/bin/python3.13`. Release
+   `2.0.0a0+94257164` ran on it. **Seedpod now needs 3.15** (DR-0041 erratum E5), and no build of 3.15 has had the
+   detached test yet: do it before the next release on this host. This is half a fix: the server's own
    connections pass, and its `kubectl` does not. The grant belongs to the build, so do the detached
    test again after Homebrew upgrades that Python.
 3. **System Settings → Privacy & Security → Local Network.** Do not expect this to help. The

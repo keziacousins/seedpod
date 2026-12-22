@@ -670,7 +670,7 @@ class KubectlProvider:
         using a class-based iterator over a decoupled producer/``asyncio.Queue`` instead of a
         generator; see that module's ``stream()`` for the full explanation."""
         argv = ["kubectl", "get", "pods", "-w", "--output-watch-events", "-o", "json", "-n", cmd.namespace]
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         deadline = loop.time() + cmd.timeout_s
         reason = "stream_ended"
         with self._tempfiles.file(cmd.kubeconfig, suffix=".yml") as kubeconfig_path:

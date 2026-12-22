@@ -27,7 +27,7 @@ import signal
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Generic, Literal, Protocol, TypeVar
+from typing import Any, ClassVar, Literal, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -55,9 +55,6 @@ __all__ = [
 # the same alias — not owned by this module, declared locally to avoid a premature
 # cross-pillar dependency.
 JsonValue = str | int | float | bool | None | Mapping[str, "JsonValue"] | Sequence["JsonValue"]
-
-P = TypeVar("P", bound=BaseModel)
-O = TypeVar("O", bound=BaseModel)  # noqa: E741 -- name pinned verbatim by Seam B §2.1's code block
 
 
 # --------------------------------------------------------------------------------------
@@ -297,7 +294,7 @@ class NotReady(BaseModel):
     detail: str = ""
 
 
-class Ready(BaseModel, Generic[O]):
+class Ready[O: BaseModel](BaseModel):
     outputs: O | None = None  # if set, REPLACES the step's persisted outputs
     # (e.g. droplet gate enriches with public_ip)
 
@@ -314,7 +311,7 @@ class EmptyOutput(BaseModel):
     """The canonical ``Output`` for steps that produce nothing worth persisting."""
 
 
-class Step(ABC, Generic[P, O]):
+class Step[P: BaseModel, O: BaseModel](ABC):
     verb: ClassVar[str]  # registry key, e.g. "kube.apply_docs" (DR-0022 vocabulary)
     Params: ClassVar[type[BaseModel]]  # validates YAML with:-bindings at load & run time
     Output: ClassVar[type[BaseModel]]  # EmptyOutput if none; SecretStr fields encrypted

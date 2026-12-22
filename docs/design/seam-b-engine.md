@@ -95,13 +95,12 @@ class StepContext:
 class NotReady(BaseModel):
     detail: str = ""
 
-class Ready(BaseModel, Generic[O]):
+class Ready[O: BaseModel](BaseModel):
     outputs: O | None = None    # if set, REPLACES the step's persisted outputs
                                 # (e.g. droplet gate enriches with public_ip)
 
-P = TypeVar("P", bound=BaseModel); O = TypeVar("O", bound=BaseModel)
 
-class Step(ABC, Generic[P, O]):
+class Step[P: BaseModel, O: BaseModel](ABC):
     verb: ClassVar[str]                        # registry key, e.g. "kube.apply_docs"
     Params: ClassVar[type[BaseModel]]          # validates YAML with:-bindings at load & run time
     Output: ClassVar[type[BaseModel]]          # EmptyOutput if none; SecretStr fields encrypted
