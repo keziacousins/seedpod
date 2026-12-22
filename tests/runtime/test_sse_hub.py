@@ -5,13 +5,13 @@ public surface (``subscribe``/``broadcast``/``unsubscribe``/``close``) directly.
 Covers: subscribe/broadcast/unsubscribe basics; the obligation-4 envelope shape with
 a clock-driven timestamp (advancing the ``FrozenClock`` between broadcasts changes
 the emitted timestamp, proving it is read at broadcast time, not construction time);
-a slow consumer's queue drops the newest event at the bound instead of growing
-unbounded or raising, while a healthy sibling subscriber still receives everything;
+a slow consumer's stream ends at the bound instead of growing unbounded or skipping
+events, while a healthy sibling subscriber still receives everything (DR-0072);
 ``close()`` queues ``server_shutdown`` to every subscriber (waking a consumer
 blocked on ``queue.get()``) before the grace period elapses, then drains every
-subscriber by the time it returns; and the DR-0010 per-connection environment
-filter's four pinned cases (scope match delivered, scope mismatch skipped, ``"all"``
-scope receives scoped broadcasts, unscoped broadcast reaches scoped connections).
+subscriber by the time it returns; and the per-connection environment filter of
+DR-0010 as DR-0072 changed it (scope match delivered, scope mismatch skipped, ``"all"``
+scope receives everything, an event with no environment reaches only ``"all"``).
 """
 
 from __future__ import annotations
@@ -137,24 +137,23 @@ def test_broadcast_data_mapping_is_copied_not_aliased():
 
 
 # ---------------------------------------------------------------------------
-# Slow-consumer drop at the bound: no unbounded growth, no exception.
+# A slow consumer's stream ends at the bound: no unbounded growth, no silent gap.
 # ---------------------------------------------------------------------------
 
 
-def test_slow_consumer_drops_at_the_bound_without_raising_or_growing_unbounded():
+def test_slow_consumer_gets_what_was_queued_and_then_the_end():
     hub = SSEHub(FrozenClock(NOW), queue_size=3)
     _, slow_queue = hub.subscribe()
 
     for i in range(10):
         hub.broadcast("workflow_progress", {"seq": i})  # never raises even once full
 
-    assert slow_queue.qsize() == 3  # bounded -- did not grow past queue_size
-    # The oldest 3 events (drop-newest-on-full via put_nowait) survive, in order.
-    delivered = [slow_queue.get_nowait()["data"]["seq"] for _ in range(3)]
-    assert delivered == [0, 1, 2]
+    assert hub.subscriber_count() == 0  # nothing more is queued for it
+    items = [slow_queue.get_nowait() for _ in range(slow_queue.qsize())]
+    assert [item and item["data"]["seq"] for item in items] == [0, 1, 2, None]  # None ends the stream
 
 
-def test_slow_consumer_drop_does_not_affect_a_healthy_sibling_subscriber():
+def test_slow_consumer_end_does_not_affect_a_healthy_sibling_subscriber():
     hub = SSEHub(FrozenClock(NOW), queue_size=2)
     _, slow_queue = hub.subscribe()
     _, healthy_queue = hub.subscribe()
@@ -166,7 +165,8 @@ def test_slow_consumer_drop_does_not_affect_a_healthy_sibling_subscriber():
         # so it must receive EVERY event despite the slow sibling's queue being full.
         received.append(healthy_queue.get_nowait()["data"]["seq"])
 
-    assert slow_queue.qsize() == 2  # bounded, dropped the rest
+    assert slow_queue.qsize() == 3  # bounded: two events and the end
+    assert hub.subscriber_count() == 1
     assert received == [0, 1, 2, 3, 4]
 
 
@@ -242,29 +242,35 @@ async def test_close_force_delivers_server_shutdown_even_to_a_full_queue():
     _, queue = hub.subscribe()
 
     # Fill the stalled subscriber's queue to its bound -- a regular broadcast() would
-    # now drop silently (drop-on-full), which close()'s server_shutdown must not do.
+    # now end the stream, which close()'s server_shutdown must not do.
     hub.broadcast("workflow_progress", {"seq": 0})
     hub.broadcast("workflow_progress", {"seq": 1})
-    assert queue.full()
 
     await hub.close(grace_period=0.01)
 
-    # server_shutdown must be present despite the full queue -- close() force-enqueues
-    # it by evicting the oldest queued event (seq 0) rather than dropping the
-    # shutdown message. Bound stays 2: [seq 1, server_shutdown].
     types = []
     while not queue.empty():
         types.append(queue.get_nowait()["type"])
-    assert "server_shutdown" in types
-    assert types == ["workflow_progress", "server_shutdown"]
+    assert types == ["workflow_progress", "workflow_progress", "server_shutdown"]
+
+
+async def test_a_stream_opened_while_the_hub_closes_is_told_at_once():
+    """A browser can connect between the stop signal and the end. Left alone, it would hold the stop."""
+    hub = SSEHub(FrozenClock(NOW))
+    await hub.close(grace_period=0)
+
+    _, queue = hub.subscribe(environment="staging")
+
+    assert queue.get_nowait()["type"] == "server_shutdown"
+    assert hub.subscriber_count() == 0
 
 
 async def test_close_delivers_server_shutdown_to_environment_scoped_subscribers():
     # DR-0010 "Alternatives considered" pins server_shutdown delivery to SCOPED
     # connections as load-bearing (strict scoping was rejected specifically because
     # it would break server_shutdown for scoped connections -- v1 delivered it to
-    # everyone and the SPA's reconnect logic depends on it). close() must keep
-    # publishing shutdown as an unscoped broadcast so scoped subscribers still get it.
+    # everyone and the SPA's reconnect logic depends on it). DR-0072 made the filter
+    # strict, so close() must go past it.
     hub = SSEHub(FrozenClock(NOW))
     _, staging_queue = hub.subscribe(environment="staging")
 
@@ -275,8 +281,8 @@ async def test_close_delivers_server_shutdown_to_environment_scoped_subscribers(
 
 
 # ---------------------------------------------------------------------------
-# DR-0010: per-connection environment scoping, v1 filter rule (sse_manager.py:85)
-# salvaged verbatim. Four pinned cases.
+# DR-0010: per-connection environment scoping, with DR-0072's rule for an event
+# that has no environment.
 # ---------------------------------------------------------------------------
 
 
@@ -309,14 +315,16 @@ def test_all_scope_receives_scoped_broadcasts():
     assert queue.get_nowait()["data"] == {"cluster_id": "c1"}
 
 
-def test_unscoped_broadcast_reaches_scoped_connections():
+def test_an_event_with_no_environment_is_not_sent_to_a_scoped_connection():
     hub = SSEHub(FrozenClock(NOW))
     _, staging_queue = hub.subscribe(environment="staging")
+    _, all_queue = hub.subscribe(environment="all")
     _, unscoped_queue = hub.subscribe(environment=None)
 
-    hub.broadcast("workflow_progress", {"message": "provisioning"})  # environment=None (unscoped)
+    hub.broadcast("workflow_progress", {"message": "provisioning"})
 
-    assert staging_queue.qsize() == 1  # unscoped broadcasts reach every connection
+    assert staging_queue.qsize() == 0  # nobody knows whose it is
+    assert all_queue.qsize() == 1
     assert unscoped_queue.qsize() == 1
 
 

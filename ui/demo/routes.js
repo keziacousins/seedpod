@@ -264,8 +264,11 @@ const ACTIVE_RUNS = ["pending", "running", "blocked", "compensating"];
 const activeRun = (world, clusterId) =>
   world.workflows.find((run) => run.cluster_id === clusterId && ACTIVE_RUNS.includes(run.status));
 
-const jobEvent = (world, type, run) =>
-  world.emit(type, { run_id: run.id, workflow: run.workflow, cluster_id: run.cluster_id });
+/** The end of a run says how it ended: `job_failed` is also sent for a cancelled one. */
+const jobEvent = (world, type, run) => {
+  const end = type === "job_started" ? {} : { status: run.status };
+  world.emit(type, { run_id: run.id, workflow: run.workflow, cluster_id: run.cluster_id, ...end });
+};
 
 /** A run that takes one step of the demo, unless it is ended first. */
 function startRun(world, row, workflow, done) {
