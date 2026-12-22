@@ -8,9 +8,13 @@ const pauses = new WeakMap(); // a store's pause: it outlives the page, so leavi
 
 function freeze(store) {
   const pause = { frozen: store.snapshot() };
-  // Cleared, or reset for another key: the rows of the pause must not come back.
+  const { resets } = store;
+  // Cleared: the rows of the pause must not come back. Reset for another key: the pause ends.
   pause.stop = store.subscribe(() => {
-    if (!store.getEvents().length) pause.frozen = store.snapshot();
+    if (store.resets !== resets) {
+      pause.stop();
+      pauses.delete(store);
+    } else if (!store.getEvents().length) pause.frozen = store.snapshot();
   });
   pauses.set(store, pause);
   return pause.frozen;
@@ -29,6 +33,7 @@ export function useEventHistory(store = eventStore) {
     const show = () => {
       timer.current = null;
       setLatest(store.snapshot());
+      setFrozen(pauses.get(store)?.frozen ?? null);
     };
     const unsubscribe = store.subscribe(() => {
       timer.current ??= setTimeout(show, BATCH_MS);

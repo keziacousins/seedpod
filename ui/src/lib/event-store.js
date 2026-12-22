@@ -14,6 +14,7 @@ export class EventStore {
     this.received = 0; // all events added in this tab, also those no longer kept
     this.dropped = 0; // dropped for the limit, since the last clear
     this.subscribers = new Set();
+    this.resets = 0;
     this.isInitialized = false;
     this.connected = false;
     this.lost = false; // the connection, since it was last there
@@ -107,6 +108,7 @@ export class EventStore {
 
   /** For another key: it must not see the events of the last one. */
   reset() {
+    this.resets += 1;
     this.connected = false;
     this.lost = false;
     this.clearEvents();
