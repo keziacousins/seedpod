@@ -77,6 +77,8 @@ test("rehabilitating says when the cluster gets a new hour, and how to get more"
 test("cost and usage words leave out what the API does not send", () => {
   expect(costText({ cost_per_hour: 0.071, total_cost: 0.4 })).toBe("$0.071/h, $0.40 so far");
   expect(costText({ cost_per_hour: null, total_cost: null })).toBe("");
+  // The server stores 0 for every cluster: it means that the cost is not known.
+  expect(costText({ cost_per_hour: 0, total_cost: 0 })).toBe("");
   expect(usageDetails(undefined)).toMatchObject({ cpu: "", memory: "", swap: "" });
   expect(usageDetails({ nodes_total: 3, nodes_reporting: 2, current: null }).cpu).toBe("2 of 3 nodes report");
   const gib = 1024 ** 3;

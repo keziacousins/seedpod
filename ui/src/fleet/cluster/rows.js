@@ -78,8 +78,8 @@ export function rehabilitateText(cluster, now) {
 
 export function costText({ cost_per_hour, total_cost }) {
   const parts = [];
-  if (num(cost_per_hour) !== null) parts.push(`$${cost_per_hour}/h`);
-  if (num(total_cost) !== null) parts.push(`$${total_cost.toFixed(2)} so far`);
+  if (num(cost_per_hour) > 0) parts.push(`$${cost_per_hour}/h`);
+  if (num(total_cost) > 0) parts.push(`$${total_cost.toFixed(2)} so far`);
   return parts.join(", ");
 }
 

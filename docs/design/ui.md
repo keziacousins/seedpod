@@ -80,6 +80,8 @@ them too, and the browser tests in `ui/e2e/` check that.
   it. *(eye)*
 - **S7.** Colours, sizes and fonts come from the design tokens. Text has a contrast of at least 4.5 to 1 in both
   themes. *(auto)*
+- **S8.** In Fleet, "Needs attention" holds what is in a bad state, and what is close to running out of memory: memory,
+  swap or memory pressure past its red limit. A busy CPU and an orange figure do not count. *(auto)*
 
 ## Loading, empty and offline
 
