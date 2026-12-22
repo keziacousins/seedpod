@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "./Button.jsx";
 import { FilterInput } from "./FilterInput.jsx";
 import { Icon } from "./Icon.jsx";
@@ -15,13 +15,22 @@ const FREE_COLUMN = 80;
 function LoadError({ error, hasRows }) {
   const [, setTick] = useState(0);
   const dated = hasRows && error.asOf != null;
+  const box = useRef(null);
+  // When the error goes, its button goes with it. Focus on it moves to the filter, not to the page (K3).
+  useLayoutEffect(
+    () => () => {
+      if (!box.current.contains(document.activeElement)) return;
+      box.current.closest(".sp-table")?.querySelector(".sp-table-filter, .sp-table-sort")?.focus();
+    },
+    [],
+  );
   useEffect(() => {
     if (!dated) return undefined;
     const timer = setInterval(() => setTick((tick) => tick + 1), 30000);
     return () => clearInterval(timer);
   }, [dated]);
   return (
-    <div class="sp-table-error">
+    <div class="sp-table-error" ref={box}>
       <StateMark tone="fail" />
       <div>
         <p role="alert">{error.message}</p>
@@ -44,7 +53,8 @@ function LoadError({ error, hasRows }) {
  * in it.
  *
  * `cover` says how much of a list still shows beside a panel: all of it, the names, or the state marks (L2, L3).
- * `embed` is a short table inside an overview, with no filter bar and no scroll area of its own.
+ * `embed` is a short table inside an overview, with no filter bar and no scroll area of its own. `tools` are more
+ * buttons of the filter bar, for the whole list.
  */
 export function DataTable({
   label = "Filter",
@@ -58,6 +68,7 @@ export function DataTable({
   cover = "none",
   embed,
   action,
+  tools,
   loading,
   error,
   emptyText = "Nothing here yet.",
@@ -157,6 +168,7 @@ export function DataTable({
                   ? `${inGroup.length} ${inGroup.length === 1 ? "row" : "rows"}`
                   : `${sorted.length} of ${inGroup.length}`)}
             </span>
+            {tools}
             {action && (
               <Button kind="primary" href={action.href} onClick={action.onClick}>
                 {action.label}

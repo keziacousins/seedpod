@@ -119,6 +119,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -216,6 +217,22 @@ _INVALID_INPUT_STDERR_PHRASES = (
 # tick. The cause is what gets classified: an auth failure still matches
 # _AUTH_STDERR_PHRASES, a connectivity failure falls through to classify_subprocess (row 27).
 _NOT_FOUND_STDERR_PHRASES = ("notfound", "not found")
+
+# kubectl prints parts of the manifest when an apply fails, and a manifest can hold secrets. The error is stored and
+# sent to clients, so these parts are cut out first (DR-0070). The reason that follows them stays.
+_MANIFEST_IN_STDERR = (
+    re.compile(r"^\s*\{.*$", re.MULTILINE),  # the patch, as JSON on a line of its own
+    re.compile(r"(?<=Invalid value: )[^\"\n]*\{.*(?=: )"),  # a whole object, such as an immutable pod template
+    re.compile(r'(?<=Invalid value: )"(map\[|\{).*"(?=: )'),  # the same, in quotes: a patch the server cannot read
+    re.compile(r"(?<= byte of ).*"),  # the text around a decoding error
+    re.compile(r"(?<=cannot unmarshal )(!!\w+ )?`.*`"),  # a YAML value of the wrong type
+)
+
+
+def _without_manifest(stderr: str) -> str:
+    for part in _MANIFEST_IN_STDERR:
+        stderr = part.sub("(not shown)", stderr)
+    return stderr
 
 
 def _stderr_matches(stderr: str, phrases: tuple[str, ...]) -> bool:
@@ -653,7 +670,7 @@ class KubectlProvider:
         using a class-based iterator over a decoupled producer/``asyncio.Queue`` instead of a
         generator; see that module's ``stream()`` for the full explanation."""
         argv = ["kubectl", "get", "pods", "-w", "--output-watch-events", "-o", "json", "-n", cmd.namespace]
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         deadline = loop.time() + cmd.timeout_s
         reason = "stream_ended"
         with self._tempfiles.file(cmd.kubeconfig, suffix=".yml") as kubeconfig_path:
@@ -711,7 +728,7 @@ class KubectlProvider:
         ahead of the shared ``classify_subprocess`` connectivity/clean-non-zero-exit split,
         which every other symptom — including every connectivity phrase — still falls through
         to unchanged."""
-        stderr_text = result.stderr.decode(errors="replace")
+        stderr_text = _without_manifest(result.stderr.decode(errors="replace"))
         host = _apiserver_host(kubeconfig)
         if not result.timed_out and not result.binary_missing:
             if _stderr_matches(stderr_text, _AUTH_STDERR_PHRASES):

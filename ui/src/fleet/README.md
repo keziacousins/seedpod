@@ -19,6 +19,11 @@ in the URL: it mounts when it opens, and a change of tab only changes its props.
 - `logs` is `{container, previous, tail}` from the URL. "" and 0 mean the usual one.
 - `onName(slug)` gives the breadcrumb and the title a name that the list does not know. The page does the rest of both.
 
+## Shared with other pages
+
+`useResource`, `useLive`, `useMinute`, `useSend`, the times and sentences (`format.js`), `listProblems` and the query of
+a list (`list-query.js`) are in `ui/src/lib/`. The Deployments page (`ui/src/deployments/`) uses them too.
+
 ## Load data
 
 ```jsx
@@ -34,13 +39,13 @@ Everything it can do is at the top of `useResource.js`.
 
 - **Usage:** `useMetrics(metricsUrl({ cluster: id }))` polls by itself. `machineUsage(entry, response, pending)` in
   `data.js` makes the four figures of a machine for a table.
-- **Times:** `useMinute()` is a clock that moves once a minute. Use it with `timeLeft` and `formatAgo` from `data.js`.
+- **Times:** `useMinute()` is a clock that moves once a minute. Use it with `timeLeft` and `formatAgo` from `lib/format.js`.
 - **States:** `clusterState(cluster)` gives `{tone, state, stateNote}`, with the stale warnings. Else `stateOf` of the kit.
 - **Pod names:** `splitPodName(name)` gives `["api", "6d9f7c8b5-x2k4q"]`.
 
 ## Change something
 
-Call `apiClient` in a `try`, show the error in the form, then `reload()`. Most changes also send an event, but
+Send with `useSend` (`lib/useSend.js`): it sends once and keeps the error for the form. Then `reload()`. Most changes also send an event, but
 **extending a cluster's time sends none**: call your own `reload()` and the `reload` prop, which reads the list again.
 
 ```jsx

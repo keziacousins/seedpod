@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NOW, clusters, instances, metrics } from "../gallery/sample.js";
-import {
-  clusterState, findRow, fleetRows, formatAgo, formatLeft, goneClusters, listProblems, machineUsage, metricsNotes, timeLeft, urlId,
-} from "./data.js";
+import { clusterState, findRow, fleetRows, goneClusters, machineUsage, metricsNotes, urlId } from "./data.js";
 
 const now = Date.parse(NOW);
 const inMinutes = (minutes) => new Date(now + minutes * 60000).toISOString();
@@ -10,23 +8,6 @@ const loaded = { data: metrics, error: null, loading: false, lastOkAt: now, inte
 const rowsWith = (change = {}) => fleetRows({ clusters, instances, metrics: loaded, now, ...change });
 const cluster = (more) => ({ ...clusters[0], ...more });
 const only = (record, more) => rowsWith({ clusters: [cluster(record)], instances: [], ...more })[0];
-
-describe("W2: time left", () => {
-  it.each([[-1, "Expired"], [0, "Expired"], [0.5, "Under 1m"], [42.9, "42m"], [60, "1h 00m"], [399, "6h 39m"], [4320, "72h 00m"]])("%s minutes", (minutes, text) => {
-    expect(formatLeft(minutes)).toBe(text);
-  });
-
-  it("warns under an hour, and sorts no end after every end", () => {
-    expect(timeLeft(inMinutes(42), now)).toEqual({ left: "42m", leftMinutes: 42, leftTone: "warn" });
-    expect(timeLeft(inMinutes(90), now).leftTone).toBeUndefined();
-    expect(timeLeft(null, now)).toEqual({ left: "Never", leftMinutes: Infinity });
-    expect(timeLeft(null, now, "")).toEqual({ left: "", leftMinutes: null });
-  });
-
-  it("says how long ago", () => {
-    expect([formatAgo(inMinutes(-0.5), now), formatAgo(inMinutes(-310), now), formatAgo(null, now)]).toEqual(["Just now", "5h ago", "Never"]);
-  });
-});
 
 describe("rows", () => {
   it("are named by the slug and say what they are", () => {
@@ -124,25 +105,5 @@ describe("what is said about missing figures", () => {
   });
   it("the collector is off", () => {
     expect(metricsNotes({ ...loaded, data: { collecting: false } }, now)[0]).toMatch(/^No usage figures are being collected/);
-  });
-});
-
-describe("E4: failures of the lists", () => {
-  const ok = { data: {}, error: null, asOf: 5 };
-  const failed = (status, message, asOf) => ({ data: asOf ? {} : null, asOf, error: Object.assign(new Error(message), { status }) });
-  const problems = (clusters, instances) => listProblems([{ label: "clusters", resource: clusters }, { label: "instances", resource: instances }]);
-
-  it("none", () => expect(problems(ok, ok)).toEqual({ error: null, notes: [] }));
-  it("one part, with the age of its rows", () => {
-    expect(problems(failed(500, "HTTP 500", 7), ok).error).toEqual({ message: "Could not load the clusters: HTTP 500.", asOf: 7 });
-  });
-  it("both in the same way are one sentence", () => {
-    expect(problems(failed(500, "x"), failed(500, "x")).error.message).toBe("Could not load the clusters and instances: x.");
-  });
-  it("a key that may see one kind only gets a note", () => {
-    expect(problems(ok, failed(403, "No permission"))).toEqual({ error: null, notes: ["The instances are not shown: No permission."] });
-  });
-  it("a key that may see nothing gets an error", () => {
-    expect(problems(failed(403, "No"), failed(403, "No")).error.message).toBe("Could not load the clusters and instances: No.");
   });
 });

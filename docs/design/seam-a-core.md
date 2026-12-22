@@ -3,9 +3,9 @@ title: Seam A — Core state machine (Pillar 1)
 type: design
 status: active
 created: 2026-07-12
-updated: 2026-07-16
+updated: 2026-12-22
 amended-by: coherence-review.md   # Conflicts 1–3, 8, 11, 12, 15, 16 override where they touch this spec
-# also amended-by: DR-0009 (§D Timer delivery — conditional consume)
+# also amended-by: DR-0009 (§D Timer delivery — conditional consume), DR-0049 and DR-0065 (§G — AdoptRequested rows)
 ---
 
 All verification done — the plan, the disputed REJECTED write sites (they exist: `presets.py:798-805`, `cluster_manager.py:1196-1212`), and v1's actual zombie semantics (detection is "DESTROYED in DB but droplet exists", reconciliation.py:291-299; the ZombieIntent goes DESTROYED→DESTROY_SCHEDULED, never through a real ACTIVE→ZOMBIE write). Producing the final seam specification.
@@ -352,16 +352,17 @@ Legend: **P** = Persist(+audit), **N** = Notify(`cluster_state_changed`, v1-shap
 | FAILED | RetryRequested | PROVISIONING | clears `failure_reason`; RW(provision) *(v1 FAILED→CREATING retry)* |
 | FAILED | DestroyRequested † | DESTROY_SCHEDULED | `pre_destroy_state=FAILED`; CT(ttl), ST(destroy@`due_at or event.at`, DestroyDue) |
 | FAILED | TtlExpired | DESTROY_SCHEDULED | `pre_destroy_state=FAILED`; ST(destroy@event.at, DestroyDue) |
+| FAILED | AdoptRequested | ACTIVE | clears `failure_reason`; ST(ttl) if ttl, with `expires_at` at least 1 h after the event *(DR-0049, DR-0065)* |
 | FAILED | InfraMissingObserved | DESTROYED | CT(all), Casc-gone |
 | DESTROY_FAILED | DestroyRequested † | DESTROY_SCHEDULED | `pre_destroy_state=DESTROY_FAILED`; ST(destroy@…, DestroyDue) *(retry destruction)* |
-| DESTROY_FAILED | AdoptRequested | ACTIVE | clears `failure_reason`, `pre_destroy_state`; ST(ttl) if ttl *(v1 "resources still running")* |
+| DESTROY_FAILED | AdoptRequested | ACTIVE | clears `failure_reason`, `pre_destroy_state`; ST(ttl) if ttl, with `expires_at` at least 1 h after the event (DR-0065) *(v1 "resources still running")* |
 | DESTROY_FAILED | InfraMissingObserved | DESTROYED | CT(all), Casc-gone *(destroy actually worked)* |
 | DESTROYED | DestroyRequested † | DESTROY_SCHEDULED | `pre_destroy_state=DESTROYED`; ST(destroy@…, DestroyDue) *(v1 zombie-cleanup re-destroy)* |
-| DESTROYED | AdoptRequested | ACTIVE | ST(ttl) if ttl *(rehabilitation, v1)* |
+| DESTROYED | AdoptRequested | ACTIVE | ST(ttl) if ttl, with `expires_at` at least 1 h after the event (DR-0065) *(rehabilitation, v1)* |
 | DESTROYED | InfraRunningObserved | ZOMBIE | *(v1 reconciliation.py:299 semantics, exactly: DB destroyed, droplet exists)* |
 | DESTROYED | DestroySucceeded / InfraMissingObserved / DestroyDue / TtlExpired | *Ignore* | late duplicates / stale timers |
 | ZOMBIE | DestroyRequested † | DESTROY_SCHEDULED | `pre_destroy_state=ZOMBIE`; ST(destroy@…, DestroyDue) *(ZombieIntent fires this)* |
-| ZOMBIE | AdoptRequested | ACTIVE | ST(ttl) if ttl |
+| ZOMBIE | AdoptRequested | ACTIVE | ST(ttl) if ttl, with `expires_at` at least 1 h after the event (DR-0065) |
 | ZOMBIE | InfraMissingObserved | DESTROYED | *(zombie died on its own; no Casc — deployments were cascaded on first DESTROYED)* |
 | UNMANAGED | AdoptRequested | ACTIVE | `origin` stays DISCOVERED, so the destroy guard keeps protecting it |
 | UNMANAGED | DestroyRequested | DESTROY_SCHEDULED | `pre_destroy_state=UNMANAGED`; ST(destroy@…, DestroyDue) *(manual cleanup; unguarded, matching v1's ACTIVE-only restriction)* |

@@ -13,6 +13,7 @@ these reads against a controlled backend instead of a real cluster").
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import httpx
@@ -23,6 +24,7 @@ from seedpod.app.services.snapshot_service import SnapshotIncompatible
 from seedpod.core.codec import decode_event
 from seedpod.core.errors import InfrastructureUnreachableError
 from seedpod.core.events import DeploySucceeded, ProvisionSucceeded
+from seedpod.data.repositories import ACTIVE_RUN_STATUSES
 from seedpod.providers.kubectl import KubectlConfig, KubectlProvider
 from tests.conformance.fake_kubectl import FakeKubectlBackend, FakeKubectlTransport
 from tests.conformance.harness import Fault
@@ -69,6 +71,9 @@ async def _birth_active_snapshot_cluster(
     await app.dispatcher.apply(
         "deployment", result.deployment_id, DeploySucceeded(at=now, actor="engine:run:r1", resolved_images={}),
     )
+    # Before the kubeconfig is there: a run that finds one starts the real `kubectl`, and when that is slow or cannot
+    # connect, the run stays `blocked` for minutes.
+    await _deploy_run_ended(app, result.cluster_id)
     key_class = app.crypto.key_class_for_environment("ephemeral")
     encrypted = app.crypto.encrypt(FAKE_KUBECONFIG, key_class)
     async with app.uow() as tx:
@@ -77,6 +82,18 @@ async def _birth_active_snapshot_cluster(
             {"enc": encrypted, "kc": key_class, "id": result.cluster_id},
         )
     return result.cluster_id, result.deployment_id
+
+
+async def _deploy_run_ended(app, cluster_id: str) -> None:
+    """The executor admits this cluster's real ``deploy-waves`` run in the background. It fails soon,
+    because the cluster has no kubeconfig. Until then a restore is refused (DR-0066)."""
+    async with asyncio.timeout(10):
+        while True:
+            async with app.uow() as tx:
+                runs = [r for r in app.repos.workflow_runs.list_all(tx) if r.cluster_id == cluster_id]
+            if runs and all(r.status not in ACTIVE_RUN_STATUSES for r in runs):
+                return
+            await asyncio.sleep(0.01)
 
 
 def _install_fake_kubectl(app, *, backend: FakeKubectlBackend | None = None) -> FakeKubectlBackend:

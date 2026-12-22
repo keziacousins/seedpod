@@ -57,6 +57,14 @@
 .sp-fields > * {
   flex: none;
 }
+/* Stays in view while the fields under it scroll. */
+.sp-stay {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  box-shadow: 0 -12px var(--surface); /* over the padding above it */
+}
 .sp-foot {
   flex: none;
   display: flex;
@@ -202,6 +210,8 @@ legend.sp-label {
   border: 1px solid var(--line2);
   border-radius: var(--r2);
   box-shadow: var(--shadow-dialog);
+  /* A name without spaces must not run out of the dialog. */
+  overflow-wrap: anywhere;
 }
 .sp-dialog > * {
   flex: none;

@@ -27,6 +27,35 @@ const show = async (node) => {
   return { ...result, rerender: (next) => act(() => result.rerender(next)) };
 };
 
+describe("K3: an element that is removed", () => {
+  function Page({ button }) {
+    const [asking, setAsking] = useState(false);
+    return (
+      <Layer name="panel">
+        {button && <button onClick={() => setAsking(true)}>Cancel it</button>}
+        {asking && <Layer name="dialog" trap onEscape={() => setAsking(false)} />}
+      </Layer>
+    );
+  }
+
+  it("leaves focus on the panel when the opener goes after the dialog has closed", async () => {
+    const { rerender } = await show(<Page button />);
+    await click("Cancel it");
+    await press("Escape");
+    expect(document.activeElement).toBe(screen.getByText("Cancel it"));
+    await rerender(<Page button={false} />);
+    expect(document.activeElement).toBe(layer("panel"));
+  });
+
+  it("leaves focus on the panel when the opener goes while the dialog is open", async () => {
+    const { rerender } = await show(<Page button />);
+    await click("Cancel it");
+    await rerender(<Page button={false} />);
+    await press("Escape");
+    expect(document.activeElement).toBe(layer("panel"));
+  });
+});
+
 describe("K2: Escape", () => {
   it("goes to the top layer only: dialog, then form, then the rightmost panel", async () => {
     const closed = [];

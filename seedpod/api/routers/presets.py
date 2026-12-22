@@ -29,15 +29,17 @@ presets.py`` (``create_preset`` :121, ``list_presets`` :186, ``update_preset``
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
-from seedpod.api.auth import require_permission
+from seedpod.api.auth import check_permission, require_permission
 from seedpod.api.deps import get_app
 from seedpod.app.services.deployment_service import DeploymentResponse
 from seedpod.app.services.preset_service import PresetNameExists, PresetNotFound
+from seedpod.app.services.snapshot_service import SnapshotNotFound
+from seedpod.core.deploy_wave import SnapshotRestoreSpec
 from seedpod.core.environment_scope import check_environment, environment_admits
 from seedpod.core.errors import PermanentError
 from seedpod.data.repositories import ApiKeyRow, PresetRow
@@ -67,13 +69,19 @@ def _no_naming_strategy(value: dict[str, Any] | None) -> dict[str, Any] | None:
     return value
 
 
+PresetName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+# The most a cluster takes (`core/cluster_spec.py`). 0 means "none of its own": `null` in a PUT
+# means "no change", so 0 is how the UI clears it.
+DefaultTtlHours = Annotated[int, Field(ge=0, le=8760)]
+
+
 class PresetCreateRequest(BaseModel):
-    name: str = Field(..., min_length=1, max_length=100)
+    name: PresetName
     description: str | None = None
     profile_name: str
     service_overrides: dict[str, dict[str, str]] | None = None
     default_branch: str | None = None
-    default_ttl_hours: int | None = None
+    default_ttl_hours: DefaultTtlHours | None = None
     default_provider: str | None = None  # DR-0046: the provider this preset pins
     # DR-0038 decision 2: accepted only as `null`. v2 derives every cluster slug
     # deterministically (`_slugify`), so a stored naming_strategy did nothing but
@@ -85,12 +93,12 @@ class PresetCreateRequest(BaseModel):
 
 
 class PresetUpdateRequest(BaseModel):
-    name: str | None = None
+    name: PresetName | None = None
     description: str | None = None
     profile_name: str | None = None
     service_overrides: dict[str, dict[str, str]] | None = None
     default_branch: str | None = None
-    default_ttl_hours: int | None = None
+    default_ttl_hours: DefaultTtlHours | None = None
     default_provider: str | None = None  # DR-0046
     naming_strategy: dict[str, Any] | None = None
 
@@ -113,7 +121,7 @@ class DeployFromPresetRequest(BaseModel):
     branch: str | None = None
     service_overrides: dict[str, dict[str, str]] | None = None
     provider_override: str | None = None
-    ttl_hours: float | None = None
+    ttl_hours: float | None = Field(default=None, ge=0, le=8760, allow_inf_nan=False)
     cluster_name: str | None = None
     data_initialization: DataInitialization | None = None
 
@@ -243,6 +251,8 @@ async def deploy_preset(
     app = get_app(request)
     body = body or DeployFromPresetRequest()
     data_init = body.data_initialization.model_dump(exclude_none=True) if body.data_initialization else None
+    if data_init and SnapshotRestoreSpec.model_validate(data_init).asks_for_data:
+        check_permission(api_key, "snapshots:create")  # DR-0068: what the direct restore needs
     try:
         result = await app.services.presets.deploy(
             preset_id, branch=body.branch, service_overrides=body.service_overrides,
@@ -250,7 +260,7 @@ async def deploy_preset(
             cluster_name=body.cluster_name, data_initialization=data_init,
             actor=f"api:{api_key.username}", key_environment=api_key.environment,
         )
-    except PresetNotFound as exc:
+    except (PresetNotFound, SnapshotNotFound) as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except PermanentError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

@@ -55,4 +55,14 @@ describe("ShownOnce", () => {
     await click(button("Done"));
     expect(onDone).toHaveBeenCalledTimes(1);
   });
+
+  it("the close button calls onClose where one is given", async () => {
+    const onDone = vi.fn();
+    const onClose = vi.fn();
+    await show({ onDone, onClose });
+    await click(button("Close form"));
+    expect([onClose.mock.calls.length, onDone.mock.calls.length]).toEqual([1, 0]);
+    await click(button("Done"));
+    expect([onClose.mock.calls.length, onDone.mock.calls.length]).toEqual([1, 1]);
+  });
 });

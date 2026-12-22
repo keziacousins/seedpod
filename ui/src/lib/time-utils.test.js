@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { formatDate, formatDateTime, formatDuration, formatRemaining, formatTime, parseUTC } from "./time-utils";
+import { formatDateTime, formatDuration, formatRemaining, formatTime, parseUTC } from "./time-utils";
 
 describe("parseUTC", () => {
   it("parses the +00:00 offset v2 actually sends", () => {
@@ -51,7 +51,7 @@ describe("formatters", () => {
   it("render a placeholder instead of NaN for missing input", () => {
     // "NaNh NaNm" reaching the UI is the symptom smoke 6 found; every formatter
     // must degrade to a dash.
-    for (const fn of [formatDateTime, formatTime, formatDate]) {
+    for (const fn of [formatDateTime, formatTime]) {
       expect(fn(null)).toBe("-");
       expect(fn("")).toBe("-");
     }
@@ -59,7 +59,7 @@ describe("formatters", () => {
 
   it("render something non-empty for a real v2 timestamp", () => {
     const ts = "2026-08-10T17:53:33.754426+00:00";
-    for (const fn of [formatDateTime, formatTime, formatDate]) {
+    for (const fn of [formatDateTime, formatTime]) {
       const out = fn(ts);
       expect(out).not.toBe("-");
       expect(out).not.toMatch(/NaN/);

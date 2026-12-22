@@ -1,31 +1,21 @@
 /** The endpoints, each a pattern and a function of the world. `:name` is one part of the path. */
+import { randomUUID } from "node:crypto";
 import * as sample from "../src/gallery/sample.js";
+import { HIDDEN, clusterOf } from "./clusters.js";
+import { routes as configRoutes } from "./config.js";
+import { routes as healthRoutes } from "./health.js";
+import { routes as keyRoutes } from "./keys.js";
+import { routes as presetRoutes } from "./presets.js";
+import { ApiError, invalid, ok } from "./respond.js";
+import { routes as secretRoutes } from "./secrets.js";
+import { addSnapshot, routes as snapshotRoutes } from "./snapshots.js";
+import { routes as workflowRoutes } from "./workflows.js";
 import { iso } from "./world.js";
 
 const HOUR = 3600000;
 const MIB = 1024 ** 2;
 
-export class ApiError extends Error {
-  constructor(status, detail) {
-    super(typeof detail === "string" ? detail : "Invalid request");
-    Object.assign(this, { status, detail });
-  }
-}
-const invalid = (field, msg) => new ApiError(422, [{ type: "value_error", loc: ["body", field], msg }]);
-
 // ---- clusters ----
-
-const HIDDEN = ["destroyed", "zombie", "unmanaged"];
-
-function clusterOf(world, idOrSlug) {
-  const { clusters } = world;
-  const found =
-    clusters.find((row) => row.id === idOrSlug) ||
-    clusters.find((row) => row.slug === idOrSlug && !HIDDEN.includes(row.status)) ||
-    clusters.find((row) => row.slug === idOrSlug);
-  if (!found) throw new ApiError(404, idOrSlug);
-  return found;
-}
 
 function podsOf(world, cluster) {
   if (["new", "provisioning"].includes(cluster.status)) throw new ApiError(404, `cluster ${cluster.id} has no kubeconfig yet`);
@@ -145,42 +135,12 @@ function rehabilitate(world, id) {
   if (!["destroyed", "destroy-failed", "zombie", "failed"].includes(row.status)) {
     throw new ApiError(409, `cluster ${row.id}: Rehabilitate is not legal in state ${row.status}`);
   }
+  if (row.expires_at) row.expires_at = iso(Math.max(Date.parse(row.expires_at), Date.now() + HOUR)); // DR-0065
   world.setStatus("cluster", row, "active", { event: "Rehabilitated", actor: "api:demo", reason: "Rehabilitated", failure_reason: null });
   return { cluster_id: row.id, status: row.status };
 }
 
 const forCluster = ({ audit_history, spec_ref, updated_at, ...row }) => row;
-
-// ---- snapshots ----
-
-function addSnapshot(world, cluster, name, description, is_auto = false) {
-  const row = {
-    ...world.snapshots[0],
-    ...{ id: `s${world.snapshots.length + 1}`, name, description, is_auto, branch: cluster.branch, created_by: "demo" },
-    ...{ source_cluster_id: cluster.id, source_cluster_slug: cluster.slug, created_at: iso(Date.now()) },
-    deployment_profile: cluster.provider_config.deployment_profile,
-  };
-  world.snapshots.unshift(row);
-  return row;
-}
-
-function createSnapshot(world, { cluster_id, name, description = null }) {
-  const cluster = clusterOf(world, cluster_id);
-  if (cluster.status !== "active") {
-    throw new ApiError(400, `cannot snapshot cluster in '${cluster.status}' state; cluster must be active`);
-  }
-  return addSnapshot(world, cluster, name, description);
-}
-
-const restoreHistory = (world, id) =>
-  clusterOf(world, id).slug !== "dev-stack"
-    ? []
-    : [
-        {
-          ...{ id: "1177", snapshot_name: "dev-seed", snapshot_id: "s2", snapshot_branch: "main", status: "succeeded" },
-          ...{ services_completed: 1, services_total: 1, initiated_by: "api:demo", started_at: iso(Date.now() - 26 * HOUR) },
-        },
-      ];
 
 // ---- instances ----
 
@@ -271,6 +231,127 @@ function destroyInstance(world, id) {
   return row;
 }
 
+// ---- deployments ----
+
+const HISTORY = ["superseded", "destroyed"];
+
+// What `GET /api/deployments` sends of each one.
+const summary = ({ deployment_id, cluster_id, environment, manifest_version, status, deployed_by, deployed_at }) => ({
+  ...{ deployment_id, cluster_id, environment, manifest_version, status, deployed_by, deployed_at },
+});
+
+function listDeployments(world, query) {
+  const [cluster, history] = [query.get("cluster_id"), query.get("show_history") === "true"];
+  return world.deployments
+    .filter((row) => (!cluster || row.cluster_id === cluster) && (history || !HISTORY.includes(row.status)))
+    .sort((a, b) => Date.parse(b.deployed_at) - Date.parse(a.deployed_at))
+    .map(summary);
+}
+
+function deploymentOf(world, id) {
+  const row = world.deployments.find((item) => item.deployment_id === id);
+  if (!row) throw new ApiError(404, id);
+  return row;
+}
+
+function move(world, row, status, fields = {}) {
+  const old = row.status;
+  Object.assign(row, fields, { status, updated_at: iso(Date.now()) });
+  world.emit("deployment_status_changed", { deployment_id: row.deployment_id, cluster_id: row.cluster_id, old_status: old, new_status: status });
+}
+
+const ACTIVE_RUNS = ["pending", "running", "blocked", "compensating"];
+const activeRun = (world, clusterId) =>
+  world.workflows.find((run) => run.cluster_id === clusterId && ACTIVE_RUNS.includes(run.status));
+
+/** The end of a run says how it ended: `job_failed` is also sent for a cancelled one. */
+const jobEvent = (world, type, run) => {
+  const end = type === "job_started" ? {} : { status: run.status };
+  world.emit(type, { run_id: run.id, workflow: run.workflow, cluster_id: run.cluster_id, ...end });
+};
+
+/** A run that takes one step of the demo, unless it is ended first. */
+function startRun(world, row, workflow, done) {
+  const run = {
+    ...{ id: randomUUID(), workflow, cluster_id: row.cluster_id, instance_id: null, deployment_id: row.deployment_id },
+    ...{ status: "running", failed_step: null, error: null, undo_incomplete: null },
+    ...{ created_at: iso(Date.now()), started_at: iso(Date.now()), finished_at: null },
+  };
+  world.workflows.unshift(run);
+  jobEvent(world, "job_started", run);
+  world.later(() => {
+    if (run.status !== "running") return;
+    Object.assign(run, { status: "succeeded", finished_at: iso(Date.now()) });
+    done?.();
+    jobEvent(world, "job_completed", run);
+  });
+}
+
+/** A new deployment, pending. It is deployed only if its cluster is active, as in the server. */
+function newDeployment(world, from, cluster_id) {
+  const now = iso(Date.now());
+  const row = {
+    ...from,
+    ...{ deployment_id: randomUUID(), cluster_id, status: "new", spec_ref: randomUUID(), deployed_by: "api:demo" },
+    ...{ superseded_by: null, failure_reason: null, deployed_at: now, updated_at: now },
+  };
+  world.deployments.unshift(row);
+  move(world, row, "pending");
+  world.later(() => {
+    if (row.status !== "pending" || clusterOf(world, cluster_id).status !== "active") return;
+    const taken = activeRun(world, cluster_id);
+    move(world, row, "deploying");
+    // As in the server: with another run on the cluster none starts, and the deployment stays at deploying.
+    if (!taken) startRun(world, row, "deploy-waves", () => row.status === "deploying" && move(world, row, "active"));
+  });
+  return row;
+}
+
+const answerFor = (row, status, message) => ({
+  ...{ deployment_id: row.deployment_id, cluster_id: row.cluster_id, status, message },
+  ...{ environment: row.environment, provider: null },
+});
+
+const redeployable = (world, id) => {
+  const row = deploymentOf(world, id);
+  if (!row.spec_ref) throw new ApiError(404, `deployment ${id} has no resolved manifest to redeploy`);
+  return row;
+};
+
+function redeploy(world, id) {
+  const from = redeployable(world, id);
+  return answerFor(newDeployment(world, from, from.cluster_id), "queued", `redeployed from ${id}`);
+}
+
+function retrigger(world, id) {
+  const from = redeployable(world, id);
+  // No rule matches a preset's made-up repository: nothing is stored, and the ID belongs to nothing.
+  if (from.audit_history[0].triggering_repo.startsWith("preset:")) {
+    const nothing = { ...from, deployment_id: randomUUID(), cluster_id: null, environment: "none" };
+    return { ...answerFor(nothing, "no_action", "No matching rules found"), new_deployment_id: nothing.deployment_id, original_deployment_id: id };
+  }
+  const row = newDeployment(world, from, from.cluster_id);
+  return { ...answerFor(row, "queued", "Matched rule"), new_deployment_id: row.deployment_id, original_deployment_id: id };
+}
+
+function cancel(world, id) {
+  const row = deploymentOf(world, id);
+  if (!["pending", "deploying"].includes(row.status)) {
+    throw new ApiError(409, `CancelRequested is not valid for DeploymentRecord in state '${row.status}' (actor='api:demo')`);
+  }
+  const rolling = row.status === "deploying";
+  move(world, row, "cancelled");
+  if (rolling) {
+    const run = activeRun(world, row.cluster_id); // whose ever it is, as in the server
+    if (run) {
+      Object.assign(run, { status: "cancelled", finished_at: iso(Date.now()) });
+      jobEvent(world, "job_failed", run);
+    }
+    startRun(world, row, "deploy-rollback");
+  }
+  return { status: "cancelled", deployment_id: id };
+}
+
 // ---- metrics ----
 
 const NO_FIGURES = { current: null, sampled_at: null, series: { t: [] } };
@@ -310,14 +391,15 @@ function metrics(world, query) {
 
 // ---- the table ----
 
-const ok = (body) => ({ body });
-const found = (list, id, key = "id") => {
-  const row = list.find((item) => String(item[key]) === id);
-  if (!row) throw new ApiError(404, `${id} not found`);
-  return ok(row);
-};
-
 const ROUTES = {
+  ...snapshotRoutes,
+  ...secretRoutes,
+  ...configRoutes,
+  ...healthRoutes,
+  ...keyRoutes,
+  ...presetRoutes,
+  ...workflowRoutes,
+
   "GET /api/clusters": (world, _, query) =>
     ok({
       clusters: world.clusters.filter((row) =>
@@ -338,19 +420,10 @@ const ROUTES = {
   },
   "GET /api/clusters/:id/deployments": (world, { id }) => {
     const cluster = clusterOf(world, id);
-    // As the server does it, `manifest_version` is the name of the deployment profile.
-    const profile = (row) => row.audit_history?.[0]?.deployment_profile_name ?? row.manifest_version;
     const rows = world.deployments.filter((row) => row.cluster_id === cluster.id);
-    return ok({ deployments: rows.map((row) => ({ ...forCluster(row), manifest_version: profile(row) })) });
+    return ok({ deployments: rows.map(forCluster) });
   },
   "GET /api/clusters/:id/audit": (world, { id }) => ok({ audit: world.auditOf(clusterOf(world, id).id) }),
-
-  "GET /api/snapshots": (world) => ok({ snapshots: world.snapshots }),
-  "POST /api/snapshots": (world, _, __, body) => ({ status: 201, body: createSnapshot(world, body) }),
-  "GET /api/snapshots/clusters/:id/restore-history": (world, { id }) => 
-    // As in the server, the name of a cluster finds nothing here: only its ID does.
-    ok({ restore_history: world.clusters.some((row) => row.id === id) ? restoreHistory(world, id) : [] }),
-  "GET /api/snapshots/:id": (world, { id }) => found(world.snapshots, id),
 
   "GET /api/instances": (world) => ok({ instances: world.instances }),
   "POST /api/instances": (world, _, __, body) => ({ status: 201, body: createInstance(world, body) }),
@@ -365,19 +438,11 @@ const ROUTES = {
 
   "GET /api/metrics": (world, _, query) => ok(world.fresh({ clusters: [], ...metrics(world, query) })),
 
-  // For the pages that are not rebuilt yet: enough to look at them.
-  "GET /api/deployments": (world) => ok({ deployments: world.deployments }),
-  "GET /api/deployments/:id": (world, { id }) => found(world.deployments, id, "deployment_id"),
-  "GET /api/workflows": (world) => ok({ workflows: world.workflows }),
-  "GET /api/timers": () => ok({ timers: [] }),
-  "GET /api/secrets": (world, _, query) => ok({ secrets: world.secrets.filter((row) => row.environment === query.get("environment")) }),
-  "GET /api/presets": (world) => ok({ presets: world.presets }),
-  "GET /api/registry/profiles": () => ok({ profiles: sample.profiles }),
-  "GET /api/registry/providers": () => ok({ providers: [{ name: "digitalocean", display_name: "DigitalOcean" }, { name: "tart", display_name: "Tart" }] }),
-  "GET /api/keys": (world) => ok({ keys: world.keys }),
-  "GET /api/keys/:id": (world, { id }) => found(world.keys, id),
-  "GET /api/permissions": () => ok({ permissions: sample.permissions, categories: {} }),
-  "GET /api/health/detailed": (world) => ok(world.fresh(sample.health)),
+  "GET /api/deployments": (world, _, query) => ok({ deployments: listDeployments(world, query) }),
+  "GET /api/deployments/:id": (world, { id }) => ok(deploymentOf(world, id)),
+  "POST /api/deployments/:id/redeploy": (world, { id }) => ok(redeploy(world, id)),
+  "POST /api/deployments/:id/retrigger": (world, { id }) => ok(retrigger(world, id)),
+  "POST /api/deployments/:id/cancel": (world, { id }) => ok(cancel(world, id)),
 };
 
 const COMPILED = Object.entries(ROUTES).map(([route, run]) => {

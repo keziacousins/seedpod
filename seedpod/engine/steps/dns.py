@@ -108,6 +108,8 @@ class DnsCreateRecord(Step[CreateRecordParams, CreateRecordOutput]):
     verb = "dns.create_record"
     Params = CreateRecordParams
     Output = CreateRecordOutput
+    shown_params = frozenset({"slug", "address"})
+    shown_output = frozenset({"created"})
     plane: ClassVar[Literal["provider", "service", "domain"]] = "service"
     thin = False
     undoable = True

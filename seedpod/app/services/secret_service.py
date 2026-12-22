@@ -54,8 +54,7 @@ class SecretService:
 
     async def list_for_environment(self, environment: str) -> list[SecretMetadataRow]:
         """Metadata only -- never decrypts (``SecretRepository.list_for_environment``'s
-        own discipline; permission model parity with v1's "secrets:read = metadata
-        only")."""
+        own discipline). ``secrets:read`` also allows ``reveal``, below."""
         async with self._uow() as tx:
             return self._secrets.list_for_environment(tx, environment)
 

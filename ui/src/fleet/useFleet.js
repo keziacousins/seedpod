@@ -1,9 +1,10 @@
 import { useMemo } from "preact/hooks";
 import { useMetrics } from "../hooks/useMetrics.js";
 import { metricsUrl } from "../lib/metrics.js";
-import { fleetRows, goneClusters, listProblems, metricsNotes } from "./data.js";
-import { useMinute } from "./useMinute.js";
-import { useResource } from "./useResource.js";
+import { listProblems } from "../lib/list-problems.js";
+import { fleetRows, goneClusters, metricsNotes } from "./data.js";
+import { useMinute } from "../lib/useMinute.js";
+import { useResource } from "../lib/useResource.js";
 
 const CLUSTER = { events: ["cluster_state_changed"] };
 const INSTANCE = { events: ["instance_state_changed"] };

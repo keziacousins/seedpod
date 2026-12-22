@@ -4,10 +4,11 @@ import { Banner, Button, Panel } from "../../kit/index.js";
 import { useNotify } from "../../shell/context.js";
 import { clusterState } from "../data.js";
 import { CLUSTER_TABS } from "../routes.js";
-import { useMinute } from "../useMinute.js";
-import { useResource } from "../useResource.js";
+import { useMinute } from "../../lib/useMinute.js";
+import { useResource } from "../../lib/useResource.js";
+import { CreateSnapshot } from "../../snapshots/CreateSnapshot.jsx";
 import { useSettled } from "../useSettled.js";
-import { DestroyDialog, ExtendDialog, RehabilitateDialog, SnapshotForm } from "./dialogs.jsx";
+import { DestroyDialog, ExtendDialog, RehabilitateDialog } from "./dialogs.jsx";
 import { Loading, Overview } from "./Overview.jsx";
 import { actionsFor, countOf } from "./rows.js";
 import { DeploymentsTab, EventsTab, HistoryTab, PodsTab } from "./tabs.jsx";
@@ -144,7 +145,7 @@ export function ClusterPanel({ id, tab, pod, covered, row, links, onName, reload
           <Loading />
         )}
       </Panel>
-      {doing === "snapshot" && <SnapshotForm {...dialog} />}
+      {doing === "snapshot" && <CreateSnapshot cluster={cluster} onClose={dialog.onClose} />}
       {doing === "destroy" && <DestroyDialog {...dialog} />}
       {doing === "extend" && <ExtendDialog {...dialog} />}
       {doing === "rehabilitate" && <RehabilitateDialog {...dialog} />}

@@ -4,75 +4,85 @@
  * Singleton that maintains a bounded history of SSE events and notifies subscribers.
  */
 
-class EventStore {
+/** How many events are kept. The older ones are dropped and counted, so that the page can say so. */
+export const MAX_EVENTS = 500;
+
+export class EventStore {
   constructor() {
     this.events = [];
-    this.maxEvents = 100;
+    this.maxEvents = MAX_EVENTS;
+    this.received = 0; // all events added in this tab, also those no longer kept
+    this.dropped = 0; // dropped for the limit, since the last clear
     this.subscribers = new Set();
-    this.sseClient = null;
-    this.eventTypes = [];
+    this.resets = 0;
     this.isInitialized = false;
+    this.connected = false;
+    this.lost = false; // the connection, since it was last there
   }
 
-  initialize(sseClient, eventTypes = []) {
+  initialize(sseClient) {
     if (this.isInitialized) return;
-
-    this.sseClient = sseClient;
-    this.eventTypes = eventTypes;
 
     // NOTE: do NOT add "keepalive" here. The server sends a `keepalive` envelope
     // every 30s on an idle connection so the client's heartbeat monitor can see it
     // (api/routers/events.py). It is deliberately unsubscribed: sse-client.js's
     // onmessage refreshes liveness before dispatching, so the heartbeat works
-    // without it, and subscribing would flood the buffer and the MiniEventHud with
+    // without it, and subscribing would flood the Activity page with
     // one entry every 30s forever.
-    const typesToSubscribe =
-      eventTypes.length > 0
-        ? eventTypes
-        : [
-            "cluster_state_changed",
-            "instance_state_changed",
-            "deployment_status_changed",
-            // DR-0035: `pod_status_changed` is consciously dropped — v2 never
-            // emitted it (v2 replaced v1's watch_pods task with per-poll
-            // ctx.progress). `workflow_progress` is the in-workflow live signal,
-            // and it was MISSING here: the HUD has a formatter case for it and
-            // lists it as verbose, but the store never subscribed, so it could
-            // never reach the buffer.
-            "workflow_progress",
-            "snapshot_restore_completed",
-            "job_started",
-            "job_completed",
-            "job_failed",
-            "server_shutdown",
-            "reconnected",
-            "reconciliation_skipped",
-          ];
+    const types = [
+      "cluster_state_changed",
+      "instance_state_changed",
+      "deployment_status_changed",
+      // DR-0035: `pod_status_changed` is consciously dropped — v2 never
+      // emitted it. `workflow_progress` is the in-workflow live signal.
+      "workflow_progress",
+      "snapshot_restore_completed",
+      "job_started",
+      "job_completed",
+      "job_failed",
+      "run_conflict",
+      "server_shutdown",
+      "reconciliation_skipped",
+    ];
+    for (const type of types) sseClient.on(type, (message) => this.addEvent(type, message));
 
-    typesToSubscribe.forEach((type) => {
-      sseClient.on(type, (data) => this._handleSSEEvent(type, data));
+    // "reconnected" is put in here, not taken from the client: the client says it only when it had to open a new
+    // EventSource itself, and every lost connection is a gap in the list.
+    sseClient.on("connected", () => {
+      if (this.lost) this.addEvent("reconnected");
+      this.connected = true;
+      this.lost = false;
+    });
+    sseClient.on("disconnected", () => {
+      if (this.connected) this.lost = true;
     });
 
     this.isInitialized = true;
   }
 
-  _handleSSEEvent(type, data) {
-    this.addEvent(type, data);
-  }
-
-  addEvent(type, data) {
+  addEvent(type, message) {
+    this.received += 1;
     const event = {
-      id: `${Date.now()}-${Math.random()}`,
-      type: type,
-      timestamp: data?.timestamp || new Date().toISOString(),
-      data: data?.data || data,
-      receivedAt: new Date().toISOString(),
+      id: this.received,
+      type,
+      timestamp: message?.timestamp || new Date().toISOString(),
+      data: message?.data || message || {},
     };
 
-    // Add to beginning (newest first) and limit size
-    this.events = [event, ...this.events].slice(0, this.maxEvents);
-
+    // Newest first
+    this.events = [event, ...this.events];
+    this.trim();
     this.notifySubscribers();
+  }
+
+  trim() {
+    if (this.events.length <= this.maxEvents) return;
+    this.dropped += this.events.length - this.maxEvents;
+    this.events = this.events.slice(0, this.maxEvents);
+  }
+
+  snapshot() {
+    return { events: this.events, received: this.received, dropped: this.dropped };
   }
 
   subscribe(callback) {
@@ -96,21 +106,18 @@ class EventStore {
     return this.events;
   }
 
+  /** For another key: it must not see the events of the last one. */
+  reset() {
+    this.resets += 1;
+    this.connected = false;
+    this.lost = false;
+    this.clearEvents();
+  }
+
   clearEvents() {
     this.events = [];
+    this.dropped = 0;
     this.notifySubscribers();
-  }
-
-  setMaxEvents(max) {
-    this.maxEvents = max;
-    if (this.events.length > max) {
-      this.events = this.events.slice(0, max);
-      this.notifySubscribers();
-    }
-  }
-
-  getEventCount() {
-    return this.events.length;
   }
 }
 

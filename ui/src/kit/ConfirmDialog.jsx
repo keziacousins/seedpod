@@ -11,11 +11,12 @@ import { useLayer } from "./useLayer.js";
  *
  * - `destructive`: the confirm button is filled red, and focus starts on Cancel (K3).
  * - `confirmDisabled`: it would do nothing, and `text` says why. Focus then starts on Cancel.
+ * - `cancelLabel`: another word for "Cancel", where the thing to confirm is itself a cancel.
  * - `tick`: `{label, detail, checked, onChange}`.
  * - `choices`: `{label, options: [{value, label}], value, onChange, note}`. `label` names the group, and `note` says
  *   what the chosen one does.
  */
-export function ConfirmDialog({ title, text, confirmLabel, busyLabel, confirmDisabled, busy, error, destructive, tick, choices, onConfirm, onClose }) {
+export function ConfirmDialog({ title, text, confirmLabel, busyLabel, cancelLabel = "Cancel", confirmDisabled, busy, error, destructive, tick, choices, onConfirm, onClose }) {
   const id = useId();
   const start = destructive || confirmDisabled ? "[data-sp-cancel]" : choices ? '.sp-seg-item[aria-pressed="true"]' : "[data-sp-confirm]";
   const ref = useLayer({ onEscape: onClose, dirty: busy, trap: true, initialFocus: start });
@@ -68,7 +69,7 @@ export function ConfirmDialog({ title, text, confirmLabel, busyLabel, confirmDis
         )}
         <div class="sp-acts">
           <Button data-sp-cancel disabled={busy} onClick={onClose}>
-            Cancel
+            {cancelLabel}
           </Button>
           <Button kind={destructive ? "fill" : "primary"} data-sp-confirm disabled={busy || confirmDisabled} onClick={onConfirm}>
             {busy ? busyLabel || confirmLabel : confirmLabel}

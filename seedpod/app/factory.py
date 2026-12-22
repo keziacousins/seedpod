@@ -386,7 +386,7 @@ def build_app(
     # consumers, never two independently constructed copies that could drift.
     snapshot_service = SnapshotService(
         snapshots_repo, repos, repos.deployments, crypto, kubectl_provider, uow, clock, id_gen,
-        config.config_dir, config.snapshot_storage_path,
+        config.config_dir, config.snapshot_storage_path, deployment_audits_repo,
     )
     ssh_identities = _ssh_identities(config)
     instance_templates = load_instance_templates(
@@ -414,6 +414,7 @@ def build_app(
     )
     definitions = load_workflow_definitions(config.config_dir / "workflows")
     validate_workflow_definitions(definitions, steps)  # DR-0060 decision 5: a stale copy stops startup
+    step_repo = WorkflowStepRepository()
     step_services = StepServices(
         subprocess_manager=subprocesses,
         providers={**providers, "kubectl": kubectl_provider, "ssh-k3s": ssh_k3s_provider},
@@ -425,7 +426,7 @@ def build_app(
         steps=steps,
         uow=uow,
         run_repo=repos.workflow_runs,
-        step_repo=WorkflowStepRepository(),
+        step_repo=step_repo,
         outbox_repo=repos.outbox,
         dispatcher=dispatcher,
         clock=clock,
@@ -470,7 +471,7 @@ def build_app(
     deployment_service = DeploymentService(
         dispatcher, repos, uow, rules=rules, crypto=crypto, clock=clock,
         manifest_resolver=manifest_resolver, dns=dns, id_gen=id_gen, config_dir=config.config_dir,
-        deployment_audits=deployment_audits_repo, secrets=secrets_repo,
+        deployment_audits=deployment_audits_repo, secrets=secrets_repo, snapshots=snapshots_repo,
     )
     # `snapshot_service` -- DR-0020's real fail-open pre-destroy collaborator,
     # now ALSO `deploy.restore_snapshot`'s own collaborator -- was constructed
@@ -485,7 +486,9 @@ def build_app(
         deployments=deployment_service,
         secrets=secret_service,
         api_keys=ApiKeyService(api_keys_repo, uow, clock),
-        presets=PresetService(presets_repo, deployment_service, uow, clock, id_gen, config.config_dir),
+        presets=PresetService(
+            presets_repo, deployment_service, uow, clock, id_gen, config.config_dir, _github_organization(config)
+        ),
         snapshots=snapshot_service,
         reconciliation=reconciliation,
         health=health,
@@ -511,6 +514,9 @@ def build_app(
         dispatcher=dispatcher,
         timers=timers,
         engine=engine,
+        workflows=definitions,
+        verbs=steps,
+        workflow_steps=step_repo,
         executor=executor,
         instance_liveness=instance_liveness,
         instance_reconciler=instance_reconciler,
@@ -790,6 +796,16 @@ class MissingGithubOrganization(RuntimeError):
     taxonomy)."""
 
 
+def _github_organization(config: AppConfig) -> str | None:
+    """The organization, or ``None``. For a caller that can do without one until it is
+    needed: a preset's held tag needs it also when there is no token."""
+    if config.github_organization:
+        return config.github_organization
+    raw = _load_yaml(config.config_dir / "org.yml") or {}
+    organization = (raw.get("organization") or {}).get("github_organization")
+    return str(organization) if organization else None
+
+
 def _resolve_github_organization(config: AppConfig) -> str:
     """PARITY-BACKLOG #0b. v1 sourced ``github_organization`` from
     ``config/org.yml`` (``reference-code/seedpod/seedpod/core/config.py``'s
@@ -859,12 +875,8 @@ def _resolve_github_organization(config: AppConfig) -> str:
     ever served, rather than lazily on the first deployment that happens to
     resolve a non-triggering-repo image through GHCR -- a much later, far
     more confusing point to discover a boot-time misconfiguration."""
-    if config.github_organization:
-        return config.github_organization
-    raw = _load_yaml(config.config_dir / "org.yml") or {}
-    organization = (raw.get("organization") or {}).get("github_organization")
-    if organization:
-        return str(organization)
+    if organization := _github_organization(config):
+        return organization
     raise MissingGithubOrganization(
         "github_token is set but no github_organization is configured -- set the "
         "GITHUB_ORGANIZATION environment variable, or organization.github_organization "

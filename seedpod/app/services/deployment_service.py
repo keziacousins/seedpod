@@ -142,6 +142,7 @@ narrowing precedent):
 from __future__ import annotations
 
 import dataclasses
+import logging
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -151,10 +152,11 @@ from types import MappingProxyType
 from typing import Any
 
 from seedpod.app.services.profiles import load_deployment_profile
+from seedpod.app.services.snapshot_service import SnapshotNotFound
 from seedpod.core.clock import Clock
 from seedpod.core.cluster_spec import allocate_cluster_cidrs
-from seedpod.core.deploy_wave import DEFERRED_MANIFEST_RENDERING_KEY
-from seedpod.core.environment_scope import check_environment
+from seedpod.core.deploy_wave import DEFERRED_MANIFEST_RENDERING_KEY, SnapshotRestoreSpec
+from seedpod.core.environment_scope import ALL_ENVIRONMENTS, check_environment
 from seedpod.core.errors import ErrorCode, PermanentError
 from seedpod.core.events import (
     CancelRequested,
@@ -171,6 +173,7 @@ from seedpod.data.repositories import (
     DeploymentRow,
     Repositories,
     SecretRepository,
+    SnapshotRepository,
 )
 from seedpod.data.uow import UnitOfWork
 from seedpod.runtime.dispatcher import Dispatcher
@@ -186,6 +189,8 @@ __all__ = [
     "DeploymentNotFound",
     "rehydrate_cluster_hostname",
 ]
+
+_log = logging.getLogger(__name__)
 
 _DEFAULT_DEPLOYMENT_PROFILE = "ephemeral-stack"  # v1's default (api/deployments.py:185)
 
@@ -269,6 +274,7 @@ class DeploymentService:
         config_dir: Path,
         deployment_audits: DeploymentAuditRepository,
         secrets: SecretRepository,
+        snapshots: SnapshotRepository,
         default_provider: str = "digitalocean",
         default_profile: str = _DEFAULT_DEPLOYMENT_PROFILE,
     ) -> None:
@@ -284,6 +290,7 @@ class DeploymentService:
         self._config_dir = config_dir
         self._deployment_audits = deployment_audits
         self._secrets = secrets  # module docstring: same standalone-repository idiom
+        self._snapshots = snapshots  # DR-0068: where a chosen snapshot came from
         self._default_provider = default_provider
         self._default_profile = default_profile
 
@@ -364,6 +371,41 @@ class DeploymentService:
         async with self._uow() as tx:
             metadata = self._secrets.list_for_environment(tx, environment)
         return {m.key_name: _PREVIEW_SECRET_REDACTED for m in metadata}
+
+    # -------------------------------------------------------------------
+    # DR-0068: a deploy that restores a snapshot
+    # -------------------------------------------------------------------
+
+    async def check_restore(self, data_initialization: Mapping[str, Any] | None, *, key_environment: str) -> None:
+        """DR-0054 rule 6 for a restore that a deploy carries: the key must also admit
+        the environment a chosen snapshot came from. Raises ``EnvironmentNotAdmitted``,
+        the direct restore's 403. ``restore_from_latest`` has no snapshot yet;
+        ``deploy.restore_snapshot`` applies the key's environment when it picks one.
+
+        For a scoped key, a snapshot that is not there is ``SnapshotNotFound``: its
+        environment cannot be checked. An ``'all'`` key needs no check."""
+        if not data_initialization or key_environment == ALL_ENVIRONMENTS:
+            return
+        snapshot_id = SnapshotRestoreSpec.model_validate(data_initialization).restore_from_snapshot
+        if not snapshot_id:
+            return
+        async with self._uow() as tx:
+            snapshot = self._snapshots.get(tx, snapshot_id)
+            source = self._repos.clusters.get(tx, snapshot.source_cluster_id) if snapshot is not None else None
+        if snapshot is None or source is None:
+            raise SnapshotNotFound(snapshot_id)
+        check_environment(key_environment, source.environment, subject=f"snapshot {snapshot.id}")
+
+    async def redeploy_restores(self, deployment_id: str) -> bool:
+        """Whether a redeploy of this deployment would restore a snapshot: ``redeploy``
+        copies the original's audit, and its restore request with it."""
+        original = await self.get(deployment_id)
+        if original.spec_ref is None:
+            return False
+        async with self._uow() as tx:
+            audit = self._deployment_audits.get(tx, original.spec_ref)
+        requested = audit.resolved_config.get("data_initialization")
+        return bool(requested) and SnapshotRestoreSpec.model_validate(requested).asks_for_data
 
     # -------------------------------------------------------------------
     # The parity spine
@@ -488,8 +530,12 @@ class DeploymentService:
 
         **DR-0054.** The first thing this method does is check ``key_environment``
         against ``environment``. Both entrypoints come through here, and nothing has
-        been read or written yet, so a refused deploy leaves no row behind."""
+        been read or written yet, so a refused deploy leaves no row behind.
+        ``check_restore`` (DR-0068) is the second thing, for the same reason."""
         check_environment(key_environment, environment, subject=f"a deployment of {repo}@{branch}")
+        await self.check_restore(data_initialization, key_environment=key_environment)
+        if data_initialization:
+            data_initialization = {**data_initialization, "key_environment": key_environment}
         now = self._clock.now()
 
         async with self._uow() as tx:
@@ -504,18 +550,17 @@ class DeploymentService:
         # config ... must be fetched before cluster creation". A missing/
         # unparseable profile (load_deployment_profile raising PermanentError) is
         # therefore NOT allowed to birth real infrastructure for a deployment that
-        # can never run -- only once the profile is known loadable do we decide a
-        # NEW cluster is needed. GHCR/image-resolution failures (resolve() raising
-        # with a good profile) are a separate, faithfully-ported sub-case: v1 DID
-        # already create the cluster by that point, so those still birth-then-
-        # reject. Building `resolved_config` (`_build_resolved_config`, pure, no
+        # can never run. DR-0067 says the same of every other failure in this phase:
+        # v1 had already created the cluster when an image could not be found, and it
+        # ran, and cost money, with nothing on it. So a NEW cluster is born only when
+        # all of this has worked. Building `resolved_config` (`_build_resolved_config`, pure, no
         # IO) and loading real secrets (`_load_decrypted_secrets`, its own short
         # uow -- DR-0008 again: fully closed before this uow() block reopens
         # below, never nested inside it) are threaded into this SAME phase,
         # sequenced strictly BEFORE `resolve()`, and a failure in EITHER
         # (including `_build_resolved_config` raising on a typo'd hostname
-        # strategy -- `_resolve_hostname`'s own docstring) degrades a deployment
-        # the exact same birth-then-reject way a GHCR outage already does
+        # strategy -- `_resolve_hostname`'s own docstring) rejects a deployment
+        # the exact same way a GHCR outage already does
         # (Round 9): all three must share ONE try block, or a raise from config-
         # building would escape uncaught and turn a bad profile into an unhandled
         # 500 instead of a recorded rejection. -- Weighed and kept even for
@@ -531,7 +576,7 @@ class DeploymentService:
         # there is no live case today where this folds a genuinely-retryable
         # "cannot determine state" failure into "your config is bad" -- only a
         # SQLAlchemy-level exception a bad `environment` string or a real outage
-        # could raise, which IS config-shaped or already birth-then-reject-shaped
+        # could raise, which IS config-shaped or already rejection-shaped
         # like every other failure this block handles. Revisit if a future
         # backend (a real network DB) makes a genuinely transient failure mode
         # reachable here; until then, splitting this one call out into its own,
@@ -548,21 +593,7 @@ class DeploymentService:
             # behavior, api/deployments.py :1184-1213), never an unhandled 500.
             resolution_error = exc
 
-        if resolution_error is None and existing is None:
-            cluster_id = self._id_gen()
-        elif existing is not None:
-            cluster_id = existing.id
-        else:
-            # Profile load failed AND there is no existing cluster to attach a
-            # (schema-required, NOT NULL) deployment.cluster_id to -- abort before
-            # any write, matching v1's abort-before-cluster-creation for this case.
-            return DeploymentResponse(
-                deployment_id=deployment_id,
-                cluster_id=None,
-                status="manifest_resolution_failed",
-                message=reason,
-                environment=environment,
-            )
+        cluster_id = existing.id if existing is not None else self._id_gen()
 
         if resolution_error is None:
             assert profile is not None
@@ -582,7 +613,7 @@ class DeploymentService:
                 resolved_secrets = await self._load_decrypted_secrets(environment)
             except Exception as exc:  # noqa: BLE001 -- see comment above: a config-
                 # build or secret-loading failure is the same "profile loads,
-                # resolution doesn't" shape as a GHCR outage -- birth-then-reject,
+                # resolution doesn't" shape as a GHCR outage -- a rejection,
                 # never an unhandled 500.
                 resolution_error = exc
             else:
@@ -614,6 +645,20 @@ class DeploymentService:
                 except Exception as exc:  # noqa: BLE001 -- see comment above.
                     resolution_error = exc
 
+        message = reason if resolution_error is None else f"manifest resolution failed: {resolution_error}"
+        if resolution_error is not None and existing is None:
+            # DR-0067: nothing is created. A rejected deployment row needs a cluster
+            # (`deployments.cluster_id` is NOT NULL), so there is no row either: the
+            # answer and this log line are what says why.
+            _log.warning("deploy of %s@%s to %s rejected, nothing created: %s", repo, branch, environment, message)
+            return DeploymentResponse(
+                deployment_id=deployment_id,
+                cluster_id=None,
+                status="manifest_resolution_failed",
+                message=message,
+                environment=environment,
+            )
+
         provider = provider_override or raw_profile.get("provider", self._default_provider)
 
         async with self._uow() as tx:
@@ -635,7 +680,7 @@ class DeploymentService:
                 await self._dispatcher.apply(
                     "deployment",
                     deployment_id,
-                    DeployRejected(at=now, actor=actor, reason=f"manifest resolution failed: {resolution_error}"),
+                    DeployRejected(at=now, actor=actor, reason=message),
                     tx=tx,
                     record=deployment_row,
                 )
@@ -667,7 +712,7 @@ class DeploymentService:
             deployment_id=deployment_id,
             cluster_id=cluster_id,
             status=status,
-            message=reason,
+            message=message,
             environment=environment,
             provider=provider,  # DR-0046 decision 4
         )
@@ -824,22 +869,32 @@ class DeploymentService:
         await self._dispatcher.apply("deployment", deployment_id, event)
         return await self.get(deployment_id)
 
-    async def redeploy(self, deployment_id: str, *, actor: str) -> DeploymentResponse:
+    async def redeploy(self, deployment_id: str, *, actor: str, key_environment: str) -> DeploymentResponse:
         """Re-apply the SAME audited manifest (no new GHCR/registry IO) as a new
         deployment birth on the SAME cluster. Salvaged intent from
         ``reference-code/seedpod/seedpod/api/deployments.py``'s ``redeploy_deployment``
         (:911), narrowed to "same audit, new deployment row" -- v1's rollback-
-        target bookkeeping is a workflow-run concern once the verb catalog lands."""
+        target bookkeeping is a workflow-run concern once the verb catalog lands.
+
+        DR-0054: the key must admit the deployment's environment. DR-0068: the copied
+        audit can carry a restore. It is checked against the key that redeploys, and
+        the new audit records that key's environment, not the original's."""
         original = await self.get(deployment_id)
+        check_environment(key_environment, original.environment, subject=f"deployment {original.id}")
         if original.spec_ref is None:
             raise DeploymentNotFound(f"deployment {deployment_id} has no resolved manifest to redeploy")
+        async with self._uow() as tx:
+            audit = self._deployment_audits.get(tx, original.spec_ref)
+        resolved_config = dict(audit.resolved_config)
+        if requested := resolved_config.get("data_initialization"):
+            await self.check_restore(requested, key_environment=key_environment)
+            resolved_config["data_initialization"] = {**requested, "key_environment": key_environment}
         now = self._clock.now()
         new_id = self._id_gen()
         async with self._uow() as tx:
-            audit = self._deployment_audits.get(tx, original.spec_ref)
             new_audit_id = self._id_gen()
             self._deployment_audits.insert(tx, dataclasses.replace(
-                audit, id=new_audit_id, deployment_id=None, created_at=now,
+                audit, id=new_audit_id, deployment_id=None, created_at=now, resolved_config=resolved_config,
             ))
             row = _birth_deployment_row(
                 new_id, cluster_id=original.cluster_id, environment=original.environment,

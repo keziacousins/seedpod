@@ -3,7 +3,8 @@ title: DR-0030 — SnapshotService.restore stops conflating "unreachable" with "
 type: decision
 status: active
 created: 2026-08-08
-updated: 2026-08-08
+updated: 2026-12-22
+amended-by: DR-0066-a-snapshot-that-fails-says-so.md
 ---
 
 # DR-0030: snapshot restore error fidelity

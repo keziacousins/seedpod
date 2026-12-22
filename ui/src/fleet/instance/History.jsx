@@ -1,6 +1,6 @@
 import { DataTable, stateOf } from "../../kit/index.js";
-import { useResource } from "../useResource.js";
-import { formatWhen } from "../data.js";
+import { useResource } from "../../lib/useResource.js";
+import { formatWhen } from "../../lib/format.js";
 
 const COLUMNS = [
   { key: "name", label: "State", kind: "name", width: 260 },

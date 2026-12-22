@@ -1,6 +1,6 @@
 import { createPortal } from "preact/compat";
-import { useContext, useEffect, useMemo, useState } from "preact/hooks";
-import { useLive } from "../fleet/useLive.js";
+import { useContext, useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { useLive } from "../lib/useLive.js";
 import { AppShell, Notice } from "../kit/index.js";
 import { ShellContext } from "./context.js";
 import { NAV } from "./sections.js";
@@ -15,7 +15,7 @@ export function Shell({ section, theme, onTheme, onLogout, children }) {
   const [notice, setNotice] = useState("");
   const [overlayHost, setOverlayHost] = useState(null);
   const context = useMemo(() => ({ setPage, setNotice, overlayHost }), [overlayHost]);
-  useEffect(() => setNotice(""), [section]);
+  useLayoutEffect(() => setNotice(""), [section]); // at once, so that it never clears a later notice
 
   return (
     <ShellContext.Provider value={context}>

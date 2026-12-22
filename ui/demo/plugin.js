@@ -6,7 +6,8 @@
  * `world.js`.
  */
 import { createWorld } from "./world.js";
-import { ApiError, answer } from "./routes.js";
+import { ApiError } from "./respond.js";
+import { answer } from "./routes.js";
 
 const worlds = new Map();
 function worldOf(key) {
@@ -31,6 +32,12 @@ function send(res, status, body) {
 }
 
 function openStream(world, req, res) {
+  const { fail } = world.faultsFor("GET", "/api/events/stream");
+  if (fail) return send(res, fail.status, { detail: fail.detail });
+  // As `has_permission` in `seedpod/api/permissions.py`.
+  if (!["*", "events:stream"].some((scope) => world.permissions.includes(scope))) {
+    return send(res, 403, { detail: "Insufficient permissions for operation: events:stream" });
+  }
   if (world.streamDown) return send(res, 503, { detail: "The stream is down" });
   res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
   res.write("retry: 200\n\n"); // the real server leaves this to the browser, which waits a few seconds
@@ -58,6 +65,8 @@ async function handle(req, res) {
   if (delay) await new Promise((done) => setTimeout(done, delay));
   if (fail) throw new ApiError(fail.status, fail.detail);
   const { status = 200, body } = answer(world, req.method, url, req.method === "GET" ? {} : await bodyOf(req));
+  // A key made here can log in, and has the permissions it was given.
+  if (body?.api_key) worldOf(body.api_key).permissions = body.permissions;
   return send(res, status, body);
 }
 

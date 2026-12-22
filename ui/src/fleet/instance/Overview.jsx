@@ -3,8 +3,9 @@ import { useMetrics } from "../../hooks/useMetrics.js";
 import { Banner, Button, Facts, Gauges, Section, useSlow } from "../../kit/index.js";
 import { NO_SWAP, PRESSURE_LIMITS, formatLoad, formatUsedOfTotal, metricsUrl, num } from "../../lib/metrics.js";
 import { formatDuration } from "../../lib/time-utils.js";
-import { formatWhen, metricsNotes, timeLeft } from "../data.js";
-import { useMinute } from "../useMinute.js";
+import { formatWhen, timeLeft } from "../../lib/format.js";
+import { metricsNotes } from "../data.js";
+import { useMinute } from "../../lib/useMinute.js";
 import { failureTitle, price, sizeText } from "./model.js";
 
 function factsOf(instance, now) {

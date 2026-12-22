@@ -102,9 +102,15 @@ def _profile_environment(raw_profile: Mapping[str, Any]) -> str:
     return raw_profile.get("environment_type") or raw_profile.get("environment") or "ephemeral"
 
 
-def _build_image_overrides(raw_profile: Mapping[str, Any], overrides: Mapping[str, Mapping[str, str]]) -> dict[str, str]:
-    """``{service: {"tag": "..."}}`` -> ``{service: "ghcr.io/<repo>:<tag>"}``,
-    salvaged from v1's ``_build_image_overrides``
+def _build_image_overrides(
+    raw_profile: Mapping[str, Any], overrides: Mapping[str, Mapping[str, str]], organization: str | None
+) -> dict[str, str]:
+    """``{service: {"tag": "..."}}`` -> ``{service: "ghcr.io/<organization>/<repo>:<tag>"}``,
+    the same address ``GhcrService`` gives a branch image. v1 left the organization
+    out, and GHCR has no image without an owner. A repository that already holds a
+    ``/`` names its own owner and is used as it is.
+
+    Otherwise salvaged from v1's ``_build_image_overrides``
     (``reference-code/seedpod/seedpod/api/presets.py:427-457``). ``repository``
     resolves through the profile's own ``services[name].repository`` when the
     service is declared there (may differ from the service's own key), else
@@ -118,6 +124,15 @@ def _build_image_overrides(raw_profile: Mapping[str, Any], overrides: Mapping[st
             continue
         service_cfg = services_cfg.get(service_name) or {}
         repo_name = service_cfg.get("repository", service_name)
+        if "/" not in repo_name:
+            if not organization:
+                raise PermanentError(
+                    f"the tag {tag!r} for {service_name} needs a GitHub organization: set GITHUB_ORGANIZATION, or "
+                    "organization.github_organization in config/org.yml",
+                    code=ErrorCode.INVALID_INPUT, provider="preset-service", command="deploy",
+                    detail={"service": service_name},
+                )
+            repo_name = f"{organization}/{repo_name}"
         result[service_name] = f"{_GHCR_BASE}/{repo_name}:{tag}"
     return result
 
@@ -131,7 +146,9 @@ class PresetService:
         clock: Clock,
         id_gen: Callable[[], str],
         config_dir: Path,
+        organization: str | None = None,
     ) -> None:
+        self._organization = organization
         self._presets = presets
         self._deployments = deployments
         self._uow = uow
@@ -265,12 +282,13 @@ class PresetService:
         preset = await self.get(preset_id)
         # DR-0054: before record_usage, so a refused deploy does not count as a use.
         check_environment(key_environment, preset.environment, subject=f"preset {preset.name}")
+        await self._deployments.check_restore(data_initialization, key_environment=key_environment)  # DR-0068
         _, raw_profile = load_deployment_profile(self._config_dir, preset.profile_name)
 
         discovery_branch = branch or preset.default_branch or "main"
         merged_overrides: dict[str, Mapping[str, str]] = dict(preset.service_overrides or {})
         merged_overrides.update(service_overrides or {})
-        image_overrides = _build_image_overrides(raw_profile, merged_overrides)
+        image_overrides = _build_image_overrides(raw_profile, merged_overrides, self._organization)
         effective_ttl = ttl_hours or preset.default_ttl_hours or _DEFAULT_TTL_HOURS
         # DR-0046 decision 2a, most specific wins: call-time override, then the
         # preset, then (inside DeploymentService) the profile's `provider:` key, then

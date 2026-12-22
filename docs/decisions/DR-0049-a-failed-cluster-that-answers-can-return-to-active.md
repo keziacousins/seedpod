@@ -3,7 +3,8 @@ title: DR-0049 — a failed cluster that answers can return to active
 type: decision
 status: proposal
 created: 2026-10-06
-updated: 2026-10-06
+updated: 2026-12-22
+amended-by: DR-0065
 ---
 
 # DR-0049: a failed cluster that answers can return to active

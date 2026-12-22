@@ -140,6 +140,7 @@ from pydantic import BaseModel, SecretStr
 from seedpod.app.services.snapshot_service import (
     SnapshotIncompatible,
     SnapshotNotFound,
+    SnapshotNotRestorable,
     SnapshotService,
 )
 from seedpod.core.clock import Clock
@@ -188,7 +189,7 @@ class DeployRestoreSnapshot(Step[RestoreSnapshotParams, EmptyOutput]):
             # branch by way of some empty-but-non-None spec.
             return EmptyOutput()
 
-        snapshot_id = await self._resolve_snapshot_id(params.spec)
+        snapshot_id = await self._resolve_snapshot_id(params.spec, ctx)
         if snapshot_id is None:
             # v1's own outcome for "no snapshot found matching criteria" --
             # deployment_job.py:266-269's own log line, verbatim in this
@@ -214,8 +215,9 @@ class DeployRestoreSnapshot(Step[RestoreSnapshotParams, EmptyOutput]):
                 # currently does anything.
                 run_migrations=False,
                 actor="system:deploy",
+                run_id=str(ctx.run_id),  # this run holds the cluster, so it is not in its own way (DR-0066)
             )
-        except SnapshotIncompatible:
+        except (SnapshotIncompatible, SnapshotNotRestorable):
             # DR-0030 fix 2: ``SnapshotIncompatible`` IS already a
             # ``PermanentError`` (``seedpod/app/services/snapshot_service.py``'s
             # own class definition) -- an explicit pass-through here, not a
@@ -225,7 +227,8 @@ class DeployRestoreSnapshot(Step[RestoreSnapshotParams, EmptyOutput]):
             # ``FAIL`` immediately) -- a snapshot whose services have no
             # persistence counterpart on the target profile can never
             # succeed no matter how many of this step's ~180s of retry
-            # attempts it burns.
+            # attempts it burns. ``SnapshotNotRestorable`` (DR-0066) likewise:
+            # no attempt will find a command that nobody wrote.
             raise
         except SnapshotNotFound as exc:
             # A stale/typo'd explicit id, or a cluster_id with no matching
@@ -285,7 +288,7 @@ class DeployRestoreSnapshot(Step[RestoreSnapshotParams, EmptyOutput]):
             },
         )
 
-    async def _resolve_snapshot_id(self, spec: SnapshotRestoreSpec) -> str | None:
+    async def _resolve_snapshot_id(self, spec: SnapshotRestoreSpec, ctx: StepContext) -> str | None:
         """v1's own two-mode precedence (``deployment_job.py:244-265``):
         ``restore_from_snapshot`` wins outright when present (an explicit id
         needs no lookup); ``restore_from_latest`` criteria are resolved via
@@ -323,12 +326,20 @@ class DeployRestoreSnapshot(Step[RestoreSnapshotParams, EmptyOutput]):
         identically in both. Accepted as documented, not silently regressed
         -- see ``tests/engine/steps/test_deploy_restore_steps.py``'s own test
         pinning this exact combination, so a future change cannot make it
-        worse without a test failing."""
+        worse without a test failing.
+
+        **DR-0068.** "Latest" is the newest snapshot that the requesting key admits
+        (``spec.key_environment``), not the newest of all. An audit from before
+        DR-0068 has no key environment, and gets the target cluster's own. An
+        explicit id was checked when the deploy was requested."""
         if spec.restore_from_snapshot:
             return spec.restore_from_snapshot
         if spec.restore_from_latest is not None:
             criteria = spec.restore_from_latest
-            snapshots = await self._snapshots.list(branch=criteria.branch, profile=criteria.profile)
+            key_environment = spec.key_environment or await self._snapshots.target_environment(ctx.cluster_id)
+            snapshots = await self._snapshots.list(
+                branch=criteria.branch, profile=criteria.profile, key_environment=key_environment
+            )
             # v1's own guard is truthy, not presence-based (`deployment_job.py:254`:
             # ``if criteria.get("max_age_days"):``) -- ``0`` means "do not filter",
             # not "cutoff = now" (which would filter out every snapshot and silently

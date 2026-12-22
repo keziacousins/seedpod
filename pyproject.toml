@@ -4,7 +4,7 @@ version = "2.4.2"
 description = "Control plane for K3s-based ephemeral deployment environments"
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.11"
+requires-python = ">=3.15"
 
 # v2 deliberately drops v1's alembic (numbered-SQL migrations only), celery/redis/apscheduler
 # (the workflow engine owns background work), and psycopg2 (SQLite). Providers add their own
@@ -45,7 +45,7 @@ packages = ["seedpod"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py315"
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "C4", "UP"]

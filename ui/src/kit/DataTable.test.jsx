@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/preact";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DataTable } from "./DataTable.jsx";
 
@@ -93,6 +93,11 @@ describe("C2: the filter", () => {
     render(table());
     type(text);
     expect(names()).toEqual(expected);
+  });
+
+  it("a name column with wrap shows the name in full", () => {
+    render(table({ columns: [{ ...COLUMNS[0], wrap: true }] }));
+    expect(screen.getByText("alpha").className).toBe("sp-table-wrap");
   });
 
   it("a column with wrap shows its text in full, on more lines", () => {
@@ -367,6 +372,18 @@ describe("L2, L3: a covered list", () => {
   });
 });
 
+describe("C4: more buttons of the filter bar", () => {
+  it("come before the action, and not on a short table", () => {
+    const tools = <button type="button">Pause</button>;
+    render(table({ tools, action: { label: "Create instance", onClick() {} } }));
+    const bar = document.querySelector(".sp-table-end");
+    expect([...bar.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["Pause", "Create instance"]);
+    cleanup();
+    render(table({ embed: true, label: "Nodes", tools }));
+    expect(document.querySelector("button[type=button]:not(.sp-table-sort)")).toBeNull();
+  });
+});
+
 describe("C4: the list's action", () => {
   it("is the one filled button", () => {
     const onClick = vi.fn();
@@ -423,6 +440,13 @@ describe("loading and errors", () => {
     expect(screen.getByText("These rows are 4m old.")).toBeTruthy();
     act(() => vi.advanceTimersByTime(60000));
     expect(screen.getByText("These rows are 5m old.")).toBeTruthy();
+  });
+
+  it("K3: focus on Try again goes to the filter when the error goes, not to the page", () => {
+    const view = render(table({ error }));
+    screen.getByRole("button", { name: "Try again" }).focus();
+    view.rerender(table({}));
+    expect(document.activeElement).toBe(screen.getByRole("searchbox"));
   });
 
   it("W2: says less than a minute, not seconds", () => {

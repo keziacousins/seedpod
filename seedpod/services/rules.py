@@ -10,9 +10,10 @@ because the acceptance suite (``tests/acceptance/test_deployment_flow.py``) depe
 them verbatim: first-match-wins rule order, case-insensitive glob ``repo_patterns``
 (``fnmatch`` on lower-cased strings, v1 lines 285-291), case-sensitive glob
 ``branch_patterns``/``tag_pattern`` (v1 lines 306-311, 236-237), disabled rules skipped
-(v1 lines 217-219), ``global_ephemeral_enabled`` short-circuiting ``create_ephemeral``
-rules to a ``no_action`` decision (v1 lines 226-233), and defaults merged under
-rule-specific config keyed by action family (v1's ``_build_config``, lines 313-334).
+(v1 lines 217-219), and defaults merged under
+rule-specific config keyed by action family (v1's ``_build_config``, lines 313-334). DR-0071 changes three things on purpose: where
+``global_ephemeral_enabled`` applies, the last resort for ``ttl_hours``, and that
+``require_approval`` is refused.
 
 FAIL-FAST construction — the one deliberate, DOCUMENTED deviation from v1, and the
 whole reason this module exists as `services/rules.py` rather than staying inline in an
@@ -39,6 +40,7 @@ tuple directly; nothing here needs mutation or a config-file path held past cons
 from __future__ import annotations
 
 import fnmatch
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -104,42 +106,78 @@ class DeploymentDecision:
     environment: str | None = None
 
 
-def _as_tuple(value: str | list[str]) -> tuple[str, ...]:
+def _mapping(value: Any, where: str) -> Mapping[str, Any]:
+    """A key with nothing after it is ``None`` in YAML, and means nothing (DR-0071)."""
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        raise RuleValidationError(f"{where} must have keys and values")
+    return value
+
+
+def _patterns(value: Any, where: str) -> tuple[str, ...]:
     # v1 lines 119-131: repo_patterns/branch_pattern may be a bare string or a list in
-    # the YAML; normalize to a tuple either way.
-    return (value,) if isinstance(value, str) else tuple(value)
+    # the YAML; normalize to a tuple either way. A pattern that is not text (`1.0`
+    # without quotes) makes `fnmatch` raise at the first update, so it is refused here.
+    patterns = (value,) if isinstance(value, str) else value
+    if not isinstance(patterns, list | tuple) or not all(isinstance(p, str) for p in patterns):
+        raise RuleValidationError(f"{where} must be text or a list of texts (use quotes for a number)")
+    return tuple(patterns)
+
+
+def _parse_rule(rule_data: Any, position: int) -> Rule:
+    if not isinstance(rule_data, Mapping):
+        raise RuleValidationError(f"rule {position} must have keys and values")
+    for key in ("name", "branch_pattern", "action"):
+        if key not in rule_data:
+            raise RuleValidationError(
+                f"Rule '{rule_data.get('name', f'number {position}')}' missing required field '{key}'"
+            )
+    where = f"Rule '{rule_data['name']}': "
+    tag_pattern = rule_data.get("tag_pattern")
+    if tag_pattern is not None and not isinstance(tag_pattern, str):
+        raise RuleValidationError(f"{where}tag_pattern must be text (use quotes for a number)")
+    return Rule(
+        name=rule_data["name"],
+        description=rule_data.get("description", ""),
+        enabled=rule_data.get("enabled", True),
+        branch_patterns=_patterns(rule_data["branch_pattern"], f"{where}branch_pattern"),
+        action=rule_data["action"],
+        config=_mapping(rule_data.get("config"), f"{where}config"),
+        repo_patterns=_patterns(rule_data.get("repo_patterns", ["*"]), f"{where}repo_patterns"),
+        tag_pattern=tag_pattern,
+    )
 
 
 def _parse_config(raw: Mapping[str, Any]) -> RuleConfig:
     """Salvaged from reference-code .../rule_engine.py:110-153 (``_parse_config``)."""
-    rules: list[Rule] = []
-    for rule_data in raw.get("rules", []):
-        if "branch_pattern" not in rule_data:
-            name = rule_data.get("name", "unknown")
-            raise RuleValidationError(f"Rule '{name}' missing required field 'branch_pattern'")
-
-        rules.append(
-            Rule(
-                name=rule_data["name"],
-                description=rule_data.get("description", ""),
-                enabled=rule_data.get("enabled", True),
-                branch_patterns=_as_tuple(rule_data["branch_pattern"]),
-                action=rule_data["action"],
-                config=rule_data.get("config", {}),
-                repo_patterns=_as_tuple(rule_data.get("repo_patterns", ["*"])),
-                tag_pattern=rule_data.get("tag_pattern"),
-            )
-        )
+    raw_rules = raw.get("rules")
+    if raw_rules is None:
+        raw_rules = []
+    if not isinstance(raw_rules, list):
+        raise RuleValidationError("rules must be a list")
+    rules = [_parse_rule(rule_data, i) for i, rule_data in enumerate(raw_rules, start=1)]
+    defaults = _mapping(raw.get("defaults"), "defaults")
+    ttl = 8 if raw.get("default_ttl_hours") is None else raw["default_ttl_hours"]
+    if isinstance(ttl, bool) or not isinstance(ttl, int | float) or not ttl >= 0:
+        raise RuleValidationError("default_ttl_hours must be a number of hours, from 0")
 
     return RuleConfig(
         version=str(raw.get("version", "1.0")),
         global_ephemeral_enabled=raw.get("global_ephemeral_enabled", True),
-        default_ttl_hours=raw.get("default_ttl_hours", 8),
-        defaults=raw.get("defaults", {}),
+        default_ttl_hours=ttl,
+        defaults={family: _mapping(values, f"defaults: {family}") for family, values in defaults.items()},
         rules=tuple(rules),
         valid_actions=tuple(raw.get("valid_actions", [])),
         valid_environments=tuple(raw.get("valid_environments", [])),
     )
+
+
+def _family(action: str) -> str | None:
+    """The part of ``defaults`` that goes under the config of a rule."""
+    if action == "create_ephemeral":
+        return "ephemeral"
+    return "persistent" if action in ("update_environment", "staging_then_manual") else None
 
 
 def _validate(config: RuleConfig) -> list[str]:
@@ -147,6 +185,11 @@ def _validate(config: RuleConfig) -> list[str]:
     returning the error list instead of raising directly — ``load()`` is the single
     raise point."""
     errors: list[str] = []
+
+    # DR-0071: enable and disable find a rule by its name, so two of one name cannot be
+    # told apart. Compared as text, as the URL of those routes has it.
+    names = Counter(str(rule.name) for rule in config.rules)
+    errors.extend(f"{n} rules have the name '{name}'" for name, n in names.items() if n > 1)
 
     for rule in config.rules:
         if not rule.name:
@@ -160,6 +203,11 @@ def _validate(config: RuleConfig) -> list[str]:
 
         if rule.action not in config.valid_actions:
             errors.append(f"Rule '{rule.name}' has invalid action '{rule.action}'")
+
+        # DR-0071: nothing here can wait for a person, so a rule that asks for it would
+        # deploy without it.
+        if {**config.defaults.get(_family(rule.action), {}), **rule.config}.get("require_approval"):
+            errors.append(f"Rule '{rule.name}' has require_approval, which this version cannot do: remove it")
 
         if rule.action == "update_environment":
             env = rule.config.get("environment")
@@ -185,10 +233,14 @@ class RuleEngine:
         docstring. Salvaged from reference-code .../rule_engine.py:91-108
         (``_load_rules``), minus the swallow."""
         try:
-            raw = yaml.safe_load(path.read_text())
+            raw = yaml.safe_load(path.read_text(encoding="utf-8"))
         except FileNotFoundError as e:
             raise RuleValidationError(f"Rules configuration file not found: {path}") from e
-        except yaml.YAMLError as e:
+        except UnicodeDecodeError as e:
+            raise RuleValidationError(f"Rules configuration {path} is not UTF-8 text: {e}") from e
+        except OSError as e:
+            raise RuleValidationError(f"Rules configuration {path} could not be read: {e}") from e
+        except (yaml.YAMLError, ValueError) as e:  # ValueError: a date such as 2026-13-45
             raise RuleValidationError(f"Failed to parse rules configuration {path}: {e}") from e
 
         if not isinstance(raw, Mapping):
@@ -209,23 +261,33 @@ class RuleEngine:
     def evaluate(self, repo: str, branch: str, tag: str | None = None) -> DeploymentDecision:
         """Evaluate rules in order (first match wins) and return a decision. Salvaged
         from reference-code .../rule_engine.py:192-272 (``evaluate_deployment``),
-        matching logic verbatim:
+        matching logic verbatim but for step 4:
 
         1. repo must match one of the rule's ``repo_patterns`` (case-insensitive).
-        2. if ``global_ephemeral_enabled`` is False and the rule's action is
-           ``create_ephemeral``, short-circuit to ``no_action`` (the rule "matched"
-           but is globally suppressed).
-        3. if a tag was supplied and the rule has a ``tag_pattern``, match against
+        2. if a tag was supplied and the rule has a ``tag_pattern``, match against
            the tag and STOP considering branch for this rule either way (tag present +
            tag_pattern set but no match -> next rule, branch is not tried as a
            fallback for THIS rule).
-        4. otherwise match against ``branch_patterns``.
+        3. otherwise match against ``branch_patterns``.
+        4. if ``global_ephemeral_enabled`` is False and the rule that matched has the
+           action ``create_ephemeral``, the decision is ``no_action``. v1 did this
+           before 2 and 3, so such a rule stopped every update from its repositories
+           and later rules never ran for them (DR-0071).
         """
         for rule in self.config.rules:
             if not rule.enabled:
                 continue
 
             if not self._matches_repo(repo, rule):
+                continue
+
+            if tag and rule.tag_pattern:
+                if not fnmatch.fnmatch(tag, rule.tag_pattern):
+                    continue
+                matched = f"tag pattern '{rule.tag_pattern}' (tag: {tag})"
+            elif self._matches_branch(branch, rule):
+                matched = f"branch pattern (branch: {branch})"
+            else:
                 continue
 
             if not self.config.global_ephemeral_enabled and rule.action == "create_ephemeral":
@@ -235,29 +297,13 @@ class RuleEngine:
                     reason="Ephemeral environments are globally disabled",
                     matched_rule=rule.name,
                 )
-
-            if tag and rule.tag_pattern:
-                if fnmatch.fnmatch(tag, rule.tag_pattern):
-                    return DeploymentDecision(
-                        action=rule.action,
-                        config=self._build_config(rule),
-                        matched_rule=rule.name,
-                        reason=(
-                            f"Matched rule '{rule.name}' with repo pattern and tag pattern "
-                            f"'{rule.tag_pattern}' (tag: {tag})"
-                        ),
-                        environment=self._resolve_environment(rule),
-                    )
-                continue
-
-            if self._matches_branch(branch, rule):
-                return DeploymentDecision(
-                    action=rule.action,
-                    config=self._build_config(rule),
-                    matched_rule=rule.name,
-                    reason=f"Matched rule '{rule.name}' with repo pattern and branch pattern (branch: {branch})",
-                    environment=self._resolve_environment(rule),
-                )
+            return DeploymentDecision(
+                action=rule.action,
+                config=self._build_config(rule),
+                matched_rule=rule.name,
+                reason=f"Matched rule '{rule.name}' with repo pattern and {matched}",
+                environment=self._resolve_environment(rule),
+            )
 
         reason = f"No deployment rule matches repo '{repo}', branch '{branch}'"
         if tag:
@@ -274,12 +320,14 @@ class RuleEngine:
     def _build_config(self, rule: Rule) -> dict[str, Any]:
         # v1 lines 313-334: defaults keyed by action family, then rule-specific config
         # on top.
-        config: dict[str, Any] = {}
-        if rule.action == "create_ephemeral" and "ephemeral" in self.config.defaults:
-            config.update(self.config.defaults["ephemeral"])
-        elif rule.action in ("update_environment", "staging_then_manual") and "persistent" in self.config.defaults:
-            config.update(self.config.defaults["persistent"])
-        config.update(rule.config)
+        family = _family(rule.action)
+        defaults = self.config.defaults.get(family, {}) if family else {}
+        config = {**defaults, **rule.config}
+        if rule.action == "create_ephemeral":
+            # DR-0071: a cluster with no time runs, and costs money, until someone
+            # destroys it. Only a time that is written as 0 asks for that.
+            times = (rule.config.get("ttl_hours"), defaults.get("ttl_hours"), self.config.default_ttl_hours)
+            config["ttl_hours"] = next(time for time in times if time is not None)
         return config
 
     def _resolve_environment(self, rule: Rule) -> str | None:

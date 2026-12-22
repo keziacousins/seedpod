@@ -442,11 +442,11 @@ const deployment = (deployment_id, cluster_id, status, commit, minutes, tookSeco
   cluster_id,
   environment: "ephemeral",
   status,
-  manifest_version: commit,
+  manifest_version: profile, // the server stores the name of the deployment profile here
   spec_ref: `spec-${deployment_id}`,
   resolved_images: profile === "exampleco-stack" ? STACK_IMAGES : WEB_IMAGES,
   superseded_by: null,
-  deployed_by: "webhook",
+  deployed_by: "api:ci-deploy",
   failure_reason: null,
   deployed_at: at(-minutes),
   updated_at: at(-minutes + tookSeconds / 60),
@@ -471,7 +471,7 @@ export const deployments = [
   deployment("90cc12de", "3b9d2c44", "active", "b5bb832", 3 * HOUR, 245, "exampleco-stack", "exampleco/stack", "release", { environment: "staging" }),
   deployment("61ab30c4", "91ce07d3", "pending", "6afd05a", 1, 0, "exampleco-web-2", "exampleco/web", "fix/orders"),
   deployment("2f60d1b8", "f04a6b18", "failed", "532b8d0", 2 * HOUR, 346, "exampleco-web-2", "exampleco/web", "feat/search", {
-    deployed_by: "preset",
+    deployed_by: "api:demo",
     failure_reason: "Wave 1 was not ready after 300 seconds. worker has 0 of 1 pods ready.",
   }),
   deployment("7db0e2f1", "c7e1f0a2", "superseded", "05ad344", DAY, 200, "exampleco-stack", "exampleco/stack", "main", { superseded_by: "4c1e9a77" }),
@@ -687,7 +687,7 @@ export const permissions = {
   "instances:read": "View your own instances",
   "instances:renew": "Renew your own leases",
   "instances:delete": "Destroy your own instances",
-  "secrets:read": "View secret names, not values",
+  "secrets:read": "List secrets and show their values",
   "secrets:create": "Create secrets",
   "secrets:delete": "Delete secrets",
   "snapshots:read": "View snapshots",
@@ -704,7 +704,7 @@ export const permissions = {
 export const events = [
   { type: "workflow_progress", timestamp: at(-0.3), data: { cluster_id: "91ce07d3", workflow: "provision-digitalocean", step_path: "ssh", message: "ssh, waiting", attempt: 7 } },
   { type: "deployment_status_changed", timestamp: at(-39), data: { cluster_id: "c7e1f0a2", deployment_id: "4c1e9a77", old_status: "deploying", new_status: "active" } },
-  { type: "job_failed", timestamp: at(-65), data: { workflow: "provision-instance-tart", run_id: "1180", error: "SSH did not answer in 7 minutes" } },
+  { type: "job_failed", timestamp: at(-65), data: { workflow: "provision-instance-tart", run_id: "1180", status: "failed", error: "SSH did not answer in 7 minutes" } },
   { type: "cluster_state_changed", timestamp: at(-113), data: { cluster_id: "f04a6b18", old_status: "active", new_status: "destroy-scheduled" } },
 ];
 
@@ -842,8 +842,8 @@ export const lists = {
       sub: row.audit_history[0].deployment_profile_name,
       ...mark("deployment", row.status),
       cluster: slugOf(row.cluster_id),
-      commit: row.manifest_version,
-      by: row.deployed_by === "webhook" ? "Webhook" : "Preset",
+      commit: row.audit_history[0].commit_sha,
+      by: row.deployed_by,
       took: row.status === "pending" ? "" : took(row.deployed_at, row.updated_at),
       when: ago(row.deployed_at),
       whenAt: row.deployed_at,

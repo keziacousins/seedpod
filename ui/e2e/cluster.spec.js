@@ -271,7 +271,7 @@ test.describe("actions", () => {
     const control = await openApp(page, "/clusters/dev-stack");
     await button(panel(page), "Create snapshot").click();
     const form = page.getByRole("dialog", { name: "Create snapshot" });
-    await expect(form).toContainText("profile exampleco-stack");
+    await expect(form).toContainText("Copies the databases of dev-stack.");
     await page.keyboard.press("Escape"); // nothing typed: the form closes, the panel stays
     await expect(form).toHaveCount(0);
     expect(urlOf(page)).toBe("/clusters/dev-stack");
@@ -357,13 +357,15 @@ test.describe("actions", () => {
     await expect(ask.getByRole("checkbox")).toHaveCount(0);
   });
 
-  test("a cluster whose time ran out cannot be rehabilitated", async ({ page }) => {
+  test("a cluster whose time ran out can be rehabilitated, and gets an hour", async ({ page }) => {
     const past = new Date(Date.now() - 3600000).toISOString();
     await openApp(page, "/clusters/dev-stack", { before: change("dev-stack", { status: "destroy-failed", expires_at: past }) });
     await button(panel(page), "Rehabilitate").click();
     const ask = dialog(page, "Rehabilitate dev-stack?");
-    await expect(ask).toContainText("would destroy it again at once");
-    await expect(button(ask, "Rehabilitate")).toBeDisabled();
+    await expect(ask).toContainText("Its time ran out, so it gets 1 hour from now.");
+    await button(ask, "Rehabilitate").click();
+    await expect(panel(page).locator(".sp-head-state")).toHaveText("Active");
+    await expect(panel(page)).toContainText(/59m|1h 00m/);
   });
 
   test("rehabilitate: an error, then active again", async ({ page }) => {
@@ -411,3 +413,40 @@ for (const width of [1100, 901]) {
     await expectNoNestedScroll(page);
   });
 }
+
+test.describe("create snapshot", () => {
+  const form = (page) => page.getByRole("dialog", { name: "Create snapshot" });
+  const open = async (page, before) => {
+    await openApp(page, "/clusters/dev-stack", { before });
+    await button(panel(page), "Create snapshot").click();
+    await expect(form(page)).toContainText("Copies the databases of dev-stack.");
+    await expect(form(page).getByLabel("Name")).toBeFocused();
+    await expect(form(page).getByLabel("Cluster")).toHaveCount(0);
+    await form(page).getByLabel("Name").fill("before-migration");
+  };
+  const send = (page) => form(page).getByRole("button", { name: "Create snapshot" }).click();
+
+  test("says to keep the page open, and stays on the cluster", async ({ page }) => {
+    await open(page, { delay: { "POST /api/snapshots": 800 } });
+    await send(page);
+    await expect(form(page)).toContainText("Keep this page open");
+    await expect(notice(page, "Created snapshot before-migration of dev-stack.")).toBeVisible();
+    await expect(form(page)).toHaveCount(0);
+    expect(urlOf(page)).toBe("/clusters/dev-stack");
+  });
+
+  test("says what is not known after a failure with no reason", async ({ page }) => {
+    await open(page, { fail: { "POST /api/snapshots": { status: 500, detail: "HTTP 500" } } });
+    await send(page);
+    await expect(form(page).getByRole("alert")).toContainText("Look for before-migration in the list");
+    await expect(form(page).getByLabel("Name")).toHaveValue("before-migration");
+  });
+
+  test("tells the result after the person has left the cluster", async ({ page }) => {
+    await open(page, { delay: { "POST /api/snapshots": 1200 } });
+    await send(page);
+    await page.getByRole("link", { name: "Deployments", exact: true }).click();
+    await expect(notice(page, "Created snapshot before-migration of dev-stack.")).toBeVisible();
+    expect(urlOf(page)).toBe("/deployments");
+  });
+});

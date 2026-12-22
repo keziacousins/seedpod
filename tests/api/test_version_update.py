@@ -121,10 +121,7 @@ async def test_manifest_resolution_failed_is_200_with_deployment_id(client, auth
     ``auth_headers``/``client`` fixtures build an app with no ``github_token``
     (``ghcr_service`` stays ``None`` -- ``seedpod/app/factory.py`` step 5.5), so
     resolution fails via the real ``ManifestResolver``/GHCR-absence path, not a
-    patched exception. The profile itself loads fine, so this is the
-    birth-then-reject sub-case (mirrors ``tests/app/test_services_deployment.py``'s
-    ``test_image_resolution_failure_with_valid_profile_still_creates_deployment_
-    record``): the cluster IS born, only the deployment is rejected.
+    patched exception. Nothing is created (DR-0067), and the answer says why.
     """
     response = await client.post(
         "/api/version-update",
@@ -139,7 +136,8 @@ async def test_manifest_resolution_failed_is_200_with_deployment_id(client, auth
     assert body["status"] == "manifest_resolution_failed"
     assert body["deployment_id"] is not None
     assert body["environment"] == "ephemeral"
-    assert body["cluster_id"] is not None  # birth-then-reject: cluster WAS born
+    assert body["cluster_id"] is None  # DR-0067: nothing was created
+    assert "downstream-service" in body["message"]
 
 
 # ---------------------------------------------------------------------------

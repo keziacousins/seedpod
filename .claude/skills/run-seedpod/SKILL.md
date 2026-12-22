@@ -93,8 +93,8 @@ touching real infrastructure still needs a real smoke that spends real money.
 - **Never let run state land in the checkout.** `scripts/build_release.py`
   refuses to build from a dirty tree and counts *untracked* files as dirty, so a
   stray `seedpod.pid`, `db/` or `logs/` silently blocks the next release. The
-  driver points `SEEDPOD_PID_FILE`, `SEEDPOD_LOG_DIR` and an absolute sqlite URL
-  at its scratch dir for exactly this reason.
+  driver points `SEEDPOD_PID_FILE`, `SEEDPOD_LOG_DIR`,
+  `SEEDPOD_SNAPSHOT_STORAGE_PATH` and an absolute sqlite URL at its scratch dir for exactly this reason.
 - **Backgrounding the server needs `nohup` + `</dev/null` + `disown`, all
   three.** With a plain `cmd &` the server keeps the caller's stdout pipe open,
   so `driver.sh up | tail` hangs forever even though the server started fine.
@@ -125,7 +125,7 @@ touching real infrastructure still needs a real smoke that spends real money.
 | `/` returns 404, health is 200 | `SEEDPOD_UI_DIR` unset, so nothing was mounted. |
 | `driver.sh up` never returns when piped | The launch lost `</dev/null`/`disown`. The server is usually running — check `curl 127.0.0.1:8099/api/health`. |
 | UI shows `Reconnecting` + auth error | Stale `localStorage` key. Click `Log out` and log in with `driver.sh key`. |
-| Startup exits complaining another instance holds the port | A previous run's server survived. `driver.sh down`, or `pkill -f 'python start.py'`. |
+| Startup exits complaining another instance holds the port | Another server has it. `driver.sh down` stops only the one of the same `SEEDPOD_SMOKE_DIR`. For another, find it with `lsof -nP -iTCP:8099 -sTCP:LISTEN`, or use another `SEEDPOD_SMOKE_PORT`. Do not `pkill` by name: other sessions run servers too. |
 | Screenshot fails "outside allowed roots" | Use a relative `filename`; the file lands at the repo root. |
 
 ## Test suites (sanity check, not the main event)

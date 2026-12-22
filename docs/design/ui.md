@@ -16,9 +16,8 @@ built this way. [ui-contract.md](ui-contract.md) says what the server sends.
 Each rule ends with how it is checked: **auto** is for a test in CI, **eye** is for a comparison with the reference
 screens. **New** marks a rule that no reference screen shows yet.
 
-The shared components in `ui/src/kit/` follow these rules, and CI checks them on made-up screens. The pages do not follow
-them yet. A page follows the rules from the moment it is rebuilt. The checks for L8, and for E2 and E5 with real data,
-come with the first page.
+The shared components in `ui/src/kit/` follow these rules, and CI checks them on made-up screens. Every page follows
+them too, and the browser tests in `ui/e2e/` check that.
 
 ## Layout
 
@@ -60,6 +59,8 @@ come with the first page.
 - **F5.** An option that cannot be chosen stays in the list and says why. *(eye)*
 - **F6.** A secret that is shown once gets a screen of its own, and says that it is shown once. *(eye)*
 - **F7. New.** While a form is being sent, its button is disabled and says so: "Creating". *(auto)*
+- **F8. New.** When a key stops working, the login shows and a half-filled form is lost, on purpose, because nothing of
+  the old key may stay. Only a new key that is shown once holds the login back. *(auto)*
 
 ## State and colour
 
@@ -85,7 +86,9 @@ come with the first page.
 - **E4. New.** If a load fails, the column shows the API's error and a **Try again** button. If there are old rows, they
   stay, and the message says how old they are. *(auto)*
 - **E5. New.** When live updates stop, the Live item in the nav changes to the "needs attention" mark and says
-  "Reconnecting". Nothing covers the page. When they return, the page reads its data again. *(auto)*
+  "Reconnecting". Nothing covers the page. When they return, the page reads its data again. A key without
+  `events:stream` gets no live updates: the item says "No live updates", with a neutral mark, and nothing retries.
+  *(auto)*
 
 ## Keyboard
 
@@ -135,11 +138,8 @@ uv run python docs/design/ui-reference/shoot.py --serve
 
 ## What the server does not send yet
 
-The reference screens show these. Each one needs an API change before the screen can be built.
+The reference screens show this. It needs an API change before the screen can be built.
 
-- **The steps of a workflow run** (`Run`, `Step`). They are in the `workflow_steps` table, but `GET /api/workflows`
-  returns only the run. Steps that have not started have no row, so they must come from the workflow file. A step's
-  input can hold secrets, which must never be sent.
 - **The pod that made a deployment fail** (`Deployment`). It is only in the text of the failure reason.
 
 `GET /api/metrics` sends the last hour of a pod only when one pod is asked for. The pod list therefore shows current

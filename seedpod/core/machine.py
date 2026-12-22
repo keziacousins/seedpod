@@ -135,6 +135,7 @@ __all__ = [
     "CLUSTER_TABLE",
     "DEPLOYMENT_TABLE",
     "INSTANCE_TABLE",
+    "ADOPT_MIN_TTL",
     "INSTANCE_DESTROY_RETRY_DELAY",
     "INSTANCE_RESOURCE_HOLDING_STATES",
 ]
@@ -158,6 +159,8 @@ class StaleVersion(Exception):
     attempts (docs/design/seam-a-core.md §D). Named ``StaleVersion`` per
     coherence review Conflict 16.2 -- ``StaleVersionError`` is dead."""
 
+
+ADOPT_MIN_TTL = timedelta(hours=1)  # DR-0065: long enough to extend the TTL, or to save the data
 
 _PRIVILEGED_OBSERVATION_ACTORS = frozenset({"reconciler", "health"})
 
@@ -269,6 +272,15 @@ def _ttl_timer(cluster_id: str, expires_at) -> ScheduleTimer:
         fire_at=expires_at,
         event=TtlExpired(at=expires_at, actor="timer:ttl"),
     )
+
+
+def _adopted_expiry(record: ClusterRecord, event: AdoptRequested) -> datetime | None:
+    """DR-0065: the end of a cluster that returns to ACTIVE, never less than ``ADOPT_MIN_TTL``
+    after the request. With the old end kept, a cluster whose TTL had passed was destroyed again
+    at once. A later end is kept, and a cluster with no TTL gets none."""
+    if record.expires_at is None:
+        return None
+    return max(record.expires_at, event.at + ADOPT_MIN_TTL)
 
 
 def _destroy_timer(
@@ -600,13 +612,13 @@ def _cluster_failed_adopt_requested(record: ClusterRecord, event: AdoptRequested
     # proves the cluster answers before it sends the event.
     # The ttl timer is armed again because FAILED does not guarantee one: a destroy that
     # was requested and then cancelled returns here with the timer gone.
-    extra: tuple[Effect, ...] = ()
-    if record.expires_at is not None:
-        extra = (_ttl_timer(record.id, record.expires_at),)
+    expires_at = _adopted_expiry(record, event)
+    extra = () if expires_at is None else (_ttl_timer(record.id, expires_at),)
     return _cluster_result(
         record,
         event,
         state=ClusterState.ACTIVE,
+        expires_at=expires_at,
         failure_reason=None,
         extra_effects=extra,
     )
@@ -659,13 +671,13 @@ def _cluster_destroy_failed_destroy_requested(record: ClusterRecord, event: Dest
 
 
 def _cluster_destroy_failed_adopt_requested(record: ClusterRecord, event: AdoptRequested) -> TransitionResult:
-    extra: tuple[Effect, ...] = ()
-    if record.expires_at is not None:
-        extra = (_ttl_timer(record.id, record.expires_at),)
+    expires_at = _adopted_expiry(record, event)
+    extra = () if expires_at is None else (_ttl_timer(record.id, expires_at),)
     return _cluster_result(
         record,
         event,
         state=ClusterState.ACTIVE,
+        expires_at=expires_at,
         failure_reason=None,
         pre_destroy_state=None,
         extra_effects=extra,
@@ -696,10 +708,9 @@ def _cluster_destroyed_destroy_requested(record: ClusterRecord, event: DestroyRe
 
 
 def _cluster_destroyed_adopt_requested(record: ClusterRecord, event: AdoptRequested) -> TransitionResult:
-    extra: tuple[Effect, ...] = ()
-    if record.expires_at is not None:
-        extra = (_ttl_timer(record.id, record.expires_at),)
-    return _cluster_result(record, event, state=ClusterState.ACTIVE, extra_effects=extra)
+    expires_at = _adopted_expiry(record, event)
+    extra = () if expires_at is None else (_ttl_timer(record.id, expires_at),)
+    return _cluster_result(record, event, state=ClusterState.ACTIVE, expires_at=expires_at, extra_effects=extra)
 
 
 def _cluster_destroyed_infra_running_observed(record: ClusterRecord, event: InfraRunningObserved) -> TransitionResult:
@@ -719,10 +730,9 @@ def _cluster_zombie_destroy_requested(record: ClusterRecord, event: DestroyReque
 
 
 def _cluster_zombie_adopt_requested(record: ClusterRecord, event: AdoptRequested) -> TransitionResult:
-    extra: tuple[Effect, ...] = ()
-    if record.expires_at is not None:
-        extra = (_ttl_timer(record.id, record.expires_at),)
-    return _cluster_result(record, event, state=ClusterState.ACTIVE, extra_effects=extra)
+    expires_at = _adopted_expiry(record, event)
+    extra = () if expires_at is None else (_ttl_timer(record.id, expires_at),)
+    return _cluster_result(record, event, state=ClusterState.ACTIVE, expires_at=expires_at, extra_effects=extra)
 
 
 def _cluster_zombie_infra_missing_observed(record: ClusterRecord, event: InfraMissingObserved) -> TransitionResult:
