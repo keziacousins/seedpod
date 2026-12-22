@@ -20,7 +20,7 @@ import pytest
 
 from seedpod.app.services.deployment_service import DeploymentService
 from seedpod.app.services.preset_service import PresetService
-from seedpod.data.repositories import PresetRepository
+from seedpod.data.repositories import PresetRepository, SnapshotRepository
 
 # Mirrors production rather than the neutral "fake" other suites use: the failure this
 # pins is that the global fallback is a BILLING provider. In practice every fixture
@@ -38,7 +38,7 @@ def preset_service(
     deployments = DeploymentService(
         dispatcher, repos, uow, rules=rules, crypto=crypto, clock=clock,
         manifest_resolver=manifest_resolver, dns=None, id_gen=id_gen, config_dir=test_config_dir,
-        deployment_audits=deployment_audits_repo, secrets=secrets_repo,
+        deployment_audits=deployment_audits_repo, secrets=secrets_repo, snapshots=SnapshotRepository(),
         default_provider=_GLOBAL_DEFAULT,
     )
     return PresetService(PresetRepository(), deployments, uow, clock, id_gen, test_config_dir)

@@ -227,6 +227,15 @@ test.describe("create", () => {
     await expect(form(page).getByRole("alert")).toContainText("Unknown error. The server gave no reason. Look for x in the list");
   });
 
+  test("an unreachable cluster is a reason, so it does not send the person to the list", async ({ page }) => {
+    await openApp(page, "/snapshots", { before: { fail: { "POST /api/snapshots": { status: 503, detail: "cluster c1 unreachable" } } } });
+    await open(page);
+    await choose(page, "staging");
+    await form(page).getByLabel("Name").fill("x");
+    await form(page).getByRole("button", { name: "Create snapshot" }).click();
+    await expect(form(page).getByRole("alert")).toHaveText("cluster c1 unreachable");
+  });
+
   test("tells the failure even after another snapshot was opened", async ({ page }) => {
     await openApp(page, "/snapshots", {
       before: { delay: { "POST /api/snapshots": 1200 }, fail: { "POST /api/snapshots": { status: 400, detail: "No pod" } } },
@@ -331,11 +340,12 @@ test.describe("restore", () => {
     });
   }
 
-  test("a database with no restore command cannot be chosen", async ({ page }) => {
+  test("a database that needs a restore command says so, and is not chosen", async ({ page }) => {
     await openApp(page, "/snapshots/s4");
     await openRestore(page, "auto-pr-209-2026-12-18");
-    await expect(form(page).getByRole("checkbox", { name: "search" })).toBeDisabled();
-    await expect(form(page)).toContainText("No restore command");
+    await expect(form(page).getByRole("checkbox", { name: "search" })).not.toBeChecked();
+    await expect(form(page).getByRole("checkbox", { name: "search" })).toBeEnabled();
+    await expect(form(page)).toContainText("Needs a restore command in the profile");
   });
 });
 

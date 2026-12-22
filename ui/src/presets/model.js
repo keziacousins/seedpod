@@ -274,7 +274,7 @@ function restoreBody(values, snapshot, chosen) {
       },
     };
   }
-  // Without a list the server restores every database, also one that it has no command for.
+  // Without a list the server restores every database, and refuses when it has no command for one.
   const all = chosen.length === (snapshot?.services || []).length;
   return { restore_from_snapshot: values.snapshot, ...(!all && { services: chosen }) };
 }

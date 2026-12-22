@@ -25,8 +25,6 @@ function classOf(environment) {
 }
 
 function find(world, environment, name) {
-  // The real server's path cannot hold a "/", also not a coded one.
-  if (name.includes("/")) throw new ApiError(404, "Not Found");
   classOf(environment);
   return world.secrets.find((row) => row.environment === environment && row.key_name === name);
 }

@@ -34,10 +34,12 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 
-from seedpod.api.auth import require_permission
+from seedpod.api.auth import check_permission, require_permission
 from seedpod.api.deps import get_app
 from seedpod.app.services.deployment_service import DeploymentResponse
 from seedpod.app.services.preset_service import PresetNameExists, PresetNotFound
+from seedpod.app.services.snapshot_service import SnapshotNotFound
+from seedpod.core.deploy_wave import SnapshotRestoreSpec
 from seedpod.core.environment_scope import check_environment, environment_admits
 from seedpod.core.errors import PermanentError
 from seedpod.data.repositories import ApiKeyRow, PresetRow
@@ -249,6 +251,8 @@ async def deploy_preset(
     app = get_app(request)
     body = body or DeployFromPresetRequest()
     data_init = body.data_initialization.model_dump(exclude_none=True) if body.data_initialization else None
+    if data_init and SnapshotRestoreSpec.model_validate(data_init).asks_for_data:
+        check_permission(api_key, "snapshots:create")  # DR-0068: what the direct restore needs
     try:
         result = await app.services.presets.deploy(
             preset_id, branch=body.branch, service_overrides=body.service_overrides,
@@ -256,7 +260,7 @@ async def deploy_preset(
             cluster_name=body.cluster_name, data_initialization=data_init,
             actor=f"api:{api_key.username}", key_environment=api_key.environment,
         )
-    except PresetNotFound as exc:
+    except (PresetNotFound, SnapshotNotFound) as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except PermanentError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

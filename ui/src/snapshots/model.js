@@ -7,7 +7,10 @@ import { parseUTC } from "../lib/time-utils.js";
 /** The statuses the server leaves out of its list of clusters: they cannot take or give a snapshot. */
 const GONE = ["destroyed", "zombie", "unmanaged"];
 
-/** The types `SnapshotService` has a restore command for. A profile's own `restore_command` is not used by a restore. */
+/**
+ * The types `SnapshotService` has a restore command for. For another, the profile of the target cluster must have a
+ * `restore_command`. The API does not say whether it has, so the server refuses when it does not (DR-0066).
+ */
 const RESTORABLE = ["postgres", "mysql"];
 
 export const byId = (clusters = []) => new Map(clusters.map((cluster) => [cluster.id, cluster]));
@@ -67,16 +70,15 @@ export function clusterOptions(clusters = []) {
 
 export const restorable = (service) => RESTORABLE.includes(service.persistence_type);
 
-/** The databases that are chosen when a restore form opens. */
+/** The databases that are chosen when a restore form opens: those that need nothing from the profile. */
 export const defaultServices = (services = []) => services.filter(restorable).map((service) => service.service_name);
 
 export const serviceOptions = (services = []) =>
   services.map((service) => ({
     value: service.service_name,
     label: service.service_name,
-    detail: service.database || undefined,
+    detail: [service.database, !restorable(service) && "Needs a restore command in the profile"].filter(Boolean).join(". ") || undefined,
     aside: formatBytes(service.size_bytes),
-    disabledReason: restorable(service) ? undefined : "No restore command",
   }));
 
 /** `services` is null for all of them. It is never an empty list, which the server also reads as all. */
@@ -110,12 +112,12 @@ export function failedText({ services_restored: restored = [], services_failed: 
 /** A failure after which the server cannot say what happened to the data: no answer, or 500 and up. */
 export function refusedText(failure, cluster) {
   if (failure.status && failure.status < 500) return failure.message;
-  return `${sentence(failure.message)} Seedpod cannot tell whether the restore worked, so check the data in ${cluster}. It may not be in the cluster's history.`;
+  return `${sentence(failure.message)} Seedpod cannot tell whether the restore worked, so check the data in ${cluster}. The cluster's history may say more.`;
 }
 
 export function deleteText(snapshot, source) {
   const only = sourceNote(source)
     ? ` ${snapshot.source_cluster_slug} is ${sourceNote(source).toLowerCase()}, so this may be the only copy of its data.`
     : "";
-  return `This deletes the snapshot and its stored database copies, and you cannot undo it.${only} A restore or deployment that still needs it will fail.`;
+  return `This deletes the snapshot and its stored database copies, and you cannot undo it.${only} You cannot delete it while a restore or a deployment uses it. If you redeploy a deployment that restored it, that fails.`;
 }
