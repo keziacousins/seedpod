@@ -29,19 +29,21 @@ auth.py`` (``create_api_key`` :73, ``list_api_keys`` :143, ``get_api_key`` :185,
   revoke the old one.") -- carried forward verbatim, not a v2 narrowing.
 - DR-0054: every route here also needs an ``'all'``-scoped key, and ``POST`` refuses
   an environment name that secrets and deployments would not accept.
+- DR-0066: a change that would leave no usable admin key is a 409.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any
+from datetime import UTC, datetime
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, status
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, StringConstraints
 
 from seedpod.api.auth import require_permission
 from seedpod.api.deps import get_app
-from seedpod.app.services.api_key_service import ApiKeyNotFound
+from seedpod.api.permissions import AVAILABLE_PERMISSIONS
+from seedpod.app.services.api_key_service import ApiKeyNotFound, LastAdminKey
 from seedpod.core.environment_scope import ALL_ENVIRONMENTS
 from seedpod.core.errors import PermanentError
 from seedpod.data.repositories import ApiKeyRow
@@ -51,17 +53,36 @@ __all__ = ["router"]
 router = APIRouter(prefix="/keys", tags=["keys"])
 
 
+# The largest id SQLite can hold. Above it the lookup itself fails.
+KeyId = Annotated[int, Path(ge=1, le=2**63 - 1)]
+_MAX_EXPIRES_HOURS = 100 * 365 * 24  # a century: far past any real use, and far inside what a datetime holds
+
+
+def _known_permission(value: str) -> str:
+    if value not in AVAILABLE_PERMISSIONS:
+        raise ValueError(f"unknown permission {value!r}; GET /api/permissions lists them")
+    return value
+
+
+def _in_utc(value: datetime) -> datetime:
+    """The database holds UTC, and a time at either end of the calendar may have none."""
+    try:
+        return value.astimezone(UTC)
+    except OverflowError as exc:
+        raise ValueError("this time is out of range") from exc
+
+
 class CreateApiKeyRequest(BaseModel):
-    username: str
+    username: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     environment: str | None = None
-    permissions: list[str] = Field(default_factory=list)
-    expires_hours: float | None = None
+    permissions: list[Annotated[str, AfterValidator(_known_permission)]] = Field(default_factory=list)
+    expires_hours: float | None = Field(default=None, gt=0, le=_MAX_EXPIRES_HOURS, allow_inf_nan=False)
     description: str | None = None
 
 
 class UpdateApiKeyRequest(BaseModel):
     description: str | None = None
-    expires_at: datetime | None = None
+    expires_at: Annotated[AwareDatetime, AfterValidator(_in_utc)] | None = None
 
 
 def _serialize(row: ApiKeyRow, *, now: datetime) -> dict[str, Any]:
@@ -97,7 +118,7 @@ async def list_keys(
 
 @router.get("/{key_id}")
 async def get_key(
-    key_id: int, request: Request, _api_key=Depends(require_permission("*", all_environments=True))  # noqa: B008
+    key_id: KeyId, request: Request, _api_key=Depends(require_permission("*", all_environments=True))  # noqa: B008
 ) -> dict[str, Any]:
     app = get_app(request)
     try:
@@ -131,22 +152,27 @@ async def create_key(
 
 @router.patch("/{key_id}")
 async def update_key(
-    key_id: int, body: UpdateApiKeyRequest, request: Request, _api_key=Depends(require_permission("*", all_environments=True))  # noqa: B008
+    key_id: KeyId, body: UpdateApiKeyRequest, request: Request, _api_key=Depends(require_permission("*", all_environments=True))  # noqa: B008
 ) -> dict[str, Any]:
     app = get_app(request)
     try:
         row = await app.services.api_keys.update(key_id, description=body.description, expires_at=body.expires_at)
     except ApiKeyNotFound as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except LastAdminKey as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return _serialize(row, now=app.clock.now())
 
 
 @router.delete("/{key_id}")
 async def revoke_key(
-    key_id: int, request: Request, _api_key=Depends(require_permission("*", all_environments=True))  # noqa: B008
+    key_id: KeyId, request: Request, _api_key=Depends(require_permission("*", all_environments=True))  # noqa: B008
 ) -> dict[str, Any]:
     app = get_app(request)
-    revoked = await app.services.api_keys.revoke(key_id)
+    try:
+        revoked = await app.services.api_keys.revoke(key_id)
+    except LastAdminKey as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     if not revoked:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"api key {key_id} not found")
     return {"id": key_id, "status": "revoked"}

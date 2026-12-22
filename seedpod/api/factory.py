@@ -54,7 +54,11 @@ belt-and-braces nicety on top of it, not a substitute for it."""
 
 from __future__ import annotations
 
+import json
+
 from fastapi import FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -96,6 +100,13 @@ def create_api(*, services: Services, hub: SSEHub, config: AppConfig) -> FastAPI
     @api.exception_handler(EnvironmentNotAdmitted)
     async def _environment_not_admitted(_request: Request, exc: EnvironmentNotAdmitted) -> JSONResponse:
         return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content={"detail": str(exc)})
+
+    # FastAPI's own handler repeats the refused input in the 422, and JSON has no infinity:
+    # for `1e999` (or `NaN`) in any number field, writing the answer failed and gave a 500.
+    @api.exception_handler(RequestValidationError)
+    async def _invalid_request(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        detail = json.loads(json.dumps(jsonable_encoder(exc.errors())), parse_constant=str)
+        return JSONResponse(status_code=422, content={"detail": detail})
 
     api.add_middleware(
         CORSMiddleware,

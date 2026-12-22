@@ -25,6 +25,7 @@ import ast
 import asyncio
 import subprocess
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -215,6 +216,37 @@ def test_create_admin_refuses_when_an_admin_already_exists(tmp_path, monkeypatch
     admins = [k for k in all_keys if "*" in k.permissions]
     assert len(admins) == 1
     assert admins[0].username == "alice"
+
+
+@pytest.mark.parametrize("lost", ["revoked", "expired", "scoped"])
+def test_create_admin_works_when_no_admin_key_is_usable(tmp_path, monkeypatch, capsys, lost):
+    """DR-0066: a `*` key that nobody can manage keys with is no reason to refuse."""
+    db_path = tmp_path / "bootstrap.db"
+    monkeypatch.setenv("SEEDPOD_DATABASE_URL", f"sqlite:///{db_path}")
+    monkeypatch.setenv("SEEDPOD_SECRET_KEY_DEV", Fernet.generate_key().decode())
+    assert bootstrap.main(["migrate"]) == 0
+
+    async def _lose_the_admin_key() -> None:
+        db = Database(f"sqlite:///{db_path}")
+        repo, uow, now = ApiKeyRepository(), UnitOfWork(db), SystemClock().now()
+        environment = "staging" if lost == "scoped" else "all"
+        row, _ = await ApiKeyService(repo, uow, SystemClock()).create_api_key(
+            username="alice", environment=environment, permissions=["*"]
+        )
+        async with uow() as tx:
+            if lost == "revoked":
+                repo.revoke(tx, row.id)
+            elif lost == "expired":
+                repo.update(tx, row.id, expires_at=now - timedelta(hours=1))
+        db.dispose()
+
+    asyncio.run(_lose_the_admin_key())
+    capsys.readouterr()
+
+    assert bootstrap.main(["create-admin", "bob"]) == 0
+    plaintext = capsys.readouterr().out.strip().splitlines()[-1]
+    row = asyncio.run(_make_service(db_path).validate(plaintext))
+    assert row is not None and row.username == "bob"
 
 
 def test_create_admin_requires_a_username(monkeypatch, tmp_path):

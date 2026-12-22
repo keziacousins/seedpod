@@ -71,7 +71,7 @@ AVAILABLE_PERMISSIONS: dict[str, str] = {
     "instances:renew": "Renew the lease on your own instances",
     "instances:delete": "Destroy your own instances",
     "instances:*": "All instance permissions",
-    "secrets:read": "View secrets (metadata only, not values)",
+    "secrets:read": "List secrets and show their values",
     "secrets:create": "Create new secrets",
     "secrets:delete": "Delete secrets",
     "secrets:*": "All secret permissions",
