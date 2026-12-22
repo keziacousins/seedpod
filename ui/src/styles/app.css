@@ -95,6 +95,11 @@
     --gray-dark: var(--color-gray-dark);
 }
 
+/* The pages use this primitive as the background of names and code, with the text colour of the theme. */
+.light .sp-old {
+    --base02: var(--color-bg-hover);
+}
+
 .dark .sp-old {
     /* ========================================
        SEMANTIC TOKENS - Dark Mode

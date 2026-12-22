@@ -53,7 +53,7 @@ machine** — driving the UI uses the Playwright **MCP tools** instead. After
 2. `mcp__playwright__browser_snapshot` → the login form (`API Token` + `Login`)
 3. `mcp__playwright__browser_type` the key from `driver.sh key` into the token box
 4. `mcp__playwright__browser_click` the `Login` button
-5. `mcp__playwright__browser_snapshot` → nav, `Connected` badge, cluster table
+5. `mcp__playwright__browser_snapshot` → nav with `Live` at the bottom, and the Fleet list
 6. `mcp__playwright__browser_take_screenshot` with a **relative** `filename`
 
 Take a **fresh snapshot after any navigation or click** before referencing an
@@ -67,8 +67,9 @@ rejected ("outside allowed roots"). The file lands at the **repo root**, not in
 directory are untracked files in the checkout, so delete them when done or the
 next release build refuses to run.
 
-A logged-in session should show the `Connected` badge (SSE is live) and
-`No data available` in the cluster table on a fresh database.
+A logged-in session should show `Live` at the bottom of the nav (SSE is live) and
+an empty Fleet list on a fresh database. For screens with data, use the demo API
+instead: `cd ui && npm run demo`.
 
 ## What this canNOT exercise
 
@@ -99,8 +100,8 @@ touching real infrastructure still needs a real smoke that spends real money.
   so `driver.sh up | tail` hangs forever even though the server started fine.
 - **A stale key in `localStorage` does not bounce you to the login screen.**
   After `reset` the browser still holds the previous key; the app shows
-  `Disconnected` plus `Error: Authentication failed. Please log in again.` and
-  keeps the shell. Click `Logout`, then log in with the new key.
+  `Reconnecting` plus an authentication error and
+  keeps the shell. Click `Log out`, then log in with the new key.
 - **The SSE token travels in the query string** —
   `/api/events/stream?token=<key>` (`ui/src/lib/sse-client.js:30`), because
   `EventSource` cannot set headers. API keys therefore appear in URLs and server
@@ -123,7 +124,7 @@ touching real infrastructure still needs a real smoke that spends real money.
 | `SpaNotBuilt` at startup | `ui/dist/index.html` missing. `cd ui && npm ci --ignore-scripts && npm run build`. |
 | `/` returns 404, health is 200 | `SEEDPOD_UI_DIR` unset, so nothing was mounted. |
 | `driver.sh up` never returns when piped | The launch lost `</dev/null`/`disown`. The server is usually running — check `curl 127.0.0.1:8099/api/health`. |
-| UI shows `Disconnected` + auth error | Stale `localStorage` key. Click `Logout` and log in with `driver.sh key`. |
+| UI shows `Reconnecting` + auth error | Stale `localStorage` key. Click `Log out` and log in with `driver.sh key`. |
 | Startup exits complaining another instance holds the port | A previous run's server survived. `driver.sh down`, or `pkill -f 'python start.py'`. |
 | Screenshot fails "outside allowed roots" | Use a relative `filename`; the file lands at the repo root. |
 
@@ -132,6 +133,7 @@ touching real infrastructure still needs a real smoke that spends real money.
 ```bash
 uv run ruff check .        # clean
 uv run pytest -q           # 2442 passed, 44 skipped
-cd ui && npm test          # 12 passed
+cd ui && npm test
+cd ui && npm run test:e2e  # the UI rules and the pages, in Chromium with made-up data
 cd ui && npm run build     # vite 8 / rolldown
 ```

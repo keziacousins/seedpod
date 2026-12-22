@@ -146,6 +146,9 @@ function MiniEventHudComponent() {
       case "cluster_state_changed":
         return `${data.cluster_id?.slice(0, 8) || "?"} | ${transition(data)}`;
 
+      case "instance_state_changed":
+        return `${data.instance_id?.slice(0, 8) || "?"} | ${transition(data)}`;
+
       case "deployment_status_changed":
         // v2 sends old_status/new_status (obligation 1), never a bare `status` —
         // reading `status` alone rendered the "updated" fallback for every event.
@@ -216,6 +219,8 @@ function MiniEventHudComponent() {
     // Navigate to relevant page based on event type
     if (event.data?.cluster_id && event.type.includes("cluster")) {
       route(`/clusters/${event.data.cluster_id}`);
+    } else if (event.data?.instance_id) {
+      route(`/instances/${event.data.instance_id}`);
     } else if (event.data?.deployment_id) {
       route(`/deployments/${event.data.deployment_id}`);
     }

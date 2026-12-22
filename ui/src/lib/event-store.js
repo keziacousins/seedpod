@@ -31,6 +31,7 @@ class EventStore {
         ? eventTypes
         : [
             "cluster_state_changed",
+            "instance_state_changed",
             "deployment_status_changed",
             // DR-0035: `pod_status_changed` is consciously dropped — v2 never
             // emitted it (v2 replaced v1's watch_pods task with per-poll
