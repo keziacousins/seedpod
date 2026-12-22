@@ -29,7 +29,7 @@ auth.py`` (``create_api_key`` :73, ``list_api_keys`` :143, ``get_api_key`` :185,
   revoke the old one.") -- carried forward verbatim, not a v2 narrowing.
 - DR-0054: every route here also needs an ``'all'``-scoped key, and ``POST`` refuses
   an environment name that secrets and deployments would not accept.
-- DR-0066: a change that would leave no usable admin key is a 409.
+- DR-0069: a change that would leave no usable admin key is a 409.
 """
 
 from __future__ import annotations

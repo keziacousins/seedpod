@@ -33,7 +33,7 @@ instead of N. **Revocation is not deferred**: the SELECT still runs on every
 request, so ``is_active = 0`` and expiry take effect immediately. Only the
 bookkeeping is late, and only by ``flush_interval``.
 
-**The last usable admin key stays (DR-0066).** ``revoke``, and ``update`` with a time
+**The last usable admin key stays (DR-0069).** ``revoke``, and ``update`` with a time
 that has passed, raise ``LastAdminKey`` when no other key could then manage keys.
 """
 
@@ -67,7 +67,7 @@ class ApiKeyNotFound(LookupError):
 
 
 class LastAdminKey(Exception):
-    """The change would leave no key that can manage keys (DR-0066)."""
+    """The change would leave no key that can manage keys (DR-0069)."""
 
     def __init__(self, key_id: int) -> None:
         super().__init__(
@@ -248,7 +248,7 @@ class ApiKeyService:
             return any(_is_usable_admin(row, now) for row in self._api_keys.list(tx, active_only=True))
 
     async def is_usable(self, key_id: int) -> bool:
-        """Whether a key that was valid before still is: for a connection that outlives its request (DR-0066).
+        """Whether a key that was valid before still is: for a connection that outlives its request (DR-0069).
         Not a use of the key, so ``last_used_at`` stays."""
         async with self._uow() as tx:
             row = self._api_keys.get_by_id(tx, key_id)

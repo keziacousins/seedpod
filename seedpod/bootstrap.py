@@ -113,7 +113,7 @@ def _cmd_create_admin(args: argparse.Namespace) -> int:
 
 
 async def _create_admin(service: ApiKeyService, username: str, expires_days: int) -> int:
-    # DR-0066: only a key that can manage keys now is a reason to refuse. A revoked,
+    # DR-0069: only a key that can manage keys now is a reason to refuse. A revoked,
     # expired or single-environment `*` key is not: refusing for one left no way back.
     if await service.has_usable_admin():
         print("a usable admin key already exists; refusing to mint a second one", file=sys.stderr)

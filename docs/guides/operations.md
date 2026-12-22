@@ -66,7 +66,7 @@ seedpod-bootstrap create-admin <user>    # prints the API key ONCE -> admin-api-
 boundary (DR-0021).
 
 `create-admin` refuses while a usable admin key exists: active, not expired, `*`, all environments. If the
-last one expired or is lost to a revocation, run it again to get back in (DR-0066). The API refuses to revoke
+last one expired or is lost to a revocation, run it again to get back in (DR-0069). The API refuses to revoke
 the last one.
 
 **`python -m seedpod` does NOT load `.env`** — only `start.py` does. Use `start.py` unless the

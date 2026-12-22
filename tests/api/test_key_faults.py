@@ -1,5 +1,5 @@
 """``/api/keys``, ``/api/secrets`` and the event stream: what they refuse, and what a revoked key can still do
-(DR-0066). The real app over ``httpx.ASGITransport``, as in ``test_features.py``."""
+(DR-0069). The real app over ``httpx.ASGITransport``, as in ``test_features.py``."""
 
 from __future__ import annotations
 

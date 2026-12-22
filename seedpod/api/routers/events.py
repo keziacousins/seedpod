@@ -46,7 +46,7 @@ send) ends the generator after yielding it -- the client's own ``sse-client.js``
 switches to its 15s reconnect delay on this message (obligation 2), so there is
 nothing further for this connection to do.
 
-**The key is checked again before each frame (DR-0066).** A stream can stay open for
+**The key is checked again before each frame (DR-0069).** A stream can stay open for
 days, and the check at connect time says nothing about a key that was revoked or has
 expired since. Before a frame goes out, ``still_valid`` reads the key again; if it no
 longer works, the stream ends and the frame is not sent. An idle stream finds out at its

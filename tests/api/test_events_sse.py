@@ -210,7 +210,7 @@ async def test_event_stream_yields_keepalive_data_frame_when_idle(app):
     finally:
         await gen.aclose()
 
-    # DR-0066: an idle stream finds out about a revoked key at its next keepalive.
+    # DR-0069: an idle stream finds out about a revoked key at its next keepalive.
     subscriber_id, queue = app.hub.subscribe(environment="all")
     idle = _event_stream(
         app.hub, subscriber_id, queue,

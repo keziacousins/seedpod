@@ -1,12 +1,12 @@
 ---
-title: DR-0066 — one usable admin key always stays, and a revoked key ends its event stream
+title: DR-0069 — one usable admin key always stays, and a revoked key ends its event stream
 type: decision
 status: active
 created: 2026-12-22
 updated: 2026-12-22
 ---
 
-# DR-0066: one usable admin key always stays, and a revoked key ends its event stream
+# DR-0069: one usable admin key always stays, and a revoked key ends its event stream
 
 **Status: ACTIVE.** Amends DR-0021 (`create-admin` mints only the first key) and adds to DR-0010 and DR-0044.
 

@@ -220,7 +220,7 @@ def test_create_admin_refuses_when_an_admin_already_exists(tmp_path, monkeypatch
 
 @pytest.mark.parametrize("lost", ["revoked", "expired", "scoped"])
 def test_create_admin_works_when_no_admin_key_is_usable(tmp_path, monkeypatch, capsys, lost):
-    """DR-0066: a `*` key that nobody can manage keys with is no reason to refuse."""
+    """DR-0069: a `*` key that nobody can manage keys with is no reason to refuse."""
     db_path = tmp_path / "bootstrap.db"
     monkeypatch.setenv("SEEDPOD_DATABASE_URL", f"sqlite:///{db_path}")
     monkeypatch.setenv("SEEDPOD_SECRET_KEY_DEV", Fernet.generate_key().decode())
