@@ -1,0 +1,208 @@
+/**
+ * The words of the Config page. Each sentence about what the server does says what these do:
+ * `seedpod/services/rules.py` (matching), `seedpod/app/services/deployment_service.py` (what an action reads),
+ * `seedpod/app/services/profiles.py` (profiles and strategies) and `rules_admin.py` (reload, enable, disable).
+ */
+import { toYaml } from "./yaml.js";
+
+// The server's own defaults, for what a file leaves out.
+export const DEFAULT_PROFILE = "ephemeral-stack";
+export const DEFAULT_PROVIDER = "digitalocean";
+const DEFAULT_FALLBACK = ["dev", "main"];
+
+const RULES_FILE = "deployment-rules.yml";
+const STRATEGIES_FILE = "resolution-strategies.yml";
+
+const joined = (values) => (values || []).join(", ");
+const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** What a rule matches, in a few words for the list. */
+export const matchText = (rule) =>
+  [joined(rule.repo_patterns), joined(rule.branch_patterns), rule.tag_pattern && `tag ${rule.tag_pattern}`]
+    .filter(Boolean)
+    .join(" · ");
+
+/** The strategy a profile names, when this server refuses it; else null. `strategies` is undefined while unknown. */
+export function refusedStrategy(name, strategies, fallback) {
+  if (name === null || name === undefined || !strategies || name === fallback) return null;
+  return strategies[name]?.supported ? null : name;
+}
+
+const ruleState = (rule) => (rule.enabled ? { tone: "ok", state: "Enabled" } : { tone: "idle", state: "Disabled" });
+const strategyState = (strategy) =>
+  strategy.supported ? { tone: "ok", state: "Supported" } : { tone: "idle", state: "Not supported" };
+
+/** One list of the three kinds. Rules come first, in the order the server tries them. */
+export function configRows({ rules, profiles, strategies, fallback }) {
+  const row = (kind, name, more) => ({
+    ...{ id: `${kind}:${name}`, group: kind, name },
+    ...more,
+  });
+  return [
+    ...(rules || []).map((rule, i) =>
+      row("rules", rule.name, {
+        ...{ id: `rules:${rule.name}:${i}`, sub: `Rule ${i + 1} of ${rules.length}`, kind: "Rule" },
+        ...{ match: matchText(rule), file: RULES_FILE },
+        ...ruleState(rule),
+      }),
+    ),
+    ...Object.entries(profiles || {}).map(([name, profile]) =>
+      row("profiles", name, {
+        ...{ sub: count(profile.services?.length || 0, "service"), kind: "Profile", file: `${name}.yml` },
+        ...(refusedStrategy(profile.resolution_strategy, strategies, fallback)
+          ? { tone: "fail", state: "Cannot deploy" }
+          : { tone: "none", state: "" }),
+      }),
+    ),
+    ...Object.entries(strategies || {}).map(([name, strategy]) =>
+      row("strategies", name, {
+        ...{ sub: name === fallback ? "Default strategy" : "Resolution strategy", kind: "Strategy", file: STRATEGIES_FILE },
+        ...strategyState(strategy),
+      }),
+    ),
+  ];
+}
+
+/** The facts of the whole configuration, as sentences under the list. */
+export function summaryNotes(config, fallback) {
+  const notes = [];
+  if (config) {
+    const on = config.rules.filter((rule) => rule.enabled).length;
+    const ttl = config.defaults?.ephemeral?.ttl_hours;
+    notes.push(`Rules version ${config.version}: ${on} enabled, ${config.rules.length - on} disabled.`);
+    notes.push(
+      config.global_ephemeral_enabled
+        ? `Ephemeral clusters are on. One lives ${ttl ? `${ttl}h` : "without a time limit"} when its rule sets no time.`
+        : "Ephemeral clusters are off.",
+    );
+  }
+  if (fallback) notes.push(`Default strategy: ${fallback}.`);
+  return notes;
+}
+
+/** `rules.py`, `_build_config`: the defaults of the action's family, with the rule's own config over them. */
+export function ruleConfig(rule, defaults) {
+  let family = null;
+  if (rule.action === "create_ephemeral") family = "ephemeral";
+  if (["update_environment", "staging_then_manual"].includes(rule.action)) family = "persistent";
+  return { ...defaults?.[family], ...rule.config };
+}
+
+/** What the action of a rule does, and the environment and profile that follow from it. */
+export function ruleEffect(rule, defaults) {
+  const config = ruleConfig(rule, defaults);
+  const profile = config.deployment_profile || DEFAULT_PROFILE;
+  const named = !config.deployment_profile ? `${profile} (the rule names none)` : profile;
+  const cluster = "It uses the active cluster of that repository and branch, or creates one.";
+  if (rule.action === "create_ephemeral") {
+    const ttl = config.ttl_hours ? `${config.ttl_hours}h` : "No limit";
+    return { text: `Deploys the branch to an ephemeral cluster. ${cluster}`, environment: "ephemeral", ttl, profile, named };
+  }
+  if (rule.action === "update_environment") {
+    return { text: `Deploys to the ${config.environment} environment. ${cluster}`, environment: config.environment, profile, named };
+  }
+  if (rule.action === "staging_then_manual") {
+    const text = `Deploys to staging at once. ${cluster} Despite its name, no approval follows: nothing waits for a person or is promoted later.`;
+    return { text, environment: "staging", profile, named };
+  }
+  return { text: "Nothing is deployed. The update stops at this rule.", profile: null };
+}
+
+/** The keys of a rule's own config that no deployment reads. */
+export function unreadKeys(rule) {
+  const read = {
+    create_ephemeral: ["ttl_hours", "deployment_profile"],
+    update_environment: ["environment", "deployment_profile"],
+    staging_then_manual: ["deployment_profile"],
+  }[rule.action];
+  return Object.keys(rule.config || {}).filter((key) => !read?.includes(key));
+}
+
+export function matchSentences(rule) {
+  return [
+    "Rules are tried from the top. The first enabled rule that matches decides, and the rest are not tried.",
+    "In a pattern, * stands for any text, slashes too, and ? for one character. Capital letters count in branches and tags, not in repositories.",
+    rule.tag_pattern
+      ? "An update with a tag is matched on the tag only, whatever its branch. An update without a tag is matched on the branch."
+      : "A tag on an update changes nothing: this rule looks at the branch.",
+  ];
+}
+
+const shown = (value) => (value !== null && typeof value === "object" ? JSON.stringify(value) : String(value));
+export const configFacts = (config) =>
+  Object.entries(config || {}).map(([label, value]) => ({ label, value: shown(value), mono: true }));
+
+export function toggleText(rule) {
+  const file = "The rules file does not change: a reload of the rules or a restart of the server goes back to what the file says.";
+  if (rule.enabled) {
+    return `The server skips this rule from now on, so an update it matched goes to a later rule, or does nothing. Clusters and deployments stay as they are. ${file}`;
+  }
+  return `The server uses this rule again, in its place in the order. ${file}`;
+}
+
+export const RELOAD_TEXT =
+  "The server reads deployment-rules.yml again and replaces its rules. A rule enabled or disabled here goes back to what the file says. If the file is not valid, the current rules stay. Profiles and strategies need no reload.";
+
+export const reloadedText = ({ total, enabled }) => `Reloaded the rules: ${count(total, "rule")}, ${enabled} enabled.`;
+
+/** A failure with no status, or 500 and up, may still have been done. */
+export function mayBeDone(error) {
+  if (error.status && error.status < 500) return error;
+  return Object.assign(new Error(`${error.message}. It may have been done: look at the list.`), { status: error.status });
+}
+
+const HEADING = "# What the server read, written as YAML again. It is not the file: comments are not here.\n";
+
+/** A rule with the names its file uses. The server names the branch patterns in the plural. */
+export function ruleYaml({ branch_patterns, tag_pattern, name, description, enabled, repo_patterns, action, config }) {
+  const file = { name, description, enabled, repo_patterns, branch_pattern: branch_patterns };
+  return HEADING + toYaml({ ...file, ...(tag_pattern && { tag_pattern }), action, config });
+}
+
+export const profileYaml = (config) => HEADING + toYaml(config);
+
+const spec = (profile) => profile.cluster_spec || {};
+
+/** The cluster a deployment of the profile creates, where the file says it (`deployment_service.py`). */
+export function clusterFacts(profile) {
+  const node = spec(profile).node_specification || {};
+  const nodes = spec(profile).cluster_config?.node_count;
+  const unit = (value, text) => (value === undefined || value === null ? null : `${value}${text}`);
+  return [
+    { label: "Provider", value: profile.provider || `${DEFAULT_PROVIDER} (the server's default)` },
+    { label: "Nodes", value: nodes ?? 1 },
+    { label: "CPU cores", value: node.cpu_cores },
+    { label: "Memory", value: unit(node.memory_gb, " GB") },
+    { label: "Disk", value: unit(node.disk_gb, " GB") },
+    { label: "Region", value: node.region_hint },
+  ];
+}
+
+export function profileFacts(profile, strategy) {
+  const fallback = profile.fallback_branches?.length ? profile.fallback_branches : DEFAULT_FALLBACK;
+  return [
+    { label: "Version", value: profile.version ?? "1.0", mono: true },
+    { label: "Environment type", value: profile.environment_type },
+    strategy,
+    { label: "Fallback branches", value: joined(fallback), mono: true },
+  ];
+}
+
+export function serviceRows(profile) {
+  return Object.entries(profile.services || {}).map(([name, service]) => {
+    const s = service || {};
+    const override = s.image_override || s.image;
+    let image = override || (s.external ? "" : "Built from the branch");
+    if (!override && s.branch_override) image = `Built from ${s.branch_override}`;
+    return {
+      ...{ id: name, name, sub: s.repository || name, image },
+      ...{ port: s.port || "", replicas: s.replicas ?? "", wave: s.deploy_wave ?? 3 },
+    };
+  });
+}
+
+export const NOT_FOUND = {
+  rules: "There is no rule with this name on this server. The rules file may have changed since the link was made.",
+  profiles: "There is no profile with this name on this server. It may have been renamed or removed since the link was made.",
+  strategies: "There is no resolution strategy with this name on this server. It may have been renamed or removed since the link was made.",
+};

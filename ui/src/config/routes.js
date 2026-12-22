@@ -1,4 +1,39 @@
-/** `{…}` for a URL of the Config page, or null for another page. */
+/**
+ * Every URL of the Config page (L8), read and written here and nowhere else.
+ *
+ *   /config
+ *   /config/rules/:name[/yaml]   /config/profiles/:name[/yaml]   /config/strategies/:name
+ *
+ * The query of the list (`show`, `q`, `sort`, `dir`) stays in the URL while a panel is open.
+ */
+import { decode, path, readList, withList } from "../lib/list-query.js";
+
+export const GROUPS = ["all", "rules", "profiles", "strategies"];
+
+/** The tabs after the name, by kind. The first is the one with no part in the URL. */
+export const TABS = { rules: ["overview", "yaml"], profiles: ["overview", "yaml"], strategies: ["overview"] };
+
+export const listUrl = (list) => withList("/config", list, GROUPS);
+
+export function itemUrl(kind, name, tab, list) {
+  const parts = ["config", kind, name, ...(tab && tab !== "overview" ? [tab] : [])];
+  return withList(path(...parts), list, GROUPS);
+}
+
+export const createLinks = (list) => ({
+  list: () => listUrl(list),
+  item: (kind, name, tab) => itemUrl(kind, name, tab, list),
+});
+
+/** What a URL shows: `{list, item}` with `item` as `{kind, name, tab}` or null, `{redirect}`, or null for another page. */
 export function parseRoute(url) {
-  return url.split(/[?#]/)[0].split("/").filter(Boolean)[0] === "config" ? {} : null;
+  const [address, search = ""] = url.split("#")[0].split("?");
+  const [page, kind, name, tab, ...rest] = address.split("/").filter(Boolean).map(decode);
+  if (page !== "config") return null;
+  const list = readList(new URLSearchParams(search), GROUPS);
+  if (!kind) return { list, item: null };
+  if (!Object.hasOwn(TABS, kind) || !name) return { redirect: listUrl(list) };
+  const known = !tab || (tab !== "overview" && TABS[kind].includes(tab));
+  if (!known || rest.length) return { redirect: itemUrl(kind, name, "", list) };
+  return { list, item: { kind, name, tab: tab || "overview" } };
 }
