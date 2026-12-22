@@ -3,7 +3,7 @@ title: Seam B — Workflow engine (Pillar 2)
 type: design
 status: active
 created: 2026-07-12
-updated: 2026-07-20
+updated: 2026-12-22
 amended-by: coherence-review.md   # Conflicts 2, 4–10, 12–14 override where they touch this spec
 # Also amended by DR-0022 (verb vocabulary): Proofs 1-3's `uses:` verb names were renamed in place
 # per ruling 8 + Erratum E9; Erratum E3 corrected Proof 3's Tailscale namespace (kube-system ->
@@ -130,7 +130,8 @@ class Step[P: BaseModel, O: BaseModel](ABC):
         external effect possible) — undo must then work from notes and/or the
         cluster-uuid tag. MUST be idempotent, tolerate 'already gone', use
         check_enabled=False semantics on provider calls (gotcha 1), and never
-        enqueue new runs. Runs on a FRESH non-tripped token."""
+        enqueue new runs. Runs on a FRESH non-tripped token. A return means that nothing
+        of the step is left; if something is, or can be, it MUST raise (DR-0073)."""
 ```
 
 **Typed named bindings — how outputs flow.** On step success the engine validates the return value against `Output` and persists `Output.model_dump()` in `workflow_steps.output` (fields typed `SecretStr` are Fernet-encrypted via the salvaged `SecretManager` and redacted from all events). To start a later step, the engine builds its params from `with:` — literals plus each `{from: path}` binding resolved by reading the **persisted** output rows (never in-memory state, so resume gets byte-identical inputs), then validates via `Params(**merged)`. Type compatibility is proven at config-load time (§2.2 rules), so runtime resolution cannot produce a type surprise. `{from: ...}` is only legal as the *entire* value of a param — string interpolation does not exist.
@@ -483,7 +484,7 @@ CREATE TABLE workflow_steps (
 | 5 | Execute done | `output` + status `gating` (if gate) else `succeeded`; if `emit:`, the Pillar-1 event goes to the effects outbox **in the same transaction** — a step's completion and its announced event can never diverge (H7 discipline at step granularity) |
 | 6 | Gate passes | final `output` (Ready enrichment) + `succeeded` (+ `emit:` as above) |
 | 7 | Step failure/cancel | `failed`/`cancelled` + error; run → `compensating` (if `on_failure: compensate`) or straight to terminal; `on_failure: continue` records `failed_continued` and proceeds |
-| 8 | Each undo result | `undo_status` = `done`/`failed` |
+| 8 | Each undo result | `undo_status` = `done` (nothing of the step is left) / `failed` (DR-0073) |
 | 9 | Run terminal | run status + `finished_at` + the `outcome.*` event via outbox, one transaction |
 
 Nothing *inside* an attempt is persisted (a crashed gate re-polls with a fresh timeout budget; waits are idempotent — accepted cost).
@@ -504,7 +505,7 @@ The engine keeps an in-process registry of run-id → asyncio task. At startup �
 
 #### 2.3.4 Compensation
 
-Triggered when a step fails with `on_failure: abort` in an `on_failure: compensate` workflow, or on cancel of such a workflow. Ordering: **strict LIFO** over this run's step instances — first the failed/interrupted/cancelled step itself with `undo(params, output_or_None, notes)` (it may have partial external effect; this is where C1's half-created droplet dies), then every earlier `succeeded` `undoable` step in reverse completion order (foreach iterations reverse). Skipped: non-undoable verbs and `failed_continued` steps. Each undo runs under Schedule with the forward step's timeout, on a **fresh non-tripped token** (compensation is not cancellable; only process death pauses it, and resume finishes it). Failure semantics: **record-and-continue** — a permanently failed undo is logged, marked `undo_status='failed'`, appended to `run.undo_incomplete`, and the remaining undos still run (v1's destruction job proves best-effort-continue is the right teardown posture; halting strands *more*). The run still reaches a terminal status; the `failed`/`cancelled` outcome event carries `undo_incomplete`, and reconciliation's orphan/zombie pass is the guarantee record-and-continue leans on. Undo implementations use `check_enabled=False` provider resolution (gotcha 1) and never enqueue runs. `on_failure: report` workflows skip all of this: run → `failed` with `failed_step`, infra untouched (PLAN-wave abort-and-report).
+Triggered when a step fails with `on_failure: abort` in an `on_failure: compensate` workflow, or on cancel of such a workflow. Ordering: **strict LIFO** over this run's step instances — first the failed/interrupted/cancelled step itself with `undo(params, output_or_None, notes)` (it may have partial external effect; this is where C1's half-created droplet dies), then every earlier `succeeded` `undoable` step in reverse completion order (foreach iterations reverse). Skipped: non-undoable verbs and `failed_continued` steps. Each undo runs under Schedule with the forward step's timeout, on a **fresh non-tripped token** (compensation is not cancellable; only process death pauses it, and resume finishes it). Failure semantics: **record-and-continue** — a permanently failed undo is logged, marked `undo_status='failed'`, appended to `run.undo_incomplete`, and the remaining undos still run (v1's destruction job proves best-effort-continue is the right teardown posture; halting strands *more*). The run still reaches a terminal status; the `failed`/`cancelled` outcome event carries `undo_incomplete`, and a person must look at what it names. Reconciliation does not remove it: it does nothing for a machine whose cluster is `failed` (DR-0073). Undo implementations use `check_enabled=False` provider resolution (gotcha 1) and never enqueue runs. `on_failure: report` workflows skip all of this: run → `failed` with `failed_step`, infra untouched (PLAN-wave abort-and-report).
 
 #### 2.3.5 Cancellation — the token's exact promises
 

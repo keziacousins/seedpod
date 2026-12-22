@@ -3,8 +3,9 @@ title: DR-0034 — DNS records, both directions: two new verbs, a persisted reco
 type: decision
 status: active
 created: 2026-08-10
-updated: 2026-08-10
+updated: 2026-12-22
 amends: DR-0022-step-verb-vocabulary.md
+amended-by: DR-0073-a-done-undo-means-that-nothing-is-left.md   # decision 6: a lost answer is a failed undo
 ---
 
 # DR-0034: DNS records, both directions

@@ -18,7 +18,7 @@ export const RUN = Object.fromEntries(
 const NOTES = {
   [RUN["1172"]]: { at: "trust_host" },
   [RUN["1173"]]: { at: "ssh", stuck: true },
-  [RUN["1174"]]: { at: "create", undo: { create: "done" }, error: "digitalocean.create_instance: the request timed out" },
+  [RUN["1174"]]: { at: "create", undo: { create: "failed" }, error: "digitalocean.create_instance: server-side failure (503)" },
   [RUN["1175"]]: { at: "droplet", undo: { create: "failed" } },
   [RUN["1176"]]: { went: { tailscale: "the DaemonSet did not go within 45 seconds" } },
   [RUN["1178"]]: { at: "destroy" },
@@ -77,10 +77,11 @@ export const seed = () => ({
       undo_incomplete: ["create"],
       ...failed("droplet", "digitalocean.get_instance: server-side failure (503)", "transient"),
     }),
-    // The create timed out, so its undo had no ID to go by.
+    // The create ended with no ID, and the undo could not look for the machine either.
     row("1174", "provision-digitalocean", "failed", 3000, 310, {
       cluster_id: "f04a6b18",
-      ...failed("create", "digitalocean.create_instance: the request timed out", "transient"),
+      undo_incomplete: ["create"],
+      ...failed("create", "digitalocean.create_instance: server-side failure (503)", "transient"),
     }),
     // An error inside Seedpod: no failed step, nothing undone, and the step stays as it was.
     row("1173", "provision-digitalocean", "failed", 3100, 200, {

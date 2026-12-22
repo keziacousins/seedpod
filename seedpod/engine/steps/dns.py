@@ -144,15 +144,23 @@ class DnsCreateRecord(Step[CreateRecordParams, CreateRecordOutput]):
             # v1's own early return: DNS is not configured for this cluster
             # (state_manager.py:958, debug, not a warning).
             return CreateRecordOutput()
-        dns = self._service(intent)
-        result = await dns.upsert_record(
-            zone=intent.zone,
-            cluster_slug=params.slug,
-            ip=params.address,
-            subdomain_pattern=intent.subdomain_pattern,
-            ttl=intent.ttl,
-            proxied=intent.proxied,
-        )
+        # Notes for the undo (DR-0073). A refusal of the first try means that no record was made. A later try that
+        # finds a record cannot tell whether an earlier one, whose answer was lost, made it.
+        try:
+            result = await self._service(intent).upsert_record(
+                zone=intent.zone,
+                cluster_slug=params.slug,
+                ip=params.address,
+                subdomain_pattern=intent.subdomain_pattern,
+                ttl=intent.ttl,
+                proxied=intent.proxied,
+            )
+        except PermanentError:
+            if ctx.attempt == 1:
+                await ctx.note(refused="yes")
+            raise
+        if not result.created and ctx.attempt > 1:
+            await ctx.note(maker_unknown="yes")
         await ctx.progress(
             "dns record created" if result.created else "dns record updated",
             zone=result.zone,
@@ -173,17 +181,31 @@ class DnsCreateRecord(Step[CreateRecordParams, CreateRecordOutput]):
         note, Seam C §5.5): a run that only re-pointed an existing record must not
         destroy it on rollback.
 
-        ``output is None`` (execute never returned) deliberately does NOTHING. v2
-        cannot know whether the POST landed, and guessing is what ``created``
-        exists to avoid -- the residual risk (a create that succeeded with a lost
-        response leaves an unrecorded record) is recorded in DR-0034 decision 6 and
-        is self-limiting: the next provision for the same slug upserts the same
-        name rather than adding a second record."""
-        if output is None or not output.created or output.record is None:
+        If an answer was lost, nobody knows whether this run made the record or
+        re-pointed one that was there. It is never deleted on a guess (DR-0034
+        decision 6), but then the undo must not count as done either (DR-0073): if
+        the name still points at this run's address, the undo fails and says so. The
+        next provision for the same slug re-uses the name, so records do not multiply."""
+        intent = params.intent
+        if intent is None or "refused" in notes:  # execute made nothing
             return
-        if self._dns is None:  # unreachable: execute would have raised before creating
+        if output is not None and output.created and output.record is not None:
+            await self._service(intent).delete_record(zone=output.record.zone, record_id=output.record.record_id)
             return
-        await self._dns.delete_record(zone=output.record.zone, record_id=output.record.record_id)
+        if output is not None and "maker_unknown" not in notes:  # the record was there before this run
+            return
+        found = await self._service(intent).address_of(
+            zone=intent.zone, cluster_slug=params.slug, subdomain_pattern=intent.subdomain_pattern
+        )
+        if found == params.address:
+            raise PermanentError(
+                f"{self.verb}: the record {intent.fqdn_for(params.slug)} points at {params.address} and was not removed: "
+                "an answer of the DNS service was lost, so it is not known whether this run made it",
+                code=ErrorCode.INVALID_INPUT,
+                provider="dns",
+                command="create_record",
+                detail={"zone": intent.zone},
+            )
 
 
 class DeleteRecordParams(BaseModel):
