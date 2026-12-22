@@ -48,6 +48,7 @@ export function presetRows(presets = [], profiles, now) {
     hours: preset.default_ttl_hours || DEFAULT_TTL,
     uses: preset.use_count || 0,
     used: formatAgo(preset.last_used_at, now),
+    usedExact: formatWhen(preset.last_used_at),
     usedAt: parseUTC(preset.last_used_at)?.getTime() ?? null,
   }));
 }
@@ -64,7 +65,7 @@ export function presetFacts(preset, profile, now) {
     { label: "Default branch", value: preset.default_branch || `${DEFAULT_BRANCH} (default)`, mono: true },
     { label: "Time to live", value: preset.default_ttl_hours ? `${preset.default_ttl_hours}h` : `${DEFAULT_TTL}h (default)` },
     { label: "Used", value: times(preset.use_count) },
-    { label: "Last used", value: formatAgo(preset.last_used_at, now) },
+    { label: "Last used", value: formatAgo(preset.last_used_at, now), exact: formatWhen(preset.last_used_at) },
     { label: "Created", value: formatWhen(preset.created_at) },
     { label: "Created by", value: preset.created_by },
     { label: "ID", value: preset.id, mono: true, copy: true },
@@ -99,9 +100,15 @@ export function serviceRows(preset, profile) {
 
 // ---- tags ----
 
+/** How the server finds the images of a branch: a service without one takes its image from a fallback branch. */
+export const BRANCH_NOTE =
+  "Seedpod uses the images of this branch, unless the profile sets another. A service with none gets an image from the profile's fallback branches.";
+
 /** The address the server asks for when a tag is held. It puts no organisation in front of the repository. */
 export function imageNote(repository, tag) {
-  const unsure = repository.includes("/") ? "" : " It has no organisation name, so it may not be found.";
+  const unsure = repository.includes("/")
+    ? ""
+    : " That address has no organisation name, so an image of your own organisation is not found there.";
   return `Seedpod asks for ghcr.io/${repository}:${tag}.${unsure}`;
 }
 
@@ -116,9 +123,9 @@ export function tagFields(profile, tags, stored = {}) {
   return { shown, dropped };
 }
 
-/** The held tags to send: trimmed, and only for services of the profile. */
-function keptTags(profile, tags) {
-  const names = new Set((profile?.services || []).map((service) => service.name));
+/** The held tags to send: trimmed, and only those that `tagFields` shows a field for. */
+function keptTags(profile, tags, stored) {
+  const names = new Set(tagFields(profile, tags, stored).shown.map((service) => service.name));
   return Object.fromEntries(
     Object.entries(tags)
       .map(([name, tag]) => [name, tag.trim()])
@@ -146,14 +153,14 @@ function ttlError(text) {
 }
 
 /** The errors of the fields, by field. `tags` holds those of the tag fields, by service. */
-export function checkForm(values, profile) {
+export function checkForm(values, profile, stored) {
   const errors = {};
   const name = values.name.trim();
   if (!name) errors.name = "Enter a name.";
   else if (name.length > 100) errors.name = "Use at most 100 characters.";
   if (!values.profile) errors.profile = "Choose a profile.";
   if (values.ttl.trim() && ttlError(values.ttl)) errors.ttl = ttlError(values.ttl);
-  const bad = Object.entries(keptTags(profile, values.tags)).filter(([, tag]) => !TAG.test(tag));
+  const bad = Object.entries(keptTags(profile, values.tags, stored)).filter(([, tag]) => !TAG.test(tag));
   if (bad.length) errors.tags = Object.fromEntries(bad.map(([service]) => [service, "This is not an image tag."]));
   return errors;
 }
@@ -188,7 +195,7 @@ export function changeBody(preset, values, profile) {
   changed("branch", "default_branch", values.branch.trim());
   changed("ttl", "default_ttl_hours", Number(values.ttl));
   if (profile) {
-    const tags = keptTags(profile, values.tags);
+    const tags = keptTags(profile, values.tags, was.tags);
     const sorted = (object) => JSON.stringify(Object.entries(object).sort());
     if (sorted(tags) !== sorted(was.tags)) body.service_overrides = overridesOf(tags);
   }
@@ -204,7 +211,8 @@ export const deployValues = (preset) => ({
   restore: false,
   mode: "specific",
   snapshot: "",
-  services: null, // all of the chosen snapshot
+  services: null, // the ones that are chosen for the person
+  replace: false,
   fromBranch: "",
   maxAge: "7",
 });
@@ -228,7 +236,7 @@ export function deployTarget(preset, branch, clusters) {
 
 const REJECTED = "If an image cannot be found, the deployment is rejected, but a new cluster is still created.";
 
-export function targetText(target, branch) {
+export function targetText(target, branch, held) {
   if (target.kind === "reuse") {
     return `This deploys to ${target.cluster.slug}, which is running for branch ${branch}. It replaces what runs there, and jobs run again. You cannot undo this.`;
   }
@@ -236,20 +244,21 @@ export function targetText(target, branch) {
     target.kind === "second"
       ? `${target.cluster.slug} is still being created for this branch and is not used, so Seedpod creates a second cluster.`
       : "Seedpod creates a new cluster.";
-  return `${first} It can cost money until it is destroyed. ${REJECTED}`;
+  return `${first} It can cost money until it is destroyed. ${REJECTED}${held ? " Held tags are not checked." : ""}`;
 }
 
 export const unknownTargetText = (message) =>
   `Seedpod could not check for a running cluster: ${sentence(message)} If there is one, this replaces what runs there. If not, it creates one, which can cost money.`;
 
-export function checkDeploy(values, { needsProvider, reuse, snapshot }) {
+export function checkDeploy(values, { needsProvider, reuse, mayOverwrite, snapshot, chosen = [] }) {
   const errors = {};
   if (needsProvider && !values.provider) errors.provider = "Choose a provider. The profile has none.";
   if (!reuse && ttlError(values.ttl)) errors.ttl = ttlError(values.ttl);
   if (values.restore && values.mode === "specific") {
     if (!snapshot) errors.snapshot = "Choose a snapshot.";
-    else if (values.services && !values.services.length) errors.services = "Choose at least one database.";
+    else if (!chosen.length) errors.services = "Choose at least one database.";
   }
+  if (values.restore && mayOverwrite && !values.replace) errors.replace = "Tick this to deploy with the data.";
   if (values.restore && values.mode === "latest" && values.maxAge.trim()) {
     const days = Number(values.maxAge);
     if (!(Number.isInteger(days) && days >= 1)) errors.maxAge = "Enter whole days, 1 or more, or nothing for any age.";
@@ -257,7 +266,7 @@ export function checkDeploy(values, { needsProvider, reuse, snapshot }) {
   return errors;
 }
 
-function restoreBody(values, snapshot) {
+function restoreBody(values, snapshot, chosen) {
   if (!values.restore) return null;
   if (values.mode === "latest") {
     return {
@@ -267,18 +276,18 @@ function restoreBody(values, snapshot) {
       },
     };
   }
-  const all = (snapshot?.services || []).map((service) => service.service_name);
-  const chosen = values.services || all;
-  return { restore_from_snapshot: values.snapshot, ...(chosen.length < all.length && { services: chosen }) };
+  // Without a list the server restores every database, also one that it has no command for.
+  const all = chosen.length === (snapshot?.services || []).length;
+  return { restore_from_snapshot: values.snapshot, ...(!all && { services: chosen }) };
 }
 
 /** A cluster that is used again keeps its own provider and time limit, so those are not sent. */
-export function deployBody(preset, values, { reuse, snapshot }) {
+export function deployBody(preset, values, { reuse, snapshot, chosen }) {
   return {
     branch: branchOf(preset, values),
     provider_override: (!reuse && values.provider) || null,
     ttl_hours: reuse ? null : Number(values.ttl),
-    data_initialization: restoreBody(values, snapshot),
+    data_initialization: restoreBody(values, snapshot, chosen),
   };
 }
 
@@ -296,5 +305,11 @@ export function deployOutcome(result) {
   return { id: result.deployment_id };
 }
 
-export const deleteText = (preset) =>
-  `The preset is removed. You cannot undo this. Its clusters and deployments stay, and a running cluster keeps running until its time ends. A new preset named ${preset.name} would deploy to that cluster again.`;
+export const deleteText = () => "You cannot undo this. Its clusters and deployments stay, and a running cluster keeps running until its time ends.";
+
+/** After a failure with no answer, or 500 and up, the server may have done some or all of it. */
+export const unsure = (failure) => !failure.status || failure.status >= 500;
+export const deployFailure = (failure) =>
+  unsure(failure)
+    ? `${sentence(failure.message)} Seedpod may have started it. Look in Deployments and Fleet before you try again.`
+    : failure.message;

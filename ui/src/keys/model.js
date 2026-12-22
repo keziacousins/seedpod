@@ -1,6 +1,6 @@
 /** What the API keys page shows, says and sends, with no IO. `now` is in ms. A key itself never comes in here. */
-import { formatAgo, formatWhen, minutesLeft } from "../lib/format.js";
-import { formatDuration, parseUTC } from "../lib/time-utils.js";
+import { formatAgo, formatLeft, formatWhen, minutesLeft, sentence } from "../lib/format.js";
+import { parseUTC } from "../lib/time-utils.js";
 
 export const day = (iso) => formatWhen(iso).split(",")[0];
 
@@ -18,8 +18,9 @@ export function expiryText(iso, now) {
   const minutes = minutesLeft(iso, now);
   if (minutes === null) return "Never";
   if (minutes <= 0) return `${day(iso)} (expired)`;
-  const left = formatDuration(minutes * 60).split(" ");
-  return `${day(iso)} (in ${left.slice(0, left[0].endsWith("d") ? 1 : 2).join(" ").replace(/ \d+s$/, "")})`;
+  // Days are rounded, so that a key for a year says 365d when it is new.
+  const left = minutes >= 1440 ? `${Math.round(minutes / 1440)}d` : formatLeft(minutes).replace("Under", "under");
+  return `${day(iso)} (in ${left})`;
 }
 
 export function keyRows(keys, now) {
@@ -56,22 +57,21 @@ export function adminStanding(key, keys) {
   return keys.some((other) => other.id !== key.id && usableAdmin(other)) ? "one" : "only";
 }
 
-export const NO_WAY_BACK =
-  "The server will not make a new admin key while the old one is stored, so only a change to its database can bring this back.";
+export const NO_WAY_BACK = "Only a change to the server's database can bring this back.";
 
 export function revokeText(key, standing) {
+  const stream = holds(key.permissions, "events:stream") ? " A live event stream that it has open now stays open." : "";
   if (standing === "only") {
-    return `This is the only key that can manage keys, so it is the one you are logged in with. After this nobody can create or revoke keys, and it cannot be undone. ${NO_WAY_BACK}`;
+    return `This is the only key that can manage keys, and you are logged in with it. After this nobody can create or revoke keys. Only a change to the server's database can undo it.${stream}`;
   }
   const refused = "Whatever uses this key is refused from its next request. This cannot be undone.";
   if (standing === "one") {
-    return `${refused} If you are logged in with it, you are logged out at once: Seedpod does not say which key you use.`;
+    return `${refused} If you are logged in with it, you are logged out at once: Seedpod does not say which key you use.${stream}`;
   }
   if (standing === "unknown") {
-    return `${refused} The other keys could not be read, so this may be your own key, or the last one that can manage keys.`;
+    return `${refused} The other keys could not be read, so this may be your own key, or the last one that can manage keys.${stream}`;
   }
-  const stream = key.permissions.some((p) => p === "*" || p === "events:stream");
-  return stream ? `${refused} A live event stream that it has open now stays open.` : refused;
+  return `${refused}${stream}`;
 }
 
 // ---- permissions ----
@@ -85,7 +85,7 @@ const TRUER = {
 };
 
 export function describePermission(permission, descriptions, environment = "all") {
-  if (permission === "*" && environment !== "all") return `Everything in ${environment}. Not keys or config`;
+  if (permission === "*" && environment !== "all") return `Everything in ${environment}, and reading the config. Not keys.`;
   return TRUER[permission] || descriptions?.[permission] || "";
 }
 
@@ -110,10 +110,11 @@ const POWERS = [
   ["secrets:read", "read secret values"],
   ["kubeconfig:read", "take admin access to clusters"],
   ["clusters:delete", "destroy clusters"],
-  ["instances:delete", "destroy its own instances", true],
   ["snapshots:delete", "delete snapshots"],
   ["secrets:delete", "delete secrets"],
   ["secrets:create", "change secret values"],
+  ["snapshots:create", "replace a cluster's data with a snapshot"],
+  ["deployments:create", "start clusters, which cost money"],
 ];
 
 const list = (words) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0]);
@@ -125,11 +126,21 @@ export function powerText(granted, environment) {
       ? "A key with * can do everything: read secret values, destroy clusters, and create or revoke keys."
       : `A key with * can do everything in ${environment}: read its secret values and destroy its clusters.`;
   }
-  const found = POWERS.filter(([permission, , minor]) => !minor && holds(granted, permission)).map(([, words]) => words);
+  const found = POWERS.filter(([permission]) => holds(granted, permission)).map(([, words]) => words);
   return found.length ? `This key can ${list(found)}.` : "";
 }
 
 // ---- forms ----
+
+/** The server may have done it: no answer came, or one that does not say. */
+export const unsure = (failure) => !failure.status || failure.status >= 500;
+
+export const MAYBE_MADE = "No answer came. The key may have been made. Check the list, and revoke it if it is there.";
+
+/** For a change to a key whose dialog or form is gone, or whose answer did not come. */
+export function failureText(failure, { failed, maybe }) {
+  return unsure(failure) ? `No answer came. ${maybe}` : `${failed}: ${sentence(failure.message)}`;
+}
 
 export const EXPIRIES = [
   { value: "720", label: "30 days" },

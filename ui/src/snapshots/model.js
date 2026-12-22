@@ -67,6 +67,9 @@ export function clusterOptions(clusters = []) {
 
 export const restorable = (service) => RESTORABLE.includes(service.persistence_type);
 
+/** The databases that are chosen when a restore form opens. */
+export const defaultServices = (services = []) => services.filter(restorable).map((service) => service.service_name);
+
 export const serviceOptions = (services = []) =>
   services.map((service) => ({
     value: service.service_name,
@@ -100,7 +103,7 @@ export function failedText({ services_restored: restored = [], services_failed: 
   if (!error && failed.length) parts.push(`No running pod or no stored file was found for ${list(failed)}.`);
   if (restored.length) parts.push(`Restored: ${list(restored)}.`);
   if (left.length) parts.push(`Not restored: ${list(left)}.`);
-  if (error) parts.push("The database that failed may be half restored.");
+  if (error) parts.push("If a database had started, it may be half restored.");
   return parts.join(" ");
 }
 
@@ -114,5 +117,5 @@ export function deleteText(snapshot, source) {
   const only = sourceNote(source)
     ? ` ${snapshot.source_cluster_slug} is ${sourceNote(source).toLowerCase()}, so this may be the only copy of its data.`
     : "";
-  return `This deletes the snapshot and its stored database copies, and you cannot undo it.${only} Seedpod does not check whether it is in use, so a restore or deployment that still needs it will fail.`;
+  return `This deletes the snapshot and its stored database copies, and you cannot undo it.${only} A restore or deployment that still needs it will fail.`;
 }

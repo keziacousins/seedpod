@@ -94,6 +94,17 @@ test.describe("the list", () => {
   });
 });
 
+test.describe("the list at 1280", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("fits without a sideways scroll", async ({ page }) => {
+    await open(page);
+    const out = await page.locator(".sp-table-scroll").evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(out).toBeLessThanOrEqual(0);
+    await expect(row(page, DEV).locator("[title*=',']").last()).toHaveAttribute("title", /\d{4}, \d\d:\d\d/);
+  });
+});
+
 test.describe("the panel", () => {
   test("has the facts and every service, after a reload too", async ({ page }) => {
     await open(page, "/presets/1");
@@ -105,6 +116,8 @@ test.describe("the panel", () => {
     await expect(fact(page, "Default branch")).toHaveText("main");
     await expect(fact(page, "Time to live")).toHaveText("8h");
     await expect(fact(page, "Used")).toHaveText("14 times");
+    await expect(fact(page, "Last used").locator("span")).toHaveAttribute("title", /\d{4}, \d\d:\d\d/);
+    await expect(page.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
     await expect(fact(page, "Created by")).toHaveText("sam");
     await expect(fact(page, "ID")).toContainText("1");
     await expect(service(page, "keycloak")).toContainText("Held at 26.0");
@@ -163,7 +176,7 @@ test.describe("create", () => {
     await expect(form(page).locator("datalist option[value='1.4.0']")).toBeAttached();
     expect(requests("GET /api/registry/tags/exampleco-api?limit=50")).toBe(1);
     await field(form(page), tagLabel("api")).fill("1.4.0");
-    await expect(form(page).getByText("Seedpod asks for ghcr.io/exampleco-api:1.4.0. It has no organisation name")).toBeVisible();
+    await expect(form(page).getByText("Seedpod asks for ghcr.io/exampleco-api:1.4.0. That address has no organisation name")).toBeVisible();
     await expectOneFilledButton(page);
     await expectAxeClean(page);
 
@@ -235,9 +248,9 @@ test.describe("create", () => {
 
 test.describe("tags the registry cannot list", () => {
   const cases = [
-    [{ status: 503, detail: "GHCR service not available -- GITHUB_TOKEN is not configured" }, "GITHUB_TOKEN is not configured"],
+    [{ status: 503, detail: "GHCR service not available -- GITHUB_TOKEN is not configured" }, "GITHUB_TOKEN is not configured. Type a tag."],
     [500, "the registry refused or did not answer."],
-    [{ status: 403, detail: "No permission" }, "Tags could not be read: No permission"],
+    [{ status: 403, detail: "No permission" }, "Tags could not be read: No permission. Type a tag."],
   ];
   for (const [fail, text] of cases) {
     test(`says why and takes a typed tag (${fail.status || fail})`, async ({ page }) => {
@@ -338,11 +351,63 @@ test.describe("edit", () => {
   });
 });
 
+test.describe("left while saving", () => {
+  test("a change is a notice and moves nobody", async ({ page }) => {
+    await open(page, "/presets");
+    await row(page, DEV).getByRole("link", { name: DEV }).click();
+    let release;
+    const held = new Promise((done) => (release = done));
+    await page.route("**/api/presets/1", async (route) => {
+      if (route.request().method() !== "PUT") return route.fallback();
+      await held;
+      return route.fulfill({ status: 500, json: { detail: "Made to fail" } });
+    });
+    await press(page, "Edit");
+    await field(form(page), "Name").fill("Other");
+    await press(form(page), "Save preset");
+    await page.goBack();
+    await expect(form(page)).toBeHidden();
+    release();
+    await expect(notice(page)).toContainText("Preset Other may not have been saved: Made to fail");
+    expect(urlOf(page)).toBe("/presets");
+  });
+
+  test("a new preset is a notice and is not opened", async ({ page }) => {
+    await open(page, "/presets");
+    let release;
+    const held = new Promise((done) => (release = done));
+    await page.route("**/api/presets", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await held;
+      await route.fulfill({ status: 201, json: { id: "9", name: "Late" } });
+    });
+    await press(page, "Create preset");
+    await field(form(page), "Name").fill("Late");
+    await field(form(page), "Deployment profile").selectOption("exampleco-web-2");
+    await press(form(page), "Create preset");
+    // Another section, without a load of the page.
+    await page.evaluate(() => document.querySelector('a[href="/keys"]').click());
+    await expect(form(page)).toBeHidden();
+    release();
+    await expect(notice(page)).toContainText("Created preset Late.");
+    expect(urlOf(page)).toBe("/keys");
+  });
+});
+
 test.describe("delete", () => {
+  test("wraps a long name without spaces", async ({ page }) => {
+    await openForm(page, "Edit");
+    await field(form(page), "Name").fill("n".repeat(100));
+    await press(form(page), "Save preset");
+    await press(page, "Delete");
+    const out = await dialog(page).evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(out).toBeLessThanOrEqual(0);
+  });
+
   test("asks, says what stays, and returns to the list", async ({ page }) => {
     await openForm(page, "Delete");
     await expect(dialog(page)).toContainText(`Delete ${DEV}?`);
-    await expect(dialog(page)).toContainText("a running cluster keeps running");
+    await expect(dialog(page)).toContainText("Its clusters and deployments stay, and a running cluster keeps running until its time ends.");
     await expect(dialog(page).getByRole("button", { name: "Cancel" })).toBeFocused();
     await expectOneFilledButton(page);
     await expectAxeClean(page);
@@ -374,6 +439,7 @@ test.describe("deploy", () => {
     await expect(form(page)).toContainText("Seedpod creates a new cluster. It can cost money");
     await expect(form(page)).toContainText("a new cluster is still created");
     await expect(form(page)).toContainText("This preset holds keycloak at 26.0. Seedpod asks for ghcr.io/keycloak:26.0.");
+    await expect(form(page)).toContainText("Held tags are not checked.");
     await expect(field(form(page), "Branch")).toHaveValue("main");
     await expect(field(form(page), "Time to live, in hours")).toHaveValue("8");
     await expect(field(form(page), "Provider")).toContainText("digitalocean (from the preset)");
@@ -398,9 +464,9 @@ test.describe("deploy", () => {
     await expect(field(form(page), "Provider")).toBeDisabled();
     await expect(field(form(page), "Time to live, in hours")).toBeDisabled();
     // Another branch has no cluster.
-    await field(form(page), "Branch").fill("dev");
+    await form(page).getByRole("textbox", { name: "Branch", exact: true }).fill("dev");
     await expect(form(page)).toContainText("Seedpod creates a new cluster.");
-    await field(form(page), "Branch").fill("main");
+    await form(page).getByRole("textbox", { name: "Branch", exact: true }).fill("main");
     const body = sent(page, "POST");
     await press(form(page), "Deploy");
     expect(await body).toEqual({ branch: "main", provider_override: null, ttl_hours: null, data_initialization: null });
@@ -462,7 +528,7 @@ test.describe("deploy", () => {
     await expect(page).toHaveURL(/\/deployments\/e91a5c3d$/);
   });
 
-  for (const status of [400, 403, 404, 422, 500]) {
+  for (const status of [400, 403, 404, 422]) {
     test(`shows a ${status} and keeps what was typed`, async ({ page }) => {
       await openForm(page, "Deploy", "/presets/1", { before: { fail: { "POST /api/presets/*": status } } });
       await field(form(page), "Branch").fill("feat/x");
@@ -471,6 +537,108 @@ test.describe("deploy", () => {
       await expect(field(form(page), "Branch")).toHaveValue("feat/x");
     });
   }
+
+  for (const [what, respond] of [
+    ["a 500", (route) => route.fulfill({ status: 500, json: { detail: "Made to fail" } })],
+    ["no answer", (route) => route.abort()],
+  ]) {
+    test(`after ${what}, says it may have started and reads the clusters and runs again`, async ({ page }) => {
+      await open(page, "/presets/1", { before: change("dev-stack") });
+      await page.route("**/api/presets/1/deploy", respond);
+      await press(page, "Deploy");
+      await expect(form(page)).toContainText("This deploys to dev-stack");
+      const requests = watchRequests(page);
+      await form(page).getByRole("textbox", { name: "Branch", exact: true }).fill("main");
+      await press(form(page), "Deploy");
+      await expect(form(page).getByRole("alert")).toContainText(
+        "Seedpod may have started it. Look in Deployments and Fleet before you try again.",
+      );
+      await expect.poll(() => requests("GET /api/clusters")).toBeGreaterThan(0);
+      await expect.poll(() => requests("GET /api/workflows")).toBeGreaterThan(0);
+    });
+  }
+
+  for (const [what, answer, text] of [
+    ["a success", { status: 200, json: { status: "queued", deployment_id: "d1", cluster_id: "c1" } }, `Started a deployment of ${DEV}.`],
+    ["a failure", { status: 403, json: { detail: "No permission" } }, `Deploy of ${DEV}: No permission`],
+  ]) {
+    test(`left while sending, ${what} is a notice and moves nobody`, async ({ page }) => {
+      await open(page, "/presets");
+      await row(page, DEV).getByRole("link", { name: DEV }).click();
+      let release;
+      const held = new Promise((done) => (release = done));
+      await page.route("**/api/presets/1/deploy", async (route) => {
+        await held;
+        await route.fulfill(answer);
+      });
+      await press(page, "Deploy");
+      await press(form(page), "Deploy");
+      await expect(form(page).getByRole("button", { name: "Deploying" })).toBeVisible();
+      await page.goBack();
+      await expect(form(page)).toBeHidden();
+      release();
+      await expect(notice(page)).toContainText(text);
+      expect(urlOf(page)).toBe("/presets");
+    });
+  }
+
+  test("asks for a tick before a restore overwrites a running cluster, and unticks it for another", async ({ page }) => {
+    await openForm(page, "Deploy", "/presets/1", { before: change("dev-stack") });
+    await field(form(page), "Start with data from a snapshot").check();
+    await field(form(page), "The latest one that matches").check();
+    await press(form(page), "Deploy");
+    await expect(form(page).getByText("Tick this to deploy with the data.")).toBeVisible();
+    await field(form(page), "Replace the data in dev-stack").check();
+    await form(page).getByRole("textbox", { name: "Branch", exact: true }).fill("dev");
+    await expect(field(form(page), /^Replace the data/)).toHaveCount(0);
+    await form(page).getByRole("textbox", { name: "Branch", exact: true }).fill("main");
+    await expect(field(form(page), "Replace the data in dev-stack")).not.toBeChecked();
+    await field(form(page), "Replace the data in dev-stack").check();
+    await expectAxeClean(page);
+    const body = sent(page, "POST");
+    await press(form(page), "Deploy");
+    expect((await body).data_initialization).toEqual({ restore_from_latest: { branch: null, max_age_days: 7 } });
+  });
+
+  test("asks for the tick also when the clusters cannot be read", async ({ page }) => {
+    await openForm(page, "Deploy", "/presets/1", { before: { fail: { "/api/clusters": 500 } } });
+    await field(form(page), "Start with data from a snapshot").check();
+    await expect(field(form(page), "Replace the data in a cluster that is running")).toBeVisible();
+    await expect(form(page)).toContainText("If this deploys to a running cluster: Tables that are in the snapshot");
+  });
+
+  test("does not offer a database that has no restore command, and then names the others", async ({ page }) => {
+    const databases = ["postgres", "cache"].map((name) => ({
+      service_name: name,
+      persistence_type: name === "cache" ? "redis" : name,
+      size_bytes: 1024,
+    }));
+    await page.route("**/api/snapshots", (route) =>
+      route.fulfill({ json: { snapshots: [{ id: "r1", name: "mixed", branch: "main", total_size_bytes: 2048, services: databases }] } }),
+    );
+    await openForm(page, "Deploy");
+    await field(form(page), "Start with data from a snapshot").check();
+    await field(form(page), "Which snapshot").selectOption("r1");
+    await expect(field(form(page), "cache")).toBeDisabled();
+    await expect(field(form(page), "cache")).not.toBeChecked();
+    const body = sent(page, "POST");
+    await press(form(page), "Deploy");
+    expect((await body).data_initialization).toEqual({ restore_from_snapshot: "r1", services: ["postgres"] });
+  });
+
+  test("shows an error for a time that is not a number", async ({ page }) => {
+    await openForm(page, "Deploy");
+    await field(form(page), "Time to live, in hours").fill("1e");
+    await press(form(page), "Deploy");
+    await expect(form(page).getByText("Enter whole hours, from 1 to 168.")).toBeVisible();
+    await press(form(page), "Cancel");
+    await press(page, "Edit");
+    await field(form(page), "Time to live, in hours (optional)").fill("1e");
+    const requests = watchRequests(page);
+    await press(form(page), "Save preset");
+    await expect(form(page).getByText("Enter whole hours, from 1 to 168.")).toBeVisible();
+    expect(requests("PUT /api/presets/1")).toBe(0);
+  });
 
   test("asks for a provider when the preset and the profile have none", async ({ page }) => {
     await page.route("**/api/registry/profiles", async (route) => {

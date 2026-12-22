@@ -151,6 +151,22 @@ test.describe("delete", () => {
     await expect(rows(page)).toHaveCount(3);
   });
 
+  for (const [name, fail] of [
+    ["a 500", (page) => page.route("**/api/snapshots/s1", (r) => (r.request().method() === "DELETE" ? r.fulfill({ status: 500, json: { detail: "Broken" } }) : r.fallback()))],
+    ["no answer", (page) => page.route("**/api/snapshots/s1", (r) => (r.request().method() === "DELETE" ? r.abort() : r.fallback()))],
+  ]) {
+    test(`${name} says that it may have been deleted, and reads the list again`, async ({ page }) => {
+      await fail(page);
+      await openApp(page, "/snapshots/s1");
+      await expect(rows(page)).toHaveCount(4);
+      const requests = watchRequests(page);
+      await panel(page, "staging-1220").getByRole("button", { name: "Delete" }).click();
+      await dialog(page).getByRole("button", { name: "Delete snapshot" }).click();
+      await expect(dialog(page).getByRole("alert")).toContainText("The snapshot may have been deleted.");
+      await expect.poll(() => requests("GET /api/snapshots")).toBe(1);
+    });
+  }
+
   test("a refusal stays in the dialog", async ({ page }) => {
     await openApp(page, "/snapshots/s1", {
       before: { fail: { "DELETE /api/snapshots/s1": { status: 403, detail: "Missing permission snapshots:delete" } } },
@@ -237,6 +253,19 @@ test.describe("create", () => {
 });
 
 test.describe("restore", () => {
+  test("an error with nothing started does not claim a half restore", async ({ page }) => {
+    await page.route("**/api/snapshots/s1/restore", (request) =>
+      request.fulfill({ json: { success: false, services_restored: [], services_failed: [], error: "target cluster has no kubeconfig yet" } }),
+    );
+    await openApp(page, "/snapshots/s1");
+    await openRestore(page);
+    await fillRestore(page);
+    await form(page).getByRole("button", { name: "Restore", exact: true }).click();
+    await expect(form(page).getByRole("alert")).toHaveText(
+      "target cluster has no kubeconfig yet. Not restored: postgres, keycloak. If a database had started, it may be half restored.",
+    );
+  });
+
   test("names the target, asks for the tick, and reports success", async ({ page }) => {
     await openApp(page, "/snapshots/s1", { before: { delay: { "POST /api/snapshots/s1/restore": 800 } } });
     await openRestore(page);

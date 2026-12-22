@@ -6,6 +6,7 @@ import {
   createBody,
   deleteText,
   deployBody,
+  deployFailure,
   deployOutcome,
   deployTarget,
   deployValues,
@@ -42,6 +43,7 @@ const PRESET = {
   last_used_at: null,
   use_count: 0,
 };
+const values1e = deployValues(PRESET);
 const facts = (preset, profile) => Object.fromEntries(presetFacts(preset, profile, NOW).map((f) => [f.label, f.value]));
 
 describe("what is shown", () => {
@@ -86,7 +88,7 @@ describe("what is shown", () => {
 describe("tags", () => {
   it("says the address the server asks for, and when it has no organisation", () => {
     expect(imageNote("exampleco/web", "1")).toBe("Seedpod asks for ghcr.io/exampleco/web:1.");
-    expect(imageNote("exampleco-api", "1")).toContain("ghcr.io/exampleco-api:1. It has no organisation name");
+    expect(imageNote("exampleco-api", "1")).toContain("ghcr.io/exampleco-api:1. That address has no organisation name");
   });
 
   it("offers an external image only when a tag is held for it already", () => {
@@ -115,6 +117,23 @@ describe("create and change", () => {
     for (const ttl of ["0", "169", "1.5", "-1"]) expect(checkForm({ ...formValues(PRESET), ttl }, PROFILE).ttl).toContain("168");
     expect(checkForm({ ...formValues(PRESET), tags: { api: "a b" } }, PROFILE).tags).toEqual({ api: "This is not an image tag." });
     expect(checkForm(formValues(PRESET), PROFILE)).toEqual({});
+  });
+
+  it("keeps exactly the tags that have a field", () => {
+    const external = { services: [service("api", "exampleco-api", true), service("web", "exampleco/web")] };
+    const values = { ...formValues(), tags: { api: "1", web: "2" } };
+    expect(tagFields(external, values.tags).dropped).toEqual([["api", "1"]]);
+    expect(createBody(values, external).service_overrides).toEqual({ web: { tag: "2" } });
+    // One that is stored already has a field, and stays.
+    const preset = { ...PRESET, service_overrides: { api: { tag: "1" } } };
+    expect(tagFields(external, { api: "1" }, { api: "1" }).dropped).toEqual([]);
+    expect(changeBody(preset, formValues(preset), external)).toEqual({});
+  });
+
+  it("refuses a time that is not a number, and does not take it for the default", () => {
+    expect(checkForm({ ...formValues(PRESET), ttl: "1e" }, PROFILE).ttl).toContain("168");
+    expect(checkDeploy({ ...values1e, ttl: "1e" }, {}).ttl).toBeTruthy();
+    expect(checkDeploy({ ...values1e, restore: true, mode: "latest", maxAge: "1e" }, {}).maxAge).toBeTruthy();
   });
 
   it("creates with null for what is left empty", () => {
@@ -192,8 +211,23 @@ describe("deploy", () => {
     });
     expect(checkDeploy({ ...values, ttl: "" }, { reuse: cluster("active") })).toEqual({});
     expect(checkDeploy({ ...values, restore: true }, {})).toEqual({ snapshot: "Choose a snapshot." });
-    expect(checkDeploy({ ...values, restore: true, services: [] }, { snapshot: {} }).services).toBeTruthy();
+    expect(checkDeploy({ ...values, restore: true }, { snapshot: {}, chosen: [] }).services).toBeTruthy();
     expect(checkDeploy({ ...values, restore: true, mode: "latest", maxAge: "0" }, {}).maxAge).toBeTruthy();
+  });
+
+  it("asks for a tick before a restore may overwrite, and only then", () => {
+    const restoring = { ...values, restore: true, mode: "latest" };
+    expect(checkDeploy(restoring, { mayOverwrite: true }).replace).toBeTruthy();
+    expect(checkDeploy({ ...restoring, replace: true }, { mayOverwrite: true })).toEqual({});
+    expect(checkDeploy(restoring, {})).toEqual({});
+    expect(checkDeploy(values, { mayOverwrite: true })).toEqual({});
+  });
+
+  it("says that it may have started only when the server cannot say", () => {
+    expect(deployFailure({ message: "No", status: 400 })).toBe("No");
+    for (const status of [undefined, 500, 502]) {
+      expect(deployFailure({ message: "Lost", status })).toContain("Lost. Seedpod may have started it.");
+    }
   });
 
   it("sends the branch, provider and time, but not to a cluster that keeps its own", () => {
@@ -207,11 +241,12 @@ describe("deploy", () => {
     expect(deployBody(PRESET, chosen, { reuse: cluster("active") })).toMatchObject({ provider_override: null, ttl_hours: null });
   });
 
-  it("asks for a snapshot, its databases only when not all, or the latest one", () => {
+  it("asks for a snapshot, its databases unless all are chosen, or the latest one", () => {
     const snapshot = { services: [{ service_name: "a" }, { service_name: "b" }] };
-    const restore = (more) => deployBody(PRESET, { ...values, restore: true, snapshot: "s1", ...more }, { snapshot }).data_initialization;
+    const restore = (more, chosen = ["a", "b"]) =>
+      deployBody(PRESET, { ...values, restore: true, snapshot: "s1", ...more }, { snapshot, chosen }).data_initialization;
     expect(restore({})).toEqual({ restore_from_snapshot: "s1" });
-    expect(restore({ services: ["a"] })).toEqual({ restore_from_snapshot: "s1", services: ["a"] });
+    expect(restore({}, ["a"])).toEqual({ restore_from_snapshot: "s1", services: ["a"] });
     expect(restore({ mode: "latest", fromBranch: "", maxAge: "" })).toEqual({
       restore_from_latest: { branch: null, max_age_days: null },
     });
@@ -224,7 +259,7 @@ describe("deploy", () => {
     expect(deployOutcome({ ...rejected, cluster_id: null }).failure).toContain("Nothing was made");
   });
 
-  it("says that deleting leaves the clusters", () => {
-    expect(deleteText(PRESET)).toContain("keeps running until its time ends");
+  it("says what deleting leaves", () => {
+    expect(deleteText()).toBe("You cannot undo this. Its clusters and deployments stay, and a running cluster keeps running until its time ends.");
   });
 });

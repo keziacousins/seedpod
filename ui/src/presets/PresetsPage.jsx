@@ -35,10 +35,8 @@ export function PresetsPage({ route }) {
           <PresetForm
             data={data}
             onClose={() => setCreating(false)}
-            onSaved={(made) => {
-              data.reload();
-              go(links.preset(made.id));
-            }}
+            onSaved={data.reload}
+            onOpen={(made) => go(links.preset(made.id))}
           />
         </Overlay>
       )}

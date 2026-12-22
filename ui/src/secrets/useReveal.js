@@ -25,7 +25,8 @@ export function useReveal(environment, name, version) {
       );
       if (turn.current === mine) setState({ version, shown: answer.value, busy: false, error: "" });
     } catch (failure) {
-      if (turn.current === mine) setState({ version, shown: null, busy: false, error: failure.message });
+      const error = failure.status === 404 ? "There is no secret with this name any more." : failure.message;
+      if (turn.current === mine) setState({ version, shown: null, busy: false, error });
     }
   };
 

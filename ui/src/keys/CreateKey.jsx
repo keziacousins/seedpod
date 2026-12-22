@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import { Banner, Button, CheckField, FormPanel, SelectField, TextArea, TextField } from "../kit/index.js";
 import { apiClient } from "../lib/api-client.js";
 import { environmentLabel } from "../lib/environments.js";
@@ -8,23 +8,29 @@ import { useSend } from "../lib/useSend.js";
 import { Overlay } from "../shell/Shell.jsx";
 import {
   EXPIRIES,
+  MAYBE_MADE,
   coveredBy,
   createBody,
   createErrors,
   describePermission,
   powerText,
   unavailable,
+  unsure,
 } from "./model.js";
 
 const EMPTY = { username: "", environment: "all", expires: "8760", description: "", permissions: [] };
 
-export function CreateKey({ keys, onBusy, onClose, onDone }) {
+export function CreateKey({ keys, onBusy, onClose, onUnsure, onDone }) {
   const catalog = useResource("/api/permissions");
   const environments = useResource("/api/environments");
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState({});
   const { busy, error, send } = useSend(onDone);
-  useEffect(() => onBusy(busy), [busy]);
+  // The page is held while the key is on its way, and no longer than this form lives.
+  useLayoutEffect(() => {
+    onBusy(busy);
+    return () => onBusy(false);
+  }, [busy]);
 
   const set = (part) => {
     setForm({ ...form, ...part });
@@ -38,7 +44,16 @@ export function CreateKey({ keys, onBusy, onClose, onDone }) {
   const submit = () => {
     const next = createErrors(sent);
     setErrors(next);
-    if (!Object.values(next).some(Boolean)) send(() => apiClient.post("/api/keys", sent));
+    if (!Object.values(next).some(Boolean)) send(create);
+  };
+  const create = async () => {
+    try {
+      return await apiClient.post("/api/keys", sent);
+    } catch (failure) {
+      if (!unsure(failure)) throw failure;
+      onUnsure();
+      throw new Error(MAYBE_MADE);
+    }
   };
   const choose = (category, chosen) =>
     set({ permissions: [...permissions.filter((name) => !category.includes(name)), ...chosen] });
@@ -90,6 +105,11 @@ export function CreateKey({ keys, onBusy, onClose, onDone }) {
             action={<Button onClick={catalog.reload}>Try again</Button>}
           />
         )}
+        {power && (
+          <div class="sp-stay">
+            <Banner tone="warn" title="A powerful key" text={power} />
+          </div>
+        )}
         {Object.entries(catalog.data?.categories || {}).map(([title, names], index) => (
           <CheckField
             key={title}
@@ -108,7 +128,6 @@ export function CreateKey({ keys, onBusy, onClose, onDone }) {
             }))}
           />
         ))}
-        {power && <Banner tone="warn" title="A powerful key" text={power} />}
       </FormPanel>
     </Overlay>
   );

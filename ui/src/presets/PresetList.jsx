@@ -4,21 +4,29 @@ import { listUrl, presetUrl } from "./routes.js";
 
 const text = (key, label, width, more) => ({ key, label, kind: "text", width, ...more });
 
+// Together they fit beside the nav at 1280 px.
 const COLUMNS = [
-  { key: "name", label: "Preset", kind: "name", width: 260 },
-  text("profile", "Profile", 220, {
+  { key: "name", label: "Preset", kind: "name", width: 220 },
+  text("profile", "Profile", 180, {
     render: (row) => (
       <a class="sp-table-link sp-clip" href={`/config/profiles/${encodeURIComponent(row.profile)}`} title={row.profile}>
         {row.profile}
       </a>
     ),
   }),
-  text("environment", "Environment", 130),
-  { key: "branch", label: "Default branch", kind: "mono", width: 140 },
-  text("provider", "Provider", 130),
+  text("environment", "Environment", 120),
+  { key: "branch", label: "Default branch", kind: "mono", width: 130 },
+  text("provider", "Provider", 120),
   text("ttl", "Time to live", 110, { sortValue: (row) => row.hours }),
-  text("uses", "Uses", 80),
-  text("used", "Last used", 110, { sortValue: (row) => row.usedAt }),
+  text("uses", "Uses", 70),
+  text("used", "Last used", 100, {
+    sortValue: (row) => row.usedAt,
+    render: (row) => (
+      <div class="sp-clip" title={row.usedExact || undefined}>
+        {row.used}
+      </div>
+    ),
+  }),
 ];
 
 /** The first level of the page. The filter and the sort are in the URL (L8), and replace it. */

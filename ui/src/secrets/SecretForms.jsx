@@ -3,12 +3,32 @@ import { ConfirmDialog, FormPanel, SelectField, TextArea, TextField } from "../k
 import { apiClient } from "../lib/api-client.js";
 import { environmentLabel } from "../lib/environments.js";
 import { sentence } from "../lib/format.js";
+import { useMounted } from "../lib/useMounted.js";
 import { useSend } from "../lib/useSend.js";
 import { useNotify } from "../shell/context.js";
 import { Overlay } from "../shell/Shell.jsx";
-import { changeText, deleteText, nameError } from "./model.js";
+import { changeText, deleteText, failureText, nameError, unsure } from "./model.js";
 
 const put = (environment, key_name, value) => apiClient.post("/api/secrets", { environment, key_name, value });
+
+/**
+ * For one change to a secret: a failure is shown in the form or dialog; if that is gone by then, it is a notice. After no
+ * answer the list is read again, since it may have been done.
+ */
+function useChange() {
+  const notify = useNotify();
+  const mounted = useMounted();
+  return async (request, words, onUnsure) => {
+    try {
+      return await request();
+    } catch (failure) {
+      const text = failureText(failure, words);
+      if (unsure(failure)) onUnsure();
+      if (!mounted.current) notify(text);
+      throw unsure(failure) ? new Error(text) : failure;
+    }
+  };
+}
 
 const ValueField = (props) => (
   <TextArea label="Value" mono rows={5} autocomplete="off" spellcheck={false} {...props} />
@@ -18,11 +38,12 @@ const ValueField = (props) => (
  * Add a secret. The server replaces a secret of the same name without a word, so the list is read first. When it cannot
  * be read, that is said, and only a second press sends.
  */
-export function AddSecret({ environment, environments, onClose, onDone }) {
+export function AddSecret({ environment, environments, onClose, onUnsure, onDone }) {
   const [form, setForm] = useState({ environment: environment || "", name: "", value: "" });
   const [errors, setErrors] = useState({});
   const [unchecked, setUnchecked] = useState("");
   const { busy, error, send } = useSend((name) => onDone(name, form.environment));
+  const change = useChange();
   const set = (part) => {
     setForm({ ...form, ...part });
     setErrors({});
@@ -56,7 +77,11 @@ export function AddSecret({ environment, environments, onClose, onDone }) {
           throw new Error("Nothing was added.");
         }
       }
-      await put(where, name, form.value);
+      await change(
+        () => put(where, name, form.value),
+        { failed: `Could not add ${name}`, maybe: `${name} may have been added to ${where}.` },
+        () => onUnsure(where),
+      );
       return name;
     });
   };
@@ -110,8 +135,9 @@ export function AddSecret({ environment, environments, onClose, onDone }) {
 }
 
 /** The new value. The old one is not read for it: that would be a reveal nobody asked for. */
-export function ChangeValue({ environment, name, onClose, onDone }) {
+export function ChangeValue({ environment, name, onClose, onUnsure, onDone }) {
   const notify = useNotify();
+  const change = useChange();
   const [value, setValue] = useState("");
   const [missing, setMissing] = useState("");
   const { busy, error, send } = useSend(() => {
@@ -131,7 +157,15 @@ export function ChangeValue({ environment, name, onClose, onDone }) {
         dirty={Boolean(value)}
         onSubmit={() => {
           if (!value) setMissing("Give a value.");
-          else send(() => put(environment, name, value));
+          else {
+            send(() =>
+              change(
+                () => put(environment, name, value),
+                { failed: `Could not change the value of ${name}`, maybe: `The value of ${name} may have been changed.` },
+                onUnsure,
+              ),
+            );
+          }
         }}
         onClose={onClose}
       >
@@ -148,8 +182,9 @@ export function ChangeValue({ environment, name, onClose, onDone }) {
   );
 }
 
-export function DeleteSecret({ environment, name, onClose, onDone }) {
+export function DeleteSecret({ environment, name, onClose, onUnsure, onDone }) {
   const notify = useNotify();
+  const change = useChange();
   const { busy, error, send } = useSend(() => {
     onClose();
     onDone();
@@ -166,7 +201,13 @@ export function DeleteSecret({ environment, name, onClose, onDone }) {
         busy={busy}
         error={error}
         onConfirm={() =>
-          send(() => apiClient.delete(`/api/secrets/${encodeURIComponent(environment)}/${encodeURIComponent(name)}`))
+          send(() =>
+            change(
+              () => apiClient.delete(`/api/secrets/${encodeURIComponent(environment)}/${encodeURIComponent(name)}`),
+              { failed: `Could not delete ${name}`, maybe: `${name} may have been deleted.` },
+              onUnsure,
+            ),
+          )
         }
         onClose={onClose}
       />

@@ -2,6 +2,7 @@ import { route as go } from "preact-router";
 import { useState } from "preact/hooks";
 import { Banner, Button, Facts, Panel, useSlow } from "../kit/index.js";
 import { useMinute } from "../lib/useMinute.js";
+import { useMounted } from "../lib/useMounted.js";
 import { useResource } from "../lib/useResource.js";
 import { DeleteSecret, ChangeValue } from "./SecretForms.jsx";
 import { secretRows, unreachable } from "./model.js";
@@ -20,6 +21,7 @@ export function SecretPanel({ environment, name, back, reload }) {
   // A value that was changed since it was shown is not shown any more.
   const value = useReveal(environment, name, row?.changedAt);
   const stuck = unreachable(name);
+  const mounted = useMounted();
 
   const changed = () => {
     value.hide();
@@ -89,16 +91,24 @@ export function SecretPanel({ environment, name, back, reload }) {
         )}
       </Panel>
       {asking === "change" && (
-        <ChangeValue environment={environment} name={name} onClose={() => setAsking(null)} onDone={changed} />
+        <ChangeValue
+          environment={environment}
+          name={name}
+          onClose={() => setAsking(null)}
+          onUnsure={changed}
+          onDone={changed}
+        />
       )}
       {asking === "delete" && (
         <DeleteSecret
           environment={environment}
           name={name}
           onClose={() => setAsking(null)}
+          onUnsure={changed}
           onDone={() => {
             reload();
-            go(back);
+            // Not if the panel was left while it was sent.
+            if (mounted.current) go(back);
           }}
         />
       )}

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
 import { FormPanel, SelectField, TextArea, TextField, useSlow } from "../kit/index.js";
 import { apiClient } from "../lib/api-client.js";
+import { useMounted } from "../lib/useMounted.js";
 import { useNotify } from "../shell/context.js";
-import { changeBody, checkForm, createBody, findProfile, formValues, isDirty, list, tagFields, tagsOf } from "./model.js";
+import { BRANCH_NOTE, changeBody, checkForm, createBody, findProfile, formValues, isDirty, list, tagFields, tagsOf, unsure } from "./model.js";
 import { TagFields } from "./TagFields.jsx";
 
 const label = ({ name, provider }) => (provider && provider !== "unknown" ? `${name} (${provider})` : name);
@@ -26,8 +27,9 @@ export function providerOptions(providers, chosen, none) {
 }
 
 /** The form for a new preset, or for a change of `preset` (F1). Mount it to open it. */
-export function PresetForm({ preset, data, onClose, onSaved }) {
+export function PresetForm({ preset, data, onClose, onSaved, onOpen }) {
   const notify = useNotify();
+  const mounted = useMounted();
   const [initial] = useState(() => formValues(preset));
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState({});
@@ -76,7 +78,7 @@ export function PresetForm({ preset, data, onClose, onSaved }) {
   };
 
   const submit = async () => {
-    const found = checkForm(values, profile);
+    const found = checkForm(values, profile, tagsOf(preset?.service_overrides));
     setErrors(found);
     setApiError("");
     if (Object.keys(found).length) return;
@@ -90,10 +92,18 @@ export function PresetForm({ preset, data, onClose, onSaved }) {
       const saved = preset
         ? await apiClient.put(`/api/presets/${encodeURIComponent(preset.id)}`, body)
         : await apiClient.post("/api/presets", body);
-      onSaved(saved);
-      onClose();
+      onSaved();
       notify(preset ? `Saved preset ${saved.name}.` : `Created preset ${saved.name}.`);
+      // Gone, so the person went elsewhere: they are not moved from there.
+      if (!mounted.current) return;
+      onClose();
+      onOpen?.(saved);
     } catch (error) {
+      if (!mounted.current) {
+        const what = preset ? "saved" : "created";
+        notify(`Preset ${values.name.trim()} ${unsure(error) ? "may not have been" : "was not"} ${what}: ${error.message}`);
+        return;
+      }
       setBusy(false);
       setApiError(error.message);
       if (/already exists/.test(error.message)) setErrors({ name: "Another preset has this name." });
@@ -148,13 +158,11 @@ export function PresetForm({ preset, data, onClose, onSaved }) {
         spellcheck={false}
         value={values.branch}
         onChange={set("branch")}
-        hint="The images are looked for on this branch."
+        hint={BRANCH_NOTE}
       />
       <TextField
         label="Time to live, in hours"
-        type="number"
-        min="1"
-        max="168"
+        inputMode="numeric"
         optional
         placeholder="24"
         value={values.ttl}

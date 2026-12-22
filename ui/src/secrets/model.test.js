@@ -16,15 +16,19 @@ describe("the secrets", () => {
   });
 
   it("chooses the environment of the list", () => {
-    expect(chooseEnvironment({ show: "production", open: "staging", environments })).toBe("production");
+    expect(chooseEnvironment({ show: "local", open: "staging", environments })).toBe("local");
     expect(chooseEnvironment({ show: "", open: "staging", environments })).toBe("staging");
     expect(chooseEnvironment({ show: "", environments })).toBe("ephemeral");
     expect(chooseEnvironment({ show: "", environments: [{ name: "staging" }] })).toBe("staging");
     expect(chooseEnvironment({ show: "" })).toBeNull();
   });
 
-  it("keeps an environment that is asked for but not the key's", () => {
-    expect(environmentGroups([{ name: "staging" }], "production").map(({ name }) => name)).toEqual(["staging", "production"]);
+  it("passes over an environment that the server does not name, and offers no group for it", () => {
+    expect(chooseEnvironment({ show: "other", environments })).toBe("ephemeral");
+    expect(chooseEnvironment({ show: "other", open: "staging", environments })).toBe("staging");
+    expect(chooseEnvironment({ show: "other" })).toBe("other");
+    expect(environmentGroups([{ name: "staging" }], "other").map(({ name }) => name)).toEqual(["staging"]);
+    expect(environmentGroups(undefined, "other")).toEqual([{ name: "other" }]);
     expect(environmentGroups(undefined, null)).toEqual([]);
   });
 

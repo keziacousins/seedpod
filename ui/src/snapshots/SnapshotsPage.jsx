@@ -1,3 +1,4 @@
+import { route as go } from "preact-router";
 import { useState } from "preact/hooks";
 import { DrillDown } from "../kit/index.js";
 import { usePage } from "../shell/context.js";
@@ -44,7 +45,12 @@ export function SnapshotsPage({ route }) {
         ]}
       />
       {creating && (
-        <CreateSnapshot clusters={data.clusters} links={links} reload={data.reload} onClose={() => setCreating(false)} />
+        <CreateSnapshot
+          clusters={data.clusters}
+          reload={data.reload}
+          onCreated={(made) => go(links.snapshot(made.id))}
+          onClose={() => setCreating(false)}
+        />
       )}
     </>
   );

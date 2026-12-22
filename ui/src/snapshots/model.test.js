@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   byId,
   clusterOptions,
+  defaultServices,
   deleteText,
   failedText,
   refusedText,
@@ -49,6 +50,11 @@ test("a type with no restore command cannot be chosen", () => {
   expect(options.map((option) => option.disabledReason)).toEqual([undefined, "No restore command"]);
 });
 
+test("a restore starts with the databases it has a command for", () => {
+  expect(defaultServices([database("postgres"), database("cache", "redis"), database("shop", "mysql")])).toEqual(["postgres", "shop"]);
+  expect(defaultServices()).toEqual([]);
+});
+
 test("all services are sent as null, some as their names", () => {
   expect(restoreBody(snapshot, "c1", ["postgres", "keycloak"])).toEqual({ cluster_id: "c1", services: null });
   expect(restoreBody(snapshot, "c1", ["keycloak"])).toEqual({ cluster_id: "c1", services: ["keycloak"] });
@@ -74,7 +80,14 @@ describe("a restore that did not work", () => {
   test("keeps the API's text, and counts the service that raised as not restored", () => {
     const text = failedText({ services_restored: [], services_failed: [], error: "kubectl.run: exited 1" }, chosen);
     expect(text).toContain("kubectl.run: exited 1. Not restored: postgres, keycloak.");
-    expect(text).toContain("half restored");
+    expect(text).toContain("If a database had started, it may be half restored.");
+  });
+
+  test("does not claim a half restore when nothing was started", () => {
+    const error = "snapshot of cluster c1 failed: target cluster has no kubeconfig yet";
+    const text = failedText({ services_restored: [], services_failed: [], error }, chosen);
+    expect(text).not.toContain("database that failed");
+    expect(text).toContain("If a database had started");
   });
 
   test("says that the result is not known after a 503, and not after a 400", () => {

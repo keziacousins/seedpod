@@ -55,7 +55,13 @@ export function PresetPanel({ id, data, links }) {
 
   return (
     <>
-      <Panel title={preset?.name || row?.name || "Preset"} actions={actions} onClose={() => go(links.list())}>
+      <Panel
+        title={preset?.name || row?.name || "Preset"}
+        actions={actions}
+        tabs={resource.error && !preset ? undefined : [{ id: "overview", label: "Overview", href: links.preset(id) }]}
+        tab="overview"
+        onClose={() => go(links.list())}
+      >
         {resource.error && (
           <Banner
             title={preset ? "Could not refresh. What is shown may be old." : "Could not load the preset"}
@@ -72,7 +78,11 @@ export function PresetPanel({ id, data, links }) {
         {slow && <p class="sp-intro">Loading</p>}
         {preset && (
           <>
-            <Facts items={presetFacts(preset, profile, now)} />
+            <Facts
+              items={presetFacts(preset, profile, now).map(({ exact, ...fact }) =>
+                exact ? { ...fact, value: <span title={exact}>{fact.value}</span> } : fact,
+              )}
+            />
             <Section title="Services">
               {data.profiles.error && !profiles && (
                 <p class="sp-intro">The services of the profile could not be read: {data.profiles.error.message}</p>

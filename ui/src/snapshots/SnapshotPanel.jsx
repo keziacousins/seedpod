@@ -82,7 +82,7 @@ export function SnapshotPanel({ id, row, links, clusters, known, reload, onName 
                   value: snapshot.deployment_profile,
                   href: `/config/profiles/${encodeURIComponent(snapshot.deployment_profile)}`,
                 },
-                { label: "Note", value: snapshot.description },
+                { label: "Description", value: snapshot.description },
                 { label: "Made", value: snapshot.is_auto ? "Automatically, before a destroy" : "By hand" },
                 { label: "ID", value: snapshot.id, mono: true, copy: true },
               ]}

@@ -1,15 +1,19 @@
 import { route as go } from "preact-router";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { Banner, CheckField, FormPanel, RadioField, SelectField, TextField, TickField } from "../kit/index.js";
 import { busyOn } from "../deployments/model.js";
 import { deploymentUrl } from "../deployments/routes.js";
 import { apiClient } from "../lib/api-client.js";
-import { formatBytes } from "../lib/metrics.js";
+import { useMounted } from "../lib/useMounted.js";
 import { useResource } from "../lib/useResource.js";
+import { useNotify } from "../shell/context.js";
+import { defaultServices, serviceOptions } from "../snapshots/model.js";
 import {
+  BRANCH_NOTE,
   branchOf,
   checkDeploy,
   deployBody,
+  deployFailure,
   deployOutcome,
   deployTarget,
   deployValues,
@@ -22,6 +26,7 @@ import {
   tagsOf,
   targetText,
   unknownTargetText,
+  unsure,
 } from "./model.js";
 import { providerOptions } from "./PresetForm.jsx";
 
@@ -30,6 +35,10 @@ const ON_CLUSTERS = { events: ["cluster_state_changed"] };
 const ON_RUNS = {
   events: ["deployment_status_changed", "cluster_state_changed", "workflow_progress", "job_started", "job_completed", "job_failed"],
 };
+
+// What the restore of a snapshot does to a database that is there already.
+const LOST =
+  "Tables that are in the snapshot are deleted and made again from it, so what is in them now is lost. Other tables stay. Take a snapshot of the cluster first if you may need that data.";
 
 /** The held tags of the preset, and the addresses that the server asks for. */
 function heldText(preset, profile) {
@@ -44,7 +53,7 @@ function heldText(preset, profile) {
 }
 
 /** The data to start with: one snapshot, or the newest that matches when the deployment runs. */
-function Restore({ values, set, errors, snapshots, reuse }) {
+function Restore({ values, set, errors, snapshots, chosenServices, reuse, mayOverwrite }) {
   const all = snapshots.data?.snapshots;
   const chosen = all?.find((snapshot) => snapshot.id === values.snapshot);
   const databases = chosen?.services || [];
@@ -57,7 +66,7 @@ function Restore({ values, set, errors, snapshots, reuse }) {
         onChange={set("restore")}
         hint={
           values.restore
-            ? `${reuse ? `This overwrites the databases of ${reuse.slug}. ` : ""}A profile with no database fails the deployment.`
+            ? "The deployment fails if the profile lacks a database that is in the snapshot. It also fails if the profile has no database."
             : undefined
         }
       />
@@ -99,14 +108,10 @@ function Restore({ values, set, errors, snapshots, reuse }) {
               {databases.length > 0 && (
                 <CheckField
                   label="Databases to restore"
-                  value={values.services || databases.map((database) => database.service_name)}
+                  value={chosenServices}
                   onChange={set("services")}
                   error={errors.services}
-                  options={databases.map((database) => ({
-                    value: database.service_name,
-                    label: database.service_name,
-                    aside: formatBytes(database.size_bytes),
-                  }))}
+                  options={serviceOptions(databases)}
                 />
               )}
             </>
@@ -123,15 +128,23 @@ function Restore({ values, set, errors, snapshots, reuse }) {
               />
               <TextField
                 label="Not older than, in days"
-                type="number"
-                min="1"
+                inputMode="numeric"
                 optional
                 value={values.maxAge}
                 onChange={set("maxAge")}
                 error={errors.maxAge}
-                hint="Any profile's snapshot can match. If none does, the deployment goes on without data."
+                hint="This can be a snapshot of any profile or environment. If none matches, the deployment goes on without data."
               />
             </>
+          )}
+          {mayOverwrite && (
+            <TickField
+              label={reuse ? `Replace the data in ${reuse.slug}` : "Replace the data in a cluster that is running"}
+              value={values.replace}
+              onChange={set("replace")}
+              hint={reuse ? LOST : `If this deploys to a running cluster: ${LOST}`}
+              error={errors.replace}
+            />
           )}
         </>
       )}
@@ -141,6 +154,8 @@ function Restore({ values, set, errors, snapshots, reuse }) {
 
 /** The form to deploy a preset (F1). Mount it to open it. */
 export function DeployPreset({ preset, data, onClose, onDone }) {
+  const notify = useNotify();
+  const mounted = useMounted();
   const [initial] = useState(() => deployValues(preset));
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState({});
@@ -176,6 +191,14 @@ export function DeployPreset({ preset, data, onClose, onDone }) {
 
   const snapshots = useResource(values.restore ? "/api/snapshots" : null);
   const snapshot = snapshots.data?.snapshots.find((item) => item.id === values.snapshot);
+  const chosen = values.services || defaultServices(snapshot?.services);
+
+  // A restore overwrites what a running cluster has, also when the clusters could not be read and one may be there.
+  const unread = !target && Boolean(clusters.error);
+  const mayOverwrite = Boolean(reuse) || unread;
+  const targetKey = reuse ? reuse.id : unread ? "unread" : "";
+  // The tick was for the target that was shown then.
+  useEffect(() => setValues((old) => (old.replace ? { ...old, replace: false } : old)), [targetKey]);
 
   const set = (field) => (value) => {
     setValues((old) => ({ ...old, [field]: value }));
@@ -183,30 +206,53 @@ export function DeployPreset({ preset, data, onClose, onDone }) {
   };
 
   const submit = async () => {
-    const found = checkDeploy(values, { needsProvider: Boolean(profile) && !usual.name && !reuse, reuse, snapshot });
+    const found = checkDeploy(values, {
+      needsProvider: Boolean(profile) && !usual.name && !reuse,
+      reuse,
+      mayOverwrite,
+      snapshot,
+      chosen,
+    });
     setErrors(found);
     setApiError("");
     if (Object.keys(found).length) return;
     setBusy(true);
+    let failure;
     try {
       const result = await apiClient.post(
         `/api/presets/${encodeURIComponent(preset.id)}/deploy`,
-        deployBody(preset, values, { reuse, snapshot }),
+        deployBody(preset, values, { reuse, snapshot, chosen }),
       );
       const outcome = deployOutcome(result);
       onDone();
-      if (outcome.failure) {
-        setBusy(false);
-        setApiError(outcome.failure);
+      failure = outcome.failure;
+      if (!failure) {
+        // Gone, so the person went elsewhere: they are told, and not moved.
+        if (!mounted.current) {
+          const rejected = result.status === "manifest_resolution_failed";
+          notify(rejected ? `The deployment of ${preset.name} was rejected.` : `Started a deployment of ${preset.name}.`);
+          return;
+        }
+        onClose();
+        // No notice: the shell drops one when the section changes, and the deployment says what it is.
+        go(deploymentUrl(outcome.id));
         return;
       }
-      onClose();
-      // No notice: the shell drops one when the section changes, and the deployment says what it is.
-      go(deploymentUrl(outcome.id));
     } catch (error) {
-      setBusy(false);
-      setApiError(error.message);
+      failure = deployFailure(error);
+      // The first request may have made a cluster, and started a run on it.
+      if (unsure(error)) {
+        onDone();
+        clusters.reload();
+        workflows.reload();
+      }
     }
+    if (!mounted.current) {
+      notify(`Deploy of ${preset.name}: ${failure}`);
+      return;
+    }
+    setBusy(false);
+    setApiError(failure);
   };
 
   const none = usual.name
@@ -235,7 +281,7 @@ export function DeployPreset({ preset, data, onClose, onDone }) {
         {checking || checkingRuns
           ? "Checking for a running cluster."
           : target
-            ? [targetText(target, branch), other.warn].filter(Boolean).join(" ")
+            ? [targetText(target, branch, Object.keys(tagsOf(preset.service_overrides)).length > 0), other.warn].filter(Boolean).join(" ")
             : unknownTargetText(clusters.error?.message)}
       </p>
       <TextField
@@ -246,7 +292,7 @@ export function DeployPreset({ preset, data, onClose, onDone }) {
         placeholder={preset.default_branch || "main"}
         value={values.branch}
         onChange={set("branch")}
-        hint={["Seedpod uses the images built from this branch.", heldText(preset, profile)].filter(Boolean).join(" ")}
+        hint={[BRANCH_NOTE, heldText(preset, profile)].filter(Boolean).join(" ")}
       />
       <SelectField
         label="Provider"
@@ -270,16 +316,22 @@ export function DeployPreset({ preset, data, onClose, onDone }) {
       />
       <TextField
         label="Time to live, in hours"
-        type={reuse ? "text" : "number"}
-        min="1"
-        max="168"
+        inputMode="numeric"
         disabled={Boolean(reuse)}
         value={reuse ? "Unchanged" : values.ttl}
         onChange={set("ttl")}
         error={errors.ttl}
         hint={kept || "Seedpod destroys the cluster after this. You can extend it."}
       />
-      <Restore values={values} set={set} errors={errors} snapshots={snapshots} reuse={reuse} />
+      <Restore
+        values={values}
+        set={set}
+        errors={errors}
+        snapshots={snapshots}
+        chosenServices={chosen}
+        reuse={reuse}
+        mayOverwrite={mayOverwrite}
+      />
     </FormPanel>
   );
 }

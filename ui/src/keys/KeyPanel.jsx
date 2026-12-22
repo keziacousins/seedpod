@@ -52,7 +52,8 @@ export function KeyPanel({ id, row, keys, links }) {
       </Button>
     </>
   );
-  const power = key?.is_active ? powerText(key.permissions, key.environment) : "";
+  // The row of "*" in the table says it already.
+  const power = key?.is_active && !key.permissions.includes("*") ? powerText(key.permissions, key.environment) : "";
 
   return (
     <>

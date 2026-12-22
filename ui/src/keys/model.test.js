@@ -12,6 +12,7 @@ import {
   powerText,
   revokeText,
   unavailable,
+  unsure,
   updateBody,
 } from "./model.js";
 
@@ -46,7 +47,7 @@ describe("who can manage keys", () => {
   });
 
   it("says what revoking does, and never guesses whose key it is", () => {
-    expect(revokeText(admin, "only")).toContain("only a change to its database");
+    expect(revokeText(admin, "only")).toContain("Only a change to the server's database");
     expect(revokeText(admin, "one")).toContain("does not say which key you use");
     expect(revokeText(admin, "unknown")).toContain("could not be read");
     const plain = revokeText(key(2, { permissions: ["clusters:read"] }), "not");
@@ -59,7 +60,7 @@ describe("permissions", () => {
   it("says more than the server's words where they say too little", () => {
     expect(describePermission("secrets:read", { "secrets:read": "metadata only, not values" })).toBe("List secrets and show their values");
     expect(describePermission("clusters:read", { "clusters:read": "View clusters" })).toBe("View clusters");
-    expect(describePermission("*", {}, "staging")).toBe("Everything in staging. Not keys or config");
+    expect(describePermission("*", {}, "staging")).toBe("Everything in staging, and reading the config. Not keys.");
     expect(describePermission("new:thing", {})).toBe("");
   });
 
@@ -78,6 +79,9 @@ describe("permissions", () => {
   it("names what is powerful", () => {
     expect(powerText(["deployments:read"], "all")).toBe("");
     expect(powerText(["secrets:*"], "all")).toBe("This key can read secret values, delete secrets and change secret values.");
+    expect(powerText(["snapshots:create", "deployments:create"], "all")).toBe(
+      "This key can replace a cluster's data with a snapshot and start clusters, which cost money.",
+    );
     expect(powerText(["clusters:delete"], "all")).toBe("This key can destroy clusters.");
     expect(powerText(["*"], "all")).toContain("create or revoke keys");
     expect(powerText(["*"], "staging")).not.toContain("revoke");
@@ -111,5 +115,24 @@ describe("what is sent", () => {
     expect(expiryError("", NOW)).toBe("");
     expect(expiryError("2026-01-01T00:00", NOW)).toContain("in the future");
     expect(expiryError("2027-01-01T00:00", NOW)).toBe("");
+  });
+});
+
+describe("after the check of the pages", () => {
+  it("rounds the days of an expiry, and shows no seconds", () => {
+    const at = (ms) => expiryText(new Date(NOW + ms).toISOString(), NOW);
+    expect(at(365 * 86400000 - 40000)).toContain("(in 365d)");
+    expect(at(3 * 3600000 + 20000)).toContain("(in 3h 00m)");
+    expect(at(30000)).toContain("(in under 1m)");
+  });
+
+  it("says that a stream stays open for every key that can have one", () => {
+    const admin = { permissions: ["*"], environment: "all" };
+    for (const standing of ["only", "one", "unknown", "not"]) expect(revokeText(admin, standing)).toContain("stays open");
+  });
+
+  it("knows when the server may have done it", () => {
+    expect([undefined, 500, 503].map((status) => unsure({ status }))).toEqual([true, true, true]);
+    expect([400, 403, 404, 422].map((status) => unsure({ status }))).toEqual([false, false, false, false]);
   });
 });

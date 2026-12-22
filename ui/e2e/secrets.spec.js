@@ -99,12 +99,15 @@ test.describe("the list", () => {
     await expect(row(page, "SMTP_PASSWORD")).toBeVisible();
   });
 
-  test("an environment that the key may not see shows the server's refusal", async ({ page }) => {
-    await openApp(page, "/secrets?show=other", {
-      before: { fail: { "/api/secrets": { status: 403, detail: "key is scoped to environment 'staging'" } } },
-    });
-    await expect(page.getByRole("alert")).toContainText("key is scoped to environment 'staging'");
-    await expect(group(page, "Other")).toHaveAttribute("aria-pressed", "true");
+  test("offers no group for an environment that the server does not name", async ({ page }) => {
+    const requests = watchRequests(page);
+    await open(page, "/secrets?show=other");
+    await expect(group(page, /Ephemeral/)).toHaveAttribute("aria-pressed", "true");
+    await expect(group(page, "Other")).toHaveCount(0);
+    expect(await names(page)).toEqual(["DNS_API_TOKEN", "REGISTRY_TOKEN"]);
+    await action(page, "Add secret").click();
+    await expect(form(page).getByRole("combobox", { name: "Environment" })).toHaveValue("ephemeral");
+    expect(requests("POST /api/secrets")).toBe(0);
   });
 });
 
@@ -163,7 +166,7 @@ test.describe("the value", () => {
 
   test("a refusal is said", async ({ page }) => {
     const control = await open(page, "/secrets/staging/SMTP_PASSWORD");
-    for (const [status, detail] of [[403, "Insufficient permissions for operation: secrets:read"], [404, "staging/SMTP_PASSWORD"], [500, "Broken"]]) {
+    for (const [status, detail] of [[403, "Insufficient permissions for operation: secrets:read"], [500, "Broken"]]) {
       await control({ fail: { "/api/secrets/staging/SMTP_PASSWORD/reveal": { status, detail } } });
       await action(page, "Show").click();
       await expect(panel(page, "SMTP_PASSWORD").getByRole("alert")).toHaveText(detail);
@@ -321,5 +324,65 @@ test.describe("change and delete", () => {
     await page.keyboard.press("Escape");
     await expect(panel(page, "SMTP_PASSWORD")).toHaveCount(0);
     await expect(link(page, "SMTP_PASSWORD")).toBeFocused();
+  });
+});
+
+test.describe("when the answer is bad or late", () => {
+  const openSecret = async (page) => {
+    const control = await open(page, "/secrets?show=staging");
+    await link(page, "SMTP_PASSWORD").click();
+    await expect(panel(page, "SMTP_PASSWORD")).toBeVisible();
+    return control;
+  };
+  const change = async (page) => {
+    await action(page, "Change value").click();
+    await form(page).getByRole("textbox", { name: "Value" }).fill("typed-secret");
+    await form(page).getByRole("button", { name: "Change value" }).click();
+  };
+
+  test("a change that fails after its form is gone is a notice", async ({ page }) => {
+    const control = await openSecret(page);
+    await control({ delay: { "POST /api/secrets": 600 }, fail: { "POST /api/secrets": { status: 400, detail: "crypto: no key" } } });
+    await change(page);
+    await page.goBack();
+    await expect(form(page)).toHaveCount(0);
+    await expect(notice(page)).toContainText("Could not change the value of SMTP_PASSWORD: crypto: no key.");
+  });
+
+  test("after no answer or a 500 it may have been done, and the list is read again", async ({ page }) => {
+    const requests = watchRequests(page);
+    const control = await openSecret(page);
+    const list = "GET /api/secrets?environment=staging";
+    await control({ fail: { "POST /api/secrets": { status: 500, detail: "Broken" } } });
+    let before = requests(list);
+    await change(page);
+    await expect(form(page).getByRole("alert")).toHaveText("No answer came. The value of SMTP_PASSWORD may have been changed.");
+    await expect.poll(() => requests(list)).toBeGreaterThan(before);
+    await action(page, "Cancel").click();
+
+    await page.route("**/api/secrets/staging/SMTP_PASSWORD", (route) => route.abort());
+    before = requests(list);
+    await action(page, "Delete").click();
+    await action(page, "Delete secret").click();
+    await expect(dialog(page).getByRole("alert")).toHaveText("No answer came. SMTP_PASSWORD may have been deleted.");
+    await expect.poll(() => requests(list)).toBeGreaterThan(before);
+  });
+
+  test("an add that gets a 500 may have been done", async ({ page }) => {
+    const control = await open(page, "/secrets?show=staging");
+    await control({ fail: { "POST /api/secrets": { status: 502, detail: "Bad gateway" } } });
+    await action(page, "Add secret").click();
+    await form(page).getByRole("textbox", { name: "Name" }).fill("MAYBE");
+    await form(page).getByRole("textbox", { name: "Value" }).fill("typed-secret");
+    await form(page).getByRole("button", { name: "Add secret" }).click();
+    await expect(form(page).getByRole("alert")).toHaveText("No answer came. MAYBE may have been added to staging.");
+  });
+
+  test("a value of a secret that is gone says so", async ({ page }) => {
+    await open(page, "/secrets/staging/SMTP_PASSWORD", {
+      before: { fail: { "/api/secrets/staging/SMTP_PASSWORD/reveal": { status: 404, detail: "Secret not found" } } },
+    });
+    await action(page, "Show").click();
+    await expect(panel(page, "SMTP_PASSWORD").getByRole("alert")).toHaveText("There is no secret with this name any more.");
   });
 });

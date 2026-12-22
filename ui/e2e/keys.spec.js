@@ -8,6 +8,8 @@ const names = (page) => page.locator(".sp-level tbody b").allTextContents();
 const group = (page, name) => page.getByRole("group", { name: "Show" }).getByRole("button", { name });
 const panel = (page, name) => page.getByRole("region", { name, exact: true });
 const dialog = (page) => page.getByRole("alertdialog");
+/** The number that the app gives each entry of the history. */
+const entry = (page) => page.evaluate(() => history.state.spAt);
 const form = (page, name = "Create API key") => page.getByRole("dialog", { name });
 const once = (page) => page.getByRole("dialog", { name: "Copy your new key" });
 const action = (page, name) => page.getByRole("button", { name, exact: true });
@@ -108,7 +110,24 @@ test.describe("one key", () => {
     await open(page, "/keys/1");
     await expect(panel(page, "admin")).toContainText("The only key that can manage keys");
     await expect(panel(page, "admin")).toContainText("You are logged in with it. It expires on");
-    await expect(panel(page, "admin")).toContainText("A key with * can do everything");
+    // Once: the row of "*" says it.
+    await expect(panel(page, "admin")).toContainText("Everything, also creating and revoking keys");
+    await expect(panel(page, "admin")).not.toContainText("A key with * can do everything");
+  });
+
+  test("the warning about a powerful key is in view at whichever box is ticked", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await open(page, "/keys");
+    await action(page, "Create key").click();
+    const create = form(page, "Create API key");
+    for (const name of ["clusters:delete", "secrets:read", "snapshots:create", "kubeconfig:read"]) {
+      const box = create.getByRole("checkbox", { name: new RegExp(`^${name}`) });
+      await box.check();
+      await expect(create.getByText("A powerful key")).toBeInViewport({ ratio: 1 });
+      await expect(box).toBeInViewport();
+      if (name === "snapshots:create") await page.screenshot({ path: process.env.STAY_SHOT || "test-results/stay.png" });
+      await box.uncheck();
+    }
   });
 
   test("a revoked key has no actions", async ({ page }) => {
@@ -132,7 +151,7 @@ test.describe("one key", () => {
     await expect(edit).toContainText("Choose a time in the future.");
     expect(sent).toEqual([]);
     await edit.getByLabel("New expiry (optional)").fill("2031-05-01T10:00");
-    await control({ fail: { "PATCH /api/keys/4": { status: 500, detail: "Broken" } } });
+    await control({ fail: { "PATCH /api/keys/4": { status: 400, detail: "Broken" } } });
     await action(page, "Save changes").click();
     await expect(edit.getByRole("alert")).toContainText("Broken");
     await control({ fail: { "PATCH /api/keys/4": null } });
@@ -142,6 +161,47 @@ test.describe("one key", () => {
     expect(sent.at(-1).expires_at).toMatch(/^2031-05-01T.*Z$/);
     await expect(fact(page, "Expires")).toContainText("May 2031");
     await expect(fact(page, "Note")).toHaveText("–");
+  });
+
+  test("a half-typed expiry is not dropped", async ({ page }) => {
+    const requests = watchRequests(page);
+    await open(page, "/keys/4");
+    await action(page, "Edit").click();
+    const edit = form(page, "Edit ci-deploy");
+    const expiry = edit.getByLabel("New expiry (optional)");
+    await expiry.focus();
+    await page.keyboard.type("1");
+    expect(await expiry.evaluate((input) => [input.value, input.validity.badInput])).toEqual(["", true]);
+    await edit.getByRole("textbox", { name: "Note (optional)" }).fill("A new note.");
+    await action(page, "Save changes").click();
+    await expect(edit).toContainText("Give a date and a time.");
+    expect(requests("PATCH /api/keys/4")).toBe(0);
+    // It is a change of its own too.
+    await edit.getByRole("textbox", { name: "Note (optional)" }).fill("Starts deployments from the build pipeline.");
+    await expect(action(page, "Save changes")).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(edit).toBeVisible();
+  });
+
+  test("a failed edit or revoke says what may have happened, also without its form", async ({ page }) => {
+    const requests = watchRequests(page);
+    const control = await open(page, "/keys");
+    await link(page, "ci-deploy").click();
+    await control({ delay: { "PATCH /api/keys/4": 600 }, fail: { "PATCH /api/keys/4": { status: 500, detail: "Broken" } } });
+    await action(page, "Edit").click();
+    await form(page, "Edit ci-deploy").getByRole("textbox", { name: "Note (optional)" }).fill("Other.");
+    const before = requests("GET /api/keys");
+    await action(page, "Save changes").click();
+    await page.goBack();
+    await expect(form(page, "Edit ci-deploy")).toHaveCount(0);
+    await expect(notice(page)).toContainText("No answer came. The changes to ci-deploy may have been saved.");
+    expect(requests("GET /api/keys")).toBeGreaterThan(before);
+
+    await link(page, "ci-deploy").click();
+    await control({ fail: { "DELETE /api/keys/4": { status: 503, detail: "Down" } } });
+    await action(page, "Revoke").click();
+    await action(page, "Revoke key").click();
+    await expect(dialog(page).getByRole("alert")).toHaveText("No answer came. The key ci-deploy may have been revoked.");
   });
 
   test("an expired key can be given more time", async ({ page }) => {
@@ -176,8 +236,9 @@ test.describe("revoke", () => {
   test("the only admin key needs a tick, and says there is no way back", async ({ page }) => {
     await open(page, "/keys/1");
     await action(page, "Revoke").click();
-    await expect(dialog(page)).toContainText("the one you are logged in with");
-    await expect(dialog(page)).toContainText("only a change to its database can bring this back");
+    await expect(dialog(page)).toContainText("and you are logged in with it");
+    await expect(dialog(page)).toContainText("Only a change to the server's database can undo it.");
+    await expect(dialog(page)).toContainText("A live event stream that it has open now stays open.");
     await expect(action(page, "Revoke key")).toBeDisabled();
     await dialog(page).getByRole("checkbox", { name: "Lock everybody out of key management" }).check();
     await expect(action(page, "Revoke key")).toBeEnabled();
@@ -243,8 +304,10 @@ test.describe("create", () => {
     await expect(form(page)).toContainText("Choose at least one permission.");
     await expect(form(page)).toContainText("List secrets and show their values");
     await expect(form(page)).not.toContainText("metadata only");
+    // Ticked far down the list, and seen: the warning stays in view.
     await form(page).getByRole("checkbox", { name: "secrets:read" }).check();
-    await expect(form(page)).toContainText("This key can read secret values.");
+    const warning = form(page).getByText("This key can read secret values.");
+    await expect(warning).toBeInViewport({ ratio: 1 });
     await form(page).getByRole("checkbox", { name: "*", exact: true }).check();
     await expect(form(page)).toContainText("create or revoke keys");
     await form(page).getByRole("checkbox", { name: "config:reload" }).check();
@@ -254,6 +317,10 @@ test.describe("create", () => {
     await expect(form(page)).toContainText("everything in staging");
     await form(page).getByRole("textbox", { name: "Name" }).fill("ci-deploy");
     await expect(form(page)).toContainText("Another key has this name.");
+    await form(page).getByRole("checkbox", { name: "*", exact: true }).uncheck();
+    await form(page).getByRole("checkbox", { name: "deployments:create" }).check();
+    await form(page).getByRole("checkbox", { name: "snapshots:create" }).check();
+    await expect(form(page)).toContainText("replace a cluster's data with a snapshot and start clusters, which cost money.");
   });
 
   test("sends the chosen permissions and shows the key once", async ({ page, context }) => {
@@ -303,17 +370,22 @@ test.describe("create", () => {
     await page.getByRole("link", { name: "Fleet" }).click({ force: true });
     await expect(once(page)).toBeVisible();
     expect(urlOf(page)).toBe("/keys");
+    const at = await entry(page);
+    const back = async () => {
+      await page.goBack();
+      await expect.poll(() => entry(page)).toBe(at); // taken back again
+    };
 
-    await page.goBack();
+    await back();
     await expect(dialog(page)).toContainText("Seedpod cannot show it again.");
     await expect(action(page, "Stay")).toBeFocused();
     expect(urlOf(page)).toBe("/keys");
     await action(page, "Stay").click();
-    await page.goBack();
+    await back();
     await page.keyboard.press("Escape"); // the question only
     await expect(dialog(page)).toHaveCount(0);
     await expect(once(page).getByRole("textbox", { name: "API key" })).toHaveValue(/not-a-real-key/);
-    await page.goBack();
+    await back();
     await action(page, "Leave").click();
     await expect(once(page)).toHaveCount(0);
     expect(urlOf(page)).toBe("/keys");
@@ -331,6 +403,118 @@ test.describe("create", () => {
     await expect(once(page)).toBeVisible();
     await expect(dialog(page)).toHaveCount(0);
   });
+
+  /** The secrets, then the keys, then the form: two entries to go back to, in two sections. */
+  const makeKey = async (page) => {
+    await open(page, "/secrets");
+    await page.getByRole("link", { name: "API keys" }).click();
+    await action(page, "Create key").first().click();
+    await fill(page);
+    await submit(page);
+    await expect(once(page)).toBeVisible();
+  };
+  const held = async (page, at) => {
+    await expect(dialog(page)).toContainText("Seedpod cannot show it again.");
+    await expect.poll(() => entry(page)).toBe(at);
+    expect(urlOf(page)).toBe("/keys");
+    await expect(once(page).getByRole("textbox", { name: "API key" })).toHaveValue(/not-a-real-key/);
+    await action(page, "Stay").click();
+  };
+
+  for (const [name, move] of [
+    ["two Backs with no gap", () => (history.back(), history.back())],
+    ["two entries back at once", () => history.go(-2)],
+  ]) {
+    test(`${name} do not lose the key`, async ({ page }) => {
+      await makeKey(page);
+      const at = await entry(page);
+      await page.evaluate(move);
+      await held(page, at);
+      await page.evaluate(move); // and again
+      await expect(dialog(page)).toBeVisible();
+      await expect.poll(() => entry(page)).toBe(at);
+      await action(page, "Leave").click();
+      await expect(once(page)).toHaveCount(0);
+      await page.goBack();
+      await page.goBack();
+      await expect(page.locator(".sp-nav")).not.toHaveAttribute("inert", /.*/);
+      expect(urlOf(page)).toBe("/secrets");
+      await expect(page.getByRole("button", { name: "Add secret" }).first()).toBeVisible();
+    });
+  }
+
+  test("Forward to another section does not lose the key, and works after it is copied", async ({ page }) => {
+    await open(page, "/keys");
+    await action(page, "Create key").first().click();
+    await expect(form(page).getByRole("checkbox", { name: "deployments:read" })).toBeVisible();
+    await page.getByRole("link", { name: "Secrets" }).click();
+    await page.goBack();
+    await fill(page);
+    await submit(page);
+    await expect(once(page)).toBeVisible();
+    const at = await entry(page);
+    await page.evaluate(() => history.forward());
+    await held(page, at);
+    await action(page, "I have copied it").click();
+    await expect(page.locator(".sp-nav")).not.toHaveAttribute("inert", /.*/);
+    await page.goForward();
+    expect(urlOf(page)).toBe("/secrets");
+    await expect(page.getByRole("button", { name: "Add secret" }).first()).toBeVisible();
+  });
+
+  test("the close button asks before it throws the key away", async ({ page }) => {
+    await openForm(page);
+    await fill(page);
+    await submit(page);
+    await once(page).getByRole("button", { name: "Close form" }).click();
+    await expect(dialog(page)).toContainText("Seedpod cannot show it again.");
+    await action(page, "Stay").click();
+    await expect(once(page).getByRole("textbox", { name: "API key" })).toHaveValue(/not-a-real-key/);
+    await once(page).getByRole("button", { name: "Close form" }).click();
+    await action(page, "Leave").click();
+    await expect(once(page)).toHaveCount(0);
+  });
+
+  test("Back while a create is sent that then fails: the form stays, says why, and nothing stays locked", async ({ page }) => {
+    await open(page, "/secrets");
+    await page.getByRole("link", { name: "API keys" }).click();
+    await action(page, "Create key").first().click();
+    await fill(page);
+    await call(page, "POST", "/demo/control", {
+      delay: { "POST /api/keys": 800 },
+      fail: { "POST /api/keys": { status: 400, detail: "unknown environment 'x'" } },
+    });
+    await submit(page);
+    await expect(action(page, "Creating")).toBeDisabled();
+    await page.goBack();
+    await expect(form(page).getByRole("alert")).toContainText("unknown environment");
+    await expect(dialog(page)).toHaveCount(0);
+    expect(urlOf(page)).toBe("/keys/create");
+    await expect(page.locator(".sp-nav")).not.toHaveAttribute("inert", /.*/);
+    await page.goBack();
+    await expect(form(page)).toHaveCount(0);
+    await page.goBack();
+    expect(urlOf(page)).toBe("/secrets");
+  });
+
+  for (const [name, broken] of [
+    ["a 500", (page, control) => control({ fail: { "POST /api/keys": { status: 500, detail: "Broken" } } })],
+    ["no answer", (page) => page.route("**/api/keys", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()))],
+  ]) {
+    test(`after ${name} the key may exist, and the list is read again`, async ({ page }) => {
+      const requests = watchRequests(page);
+      const control = await openForm(page);
+      await broken(page, control);
+      await fill(page);
+      const before = requests("GET /api/keys");
+      await submit(page);
+      await expect(form(page).getByRole("alert")).toHaveText(
+        "No answer came. The key may have been made. Check the list, and revoke it if it is there.",
+      );
+      await expect.poll(() => requests("GET /api/keys")).toBeGreaterThan(before);
+      await expect(page.locator(".sp-nav")).not.toHaveAttribute("inert", /.*/);
+    });
+  }
 
   test("a refusal stays in the form", async ({ page }) => {
     const control = await openForm(page);

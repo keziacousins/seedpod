@@ -1,6 +1,7 @@
 import { route as go } from "preact-router";
 import { useState } from "preact/hooks";
 import { ConfirmDialog, DrillDown, ShownOnce } from "../kit/index.js";
+import { useLeaveGuard, whenBack } from "../lib/leave-guard.js";
 import { useResource } from "../lib/useResource.js";
 import { usePage } from "../shell/context.js";
 import { Overlay } from "../shell/Shell.jsx";
@@ -9,7 +10,6 @@ import { KeyList } from "./KeyList.jsx";
 import { KeyPanel } from "./KeyPanel.jsx";
 import { keyName } from "./model.js";
 import { createLinks } from "./routes.js";
-import { useKeep } from "./useKeep.js";
 
 /**
  * The keys, one panel over them, and the form for a new one. It stays mounted for every URL of the page, so the new key
@@ -23,7 +23,7 @@ export function KeysPage({ route }) {
   const row = key && records?.find(({ id }) => String(id) === key.id);
   const [made, setMade] = useState(null); // the answer to the create, with the key in it
   const [sending, setSending] = useState(false);
-  const keep = useKeep(sending || Boolean(made), links.list());
+  const keep = useLeaveGuard(sending || Boolean(made));
 
   const crumbs = [{ label: "API keys", href: links.list() }];
   if (key) crumbs.push({ label: row ? keyName(row) : `Key ${key.id}`, href: links.key(key.id) });
@@ -33,7 +33,7 @@ export function KeysPage({ route }) {
     keep.stay(); // a Back while it was sent asks nothing now
     setMade(answer);
     setSending(false);
-    go(links.list(), true);
+    whenBack(() => go(links.list(), true)); // not over the entry of a blocked Back
     keys.reload();
   };
   const forget = () => {
@@ -54,6 +54,7 @@ export function KeysPage({ route }) {
           keys={records}
           onBusy={setSending}
           onClose={() => go(links.list())}
+          onUnsure={keys.reload}
           onDone={created}
         />
       )}
@@ -66,6 +67,7 @@ export function KeysPage({ route }) {
             value={made.api_key}
             doneLabel="I have copied it"
             onDone={forget}
+            onClose={keep.ask}
           />
         </Overlay>
       )}

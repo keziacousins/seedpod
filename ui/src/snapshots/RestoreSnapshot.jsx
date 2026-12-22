@@ -4,12 +4,12 @@ import { apiClient } from "../lib/api-client.js";
 import { useNotify } from "../shell/context.js";
 import { Overlay } from "../shell/Shell.jsx";
 import { obstacle } from "./clusters.js";
-import { clusterOptions, failedText, refusedText, restorable, restoreBody, serviceOptions, targetWarning } from "./model.js";
-import { useMounted } from "./useMounted.js";
+import { clusterOptions, defaultServices, failedText, refusedText, restorable, restoreBody, serviceOptions, targetWarning } from "./model.js";
+import { useMounted } from "../lib/useMounted.js";
 
 // What `pg_restore --clean --if-exists` and a mysql dump do, and that nothing stops the apps or other work meanwhile.
 const LOST =
-  "Tables that are in the snapshot are deleted and made again from it, so what is in them now is lost. Other tables stay. Take a snapshot of the cluster first if you may need that data.";
+  "Tables in the snapshot replace those in the cluster, and their current data is lost. Other tables stay. Take a snapshot first if you may need it.";
 const DURING =
   "The apps keep running. Databases are restored one at a time, and after a failure nothing is rolled back. This cannot be undone.";
 
@@ -19,7 +19,7 @@ export function RestoreSnapshot({ snapshot, source, clusters, onClose }) {
   const mounted = useMounted();
   const services = snapshot.services || [];
   const [target, setTarget] = useState("");
-  const [chosen, setChosen] = useState(() => services.filter(restorable).map((service) => service.service_name));
+  const [chosen, setChosen] = useState(() => defaultServices(services));
   const [replace, setReplace] = useState(false);
   const [errors, setErrors] = useState({});
   const [apiError, setApiError] = useState("");

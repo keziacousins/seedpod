@@ -24,7 +24,7 @@ export function Value({ name, value }) {
         aria-label={`Value of ${name}`}
         readOnly
         spellcheck={false}
-        rows={Math.min(12, Math.max(1, value.split("\n").length, Math.ceil(value.length / 80)))}
+        rows={Math.max(1, value.split("\n").length, Math.ceil(value.length / 80))}
         value={value}
       />
       <p role="status" class={copied === false ? "sp-t-fail" : "sp-hint"}>

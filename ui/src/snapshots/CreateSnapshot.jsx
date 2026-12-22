@@ -1,4 +1,3 @@
-import { route as go } from "preact-router";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { FormPanel, SelectField, TextArea, TextField, useSlow } from "../kit/index.js";
 import { apiClient } from "../lib/api-client.js";
@@ -7,13 +6,20 @@ import { useNotify } from "../shell/context.js";
 import { Overlay } from "../shell/Shell.jsx";
 import { obstacle } from "./clusters.js";
 import { clusterOptions } from "./model.js";
-import { useMounted } from "./useMounted.js";
+import { useMounted } from "../lib/useMounted.js";
 
-const INTRO =
-  "Copies the databases of an active cluster. It includes every service that is set up to keep data, and can take several minutes.";
+const intro = (cluster) =>
+  `Copies the databases of ${cluster}. It includes every service that is set up to keep data, and can take several minutes.`;
+const NONE = { data: null, error: null };
 
-/** The form for a new snapshot (F1). Mount it to open it. The server answers when the snapshot is finished. */
-export function CreateSnapshot({ clusters, links, reload, onClose }) {
+/**
+ * The form for a new snapshot (F1), for the Snapshots page and the cluster panel. Mount it to open it. The server
+ * answers when the snapshot is finished.
+ *
+ * Give `cluster` when it is fixed, else `clusters` (the resource) to choose from. `onCreated(snapshot)` is called only if
+ * the form is still there, and `reload` whenever the list of snapshots may have changed.
+ */
+export function CreateSnapshot({ cluster: fixed, clusters = NONE, reload, onCreated, onClose }) {
   const notify = useNotify();
   const mounted = useMounted();
   const [values, setValues] = useState({ cluster: "", name: "", description: "" });
@@ -21,9 +27,9 @@ export function CreateSnapshot({ clusters, links, reload, onClose }) {
   const [apiError, setApiError] = useState("");
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
-  const slow = useSlow(!clusters.data && !clusters.error);
-  const stop = obstacle(clusters, slow);
-  const chosen = clusters.data?.clusters.find((cluster) => cluster.id === values.cluster);
+  const slow = useSlow(!fixed && !clusters.data && !clusters.error);
+  const stop = fixed ? null : obstacle(clusters, slow);
+  const chosen = fixed || clusters.data?.clusters.find((cluster) => cluster.id === values.cluster);
 
   // The fields come after the layer has opened when the clusters were still being read (K3).
   useEffect(() => {
@@ -66,18 +72,18 @@ export function CreateSnapshot({ clusters, links, reload, onClose }) {
         name,
         description: values.description.trim() || null,
       });
-      reload();
+      reload?.();
       notify(`Created snapshot ${name} of ${chosen.slug}.`);
       if (!mounted.current) return;
       onClose();
-      go(links.snapshot(made.id));
+      onCreated?.(made);
     } catch (failure) {
       // A refusal comes with its reason. After anything else the list is the only way to know.
       const unknown = !failure.status || failure.status >= 500;
       const message = unknown
         ? `${sentence(failure.message)} The server gave no reason. Look for ${name} in the list before you try again.`
         : failure.message;
-      if (unknown) reload();
+      if (unknown) reload?.();
       if (!mounted.current) {
         notify(`Snapshot ${name} was not created: ${message}`);
         return;
@@ -92,7 +98,7 @@ export function CreateSnapshot({ clusters, links, reload, onClose }) {
     <Overlay>
       <FormPanel
         title="Create snapshot"
-        intro={busy ? "This can take several minutes. Keep this page open to see the result." : INTRO}
+        intro={busy ? "This can take several minutes. Keep this page open to see the result." : intro(fixed ? fixed.slug : "an active cluster")}
         submitLabel="Create snapshot"
         busyLabel="Creating"
         busy={busy}
@@ -101,13 +107,15 @@ export function CreateSnapshot({ clusters, links, reload, onClose }) {
         onSubmit={submit}
         onClose={onClose}
       >
-        <SelectField
-          label="Cluster"
-          value={values.cluster}
-          onChange={set("cluster")}
-          options={clusterOptions(clusters.data.clusters)}
-          error={errors.cluster}
-        />
+        {!fixed && (
+          <SelectField
+            label="Cluster"
+            value={values.cluster}
+            onChange={set("cluster")}
+            options={clusterOptions(clusters.data.clusters)}
+            error={errors.cluster}
+          />
+        )}
         <TextField
           label="Name"
           value={values.name}

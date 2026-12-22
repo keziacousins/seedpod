@@ -71,7 +71,13 @@ export function SecretsPage({ route }) {
         ]}
       />
       {adding && (
-        <AddSecret environment={environment} environments={known} onClose={() => setAdding(false)} onDone={added} />
+        <AddSecret
+          environment={environment}
+          environments={known}
+          onClose={() => setAdding(false)}
+          onUnsure={(where) => where === environment && resource.reload()}
+          onDone={added}
+        />
       )}
     </>
   );

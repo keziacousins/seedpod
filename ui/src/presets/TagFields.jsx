@@ -1,6 +1,6 @@
 import { useId, useState } from "preact/hooks";
 import { TextField } from "../kit/index.js";
-import { formatAgo } from "../lib/format.js";
+import { formatAgo, sentence } from "../lib/format.js";
 import { formatBytes } from "../lib/metrics.js";
 import { useResource } from "../lib/useResource.js";
 import { useMinute } from "../lib/useMinute.js";
@@ -10,7 +10,7 @@ import { imageNote } from "./model.js";
 function tagProblem({ data, error }) {
   if (error) {
     // The server answers a registry that refuses or fails with a plain 500, which has no text of its own.
-    const why = error.status === 500 ? "the registry refused or did not answer." : error.message;
+    const why = error.status === 500 ? "the registry refused or did not answer." : sentence(error.message);
     return `Tags could not be read: ${why} Type a tag.`;
   }
   if (data && !data.tags.length) return "The registry lists no tags for this. Type a tag.";

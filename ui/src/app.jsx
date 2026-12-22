@@ -1,3 +1,4 @@
+import "./lib/leave-guard.js"; // first: its popstate listener must be before that of the router
 import Router, { route as go } from "preact-router";
 import { useEffect, useState } from "preact/hooks";
 import { fleetUrl } from "./fleet/routes.js";
