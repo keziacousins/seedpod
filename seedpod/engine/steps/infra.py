@@ -70,7 +70,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from typing import ClassVar, TypeVar
+from typing import ClassVar
 
 from pydantic import BaseModel, SecretStr
 
@@ -135,10 +135,7 @@ def _tags_for(*, cluster_id: str, slug: str, spec: ClusterSpecification) -> tupl
     return tags
 
 
-_ResultT = TypeVar("_ResultT")
-
-
-def _expect(value: object, expected: type[_ResultT], *, verb: str) -> _ResultT:
+def _expect[T](value: object, expected: type[T], *, verb: str) -> T:
     """Loud Result-shape guard (this module's own stated rule, `_cidrs_for`'s
     docstring): "raised loudly (not asserted, which `-O` strips) rather than
     silently propagating `None`/the wrong shape into a Seam C command" -- here,

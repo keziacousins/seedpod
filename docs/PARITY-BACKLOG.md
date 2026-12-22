@@ -448,7 +448,7 @@ each surface below is retained for reference. Per **DR-0021**, three entry point
 9. **`GET /api/registry/repositories`** — `api/routers/registry.py:29`. Derived from profile
    `repository` names rather than a real GHCR org listing (no ui-contract row). Revisit only if a
    true registry listing is wanted. *Size: S.*
-10. **Python 3.14 upgrade — deferred, deliberately** (Kezia, 2026-08-03: "put it on the roadmap and
+10. **Python 3.14 upgrade — DONE 2026-12-22, straight to 3.15** (DR-0041 erratum E5). Before that: deferred (Kezia, 2026-08-03: "put it on the roadmap and
     not do it now"). Currently 3.11.12; `requires-python` is already `>=3.11`, and a survey during
     the 2026-08-02 deadlock investigation found **no blockers**. What it buys: 3.12's `wait_for`
     rewrite (which added `uncancel` bookkeeping) **deletes bug-class (2) at the root** — the

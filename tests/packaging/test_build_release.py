@@ -142,7 +142,7 @@ def test_the_manifest_stamps_provenance_the_launcher_can_read(tmp_path):
     assert len(manifest["git_sha"]) == 40
     assert manifest["release"].split("+")[1].startswith(manifest["git_sha"][:8])
     assert manifest["built_at"].startswith("20")
-    assert manifest["requires_python"] == ">=3.11"
+    assert manifest["requires_python"] == ">=3.15"
     assert manifest["ui_bundle"] is True
     assert isinstance(manifest["git_dirty"], bool)
 

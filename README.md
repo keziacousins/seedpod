@@ -97,11 +97,11 @@ swaps it back.
 ```bash
 mkdir -p ~/seedpod/releases ~/seedpod/var
 tar -xzf seedpod-<release>.tar.gz -C ~/seedpod/releases/
-(cd ~/seedpod/releases/<release> && uv sync --locked --python 3.13)
+(cd ~/seedpod/releases/<release> && uv sync --locked --python 3.15)
 ln -sfn ~/seedpod/releases/<release> ~/seedpod/current
 ```
 
-`--python 3.13` is the version the appliance runs. `requires-python` stays `>=3.11`. On macOS
+Seedpod needs Python 3.15. `uv` gets it if the machine does not have it. On macOS
 the Local Network grant belongs to one interpreter build, and `docs/guides/tart-local-dev.md`
 records which builds reach a tart VM. To use a specific build, give `--python` its full path.
 
