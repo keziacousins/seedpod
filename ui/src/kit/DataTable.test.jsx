@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/preact";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DataTable } from "./DataTable.jsx";
 
@@ -364,6 +364,18 @@ describe("L2, L3: a covered list", () => {
     render(table({ ...props, cover: "marks" }));
     expect(screen.getAllByRole("link", { name: /^(alpha|bravo|charlie)$/ })).toHaveLength(3);
     expect(document.querySelector(".sp-table").className).toContain("sp-table-marks");
+  });
+});
+
+describe("C4: more buttons of the filter bar", () => {
+  it("come before the action, and not on a short table", () => {
+    const tools = <button type="button">Pause</button>;
+    render(table({ tools, action: { label: "Create instance", onClick() {} } }));
+    const bar = document.querySelector(".sp-table-end");
+    expect([...bar.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["Pause", "Create instance"]);
+    cleanup();
+    render(table({ embed: true, label: "Nodes", tools }));
+    expect(document.querySelector("button[type=button]:not(.sp-table-sort)")).toBeNull();
   });
 });
 

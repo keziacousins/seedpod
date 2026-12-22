@@ -44,7 +44,8 @@ function LoadError({ error, hasRows }) {
  * in it.
  *
  * `cover` says how much of a list still shows beside a panel: all of it, the names, or the state marks (L2, L3).
- * `embed` is a short table inside an overview, with no filter bar and no scroll area of its own.
+ * `embed` is a short table inside an overview, with no filter bar and no scroll area of its own. `tools` are more
+ * buttons of the filter bar, for the whole list.
  */
 export function DataTable({
   label = "Filter",
@@ -58,6 +59,7 @@ export function DataTable({
   cover = "none",
   embed,
   action,
+  tools,
   loading,
   error,
   emptyText = "Nothing here yet.",
@@ -157,6 +159,7 @@ export function DataTable({
                   ? `${inGroup.length} ${inGroup.length === 1 ? "row" : "rows"}`
                   : `${sorted.length} of ${inGroup.length}`)}
             </span>
+            {tools}
             {action && (
               <Button kind="primary" href={action.href} onClick={action.onClick}>
                 {action.label}
