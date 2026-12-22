@@ -265,6 +265,7 @@ class PresetService:
         preset = await self.get(preset_id)
         # DR-0054: before record_usage, so a refused deploy does not count as a use.
         check_environment(key_environment, preset.environment, subject=f"preset {preset.name}")
+        await self._deployments.check_restore(data_initialization, key_environment=key_environment)  # DR-0068
         _, raw_profile = load_deployment_profile(self._config_dir, preset.profile_name)
 
         discovery_branch = branch or preset.default_branch or "main"

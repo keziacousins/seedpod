@@ -281,6 +281,20 @@ def test_snapshot_restore_spec_with_neither_mode_is_not_rejected():
     assert (spec.restore_from_snapshot, spec.restore_from_latest, spec.services) == (None, None, None)
 
 
+@pytest.mark.parametrize(
+    ("spec", "expected"),
+    [
+        ({"restore_from_snapshot": "snap-1"}, True),
+        ({"restore_from_latest": {}}, True),
+        ({"restore_from_snapshot": ""}, False),
+        ({"services": ["postgres"]}, False),
+        ({}, False),
+    ],
+)
+def test_asks_for_data(spec, expected):
+    assert SnapshotRestoreSpec.model_validate(spec).asks_for_data is expected
+
+
 def test_snapshot_restore_spec_matches_the_committed_api_layer_shape():
     """``seedpod/api/routers/presets.py``'s ``DataInitialization``/
     ``RestoreFromLatest`` (Round 6) already accept exactly this shape over HTTP
@@ -290,7 +304,9 @@ def test_snapshot_restore_spec_matches_the_committed_api_layer_shape():
     from seedpod.api.routers.presets import DataInitialization as ApiDataInitialization
     from seedpod.api.routers.presets import RestoreFromLatest as ApiRestoreFromLatest
 
-    assert set(SnapshotRestoreSpec.model_fields) == set(ApiDataInitialization.model_fields)
+    # DR-0068: the key's environment is stored with the request, never accepted from it.
+    assert set(SnapshotRestoreSpec.model_fields) - set(ApiDataInitialization.model_fields) == {"key_environment"}
+    assert set(ApiDataInitialization.model_fields) <= set(SnapshotRestoreSpec.model_fields)
     assert set(RestoreFromLatest.model_fields) == set(ApiRestoreFromLatest.model_fields)
 
 

@@ -470,7 +470,7 @@ def build_app(
     deployment_service = DeploymentService(
         dispatcher, repos, uow, rules=rules, crypto=crypto, clock=clock,
         manifest_resolver=manifest_resolver, dns=dns, id_gen=id_gen, config_dir=config.config_dir,
-        deployment_audits=deployment_audits_repo, secrets=secrets_repo,
+        deployment_audits=deployment_audits_repo, secrets=secrets_repo, snapshots=snapshots_repo,
     )
     # `snapshot_service` -- DR-0020's real fail-open pre-destroy collaborator,
     # now ALSO `deploy.restore_snapshot`'s own collaborator -- was constructed

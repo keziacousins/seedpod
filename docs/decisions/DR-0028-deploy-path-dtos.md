@@ -3,8 +3,8 @@ title: DR-0028 — the five deploy-path DTOs become real types; four of the five
 type: decision
 status: active
 created: 2026-08-07
-updated: 2026-08-08
-amended-by: DR-0028 Erratum E1 and E2 (self, 2026-08-08)
+updated: 2026-12-22
+amended-by: DR-0028 Erratum E1 and E2 (self, 2026-08-08), DR-0068 (decisions 2 and 3)
 superseded-by: DR-0029 (decision 5 and Erratum E1 only; decisions 1-4 and Erratum E2 remain ACTIVE)
 ---
 
