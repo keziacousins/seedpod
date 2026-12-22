@@ -145,9 +145,9 @@ test.describe("L8: the URL", () => {
     await link(page, "dev-stack").click();
     const cluster = page.locator(".sp-slot-1 .sp-panel");
     await cluster.evaluate((el) => (el.dataset.same = "yes"));
-    await panel(page, "dev-stack").getByRole("link", { name: "Pods" }).click();
+    await panel(page, "dev-stack").getByRole("link", { name: /^Pods/ }).click();
     await expect(page).toHaveTitle("Pods, dev-stack, Seedpod");
-    // There is no pod list yet: go as a link in it would.
+    // Go by a link that is not in the list, as a page elsewhere would.
     await page.evaluate(() => {
       const a = Object.assign(document.createElement("a"), { href: "/clusters/dev-stack/pods/default/api-6d9f7c8b5-x2k4q" });
       document.body.append(a);
