@@ -197,8 +197,8 @@ test.describe("a run", () => {
 
   test("that was cancelled does not call it a failure", async ({ page }) => {
     await open(page, at(1172));
-    const run = runPanel(page, "provision-digitalocean", 1172);
-    await expect(run).toContainText("The run was cancelled at k3s. It now undoes what its steps made.");
+    const run = runPanel(page, "provision-instance-tart", 1172);
+    await expect(run).toContainText("The run was cancelled at trust_host. It now undoes what its steps made.");
     await expect(run).not.toContainText("Failed at");
     await expect(run).not.toContainText("Cancel asked for");
   });

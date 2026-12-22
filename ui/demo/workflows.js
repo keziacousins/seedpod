@@ -16,7 +16,7 @@ export const RUN = Object.fromEntries(
 
 /** What is made up about a run beyond its row: the step it is at, and the steps that went another way. */
 const NOTES = {
-  [RUN["1172"]]: { at: "k3s" },
+  [RUN["1172"]]: { at: "trust_host" },
   [RUN["1173"]]: { at: "ssh", stuck: true },
   [RUN["1174"]]: { at: "create", undo: { create: "done" }, error: "digitalocean.create_instance: the request timed out" },
   [RUN["1175"]]: { at: "droplet", undo: { create: "failed" } },
@@ -51,10 +51,10 @@ export const seed = () => ({
   workflows: [
     row("1183", "deploy-waves", "running", 2, null, { cluster_id: "3b9d2c44", deployment_id: "a8d41f07-5c2e-4b8a-9f31-0c6e2d7a9b15" }),
     row("1182", "provision-digitalocean", "running", 2, null, { cluster_id: "91ce07d3" }),
-    // Cancelled, and undoing what it made.
-    row("1172", "provision-digitalocean", "compensating", 4, null, {
-      cluster_id: "3b9d2c44",
-      ...failed("k3s", "cancelled", "cancelled"),
+    // Cancelled, and undoing what it made. Not on a cluster that has a run: Seedpod allows one at a time.
+    row("1172", "provision-instance-tart", "compensating", 4, null, {
+      instance_id: "8e93f1a6",
+      ...failed("trust_host", "cancelled", "cancelled"),
     }),
     row("1181", "deploy-waves", "succeeded", 40, 192, { cluster_id: "c7e1f0a2", deployment_id: "4c1e9a77" }),
     row("1180", "provision-instance-tart", "failed", 60, 440, {
