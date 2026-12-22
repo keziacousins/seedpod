@@ -704,7 +704,7 @@ export const permissions = {
 export const events = [
   { type: "workflow_progress", timestamp: at(-0.3), data: { cluster_id: "91ce07d3", workflow: "provision-digitalocean", step_path: "ssh", message: "ssh, waiting", attempt: 7 } },
   { type: "deployment_status_changed", timestamp: at(-39), data: { cluster_id: "c7e1f0a2", deployment_id: "4c1e9a77", old_status: "deploying", new_status: "active" } },
-  { type: "job_failed", timestamp: at(-65), data: { workflow: "provision-instance-tart", run_id: "1180", error: "SSH did not answer in 7 minutes" } },
+  { type: "job_failed", timestamp: at(-65), data: { workflow: "provision-instance-tart", run_id: "1180", status: "failed", error: "SSH did not answer in 7 minutes" } },
   { type: "cluster_state_changed", timestamp: at(-113), data: { cluster_id: "f04a6b18", old_status: "active", new_status: "destroy-scheduled" } },
 ];
 

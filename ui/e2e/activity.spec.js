@@ -23,7 +23,6 @@ test("E3, L1, C5: says what it is, and starts empty", async ({ page }) => {
   await open(page);
   await expect(page.getByText("No events yet. They show here as they happen.")).toBeVisible();
   await expect(notes(page)).toContainText("Live events of this tab only.");
-  await expect(notes(page)).toContainText("A key for one environment also gets the workflow steps");
   await expectNoPageScroll(page);
   await expectOneFilledButton(page);
 });
@@ -55,9 +54,10 @@ test("links deployments, instances and snapshots", async ({ page }) => {
 test("C2, L8: leaves out the noisy types until asked, with groups, filter and sort in the URL", async ({ page }) => {
   const control = await open(page);
   await control({ send: { type: "workflow_progress", data: { cluster_id: DEV, workflow: "deploy-waves", step_path: "wave[0].ready", attempt: 1, message: "deploy.await_wave: poll" } } });
-  await control({ send: { type: "job_failed", data: { run_id: "r1", workflow: "deploy-waves", cluster_id: DEV } } });
+  await control({ send: { type: "job_failed", data: { run_id: "r1", workflow: "deploy-waves", cluster_id: DEV, status: "cancelled" } } });
   await control({ send: change(DEV, "provisioning", "active") });
   await expect(table(page)).toHaveCount(2);
+  await expect(rowOf(page, "job_failed")).toContainText("Workflow cancelled");
   await group(page, "All").click();
   await expect(table(page)).toHaveCount(3);
   await expect.poll(() => urlOf(page)).toBe("/activity?show=all");

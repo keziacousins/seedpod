@@ -458,10 +458,12 @@ async def test_the_runs_own_notifications_name_the_instance_not_a_cluster(tmp_pa
     await settle(stack)
 
     (run,) = await runs(stack)
-    job = [(t, d) for (t, d, _env) in stack.hub.calls if t in ("job_started", "job_completed")]
-    assert [t for t, _ in job] == ["job_started", "job_completed"]
-    for _, payload in job:
-        assert payload == {"run_id": run.id, "workflow": "provision-instance-fake", "instance_id": "i1"}
+    job = [c for c in stack.hub.calls if c[0] in ("job_started", "job_completed")]
+    about = {"run_id": run.id, "workflow": "provision-instance-fake", "instance_id": "i1"}
+    assert job == [  # DR-0071: with the environment of the instance
+        ("job_started", about, "ephemeral"),
+        ("job_completed", {**about, "status": "succeeded"}, "ephemeral"),
+    ]
     state = [(t, d) for (t, d, _env) in stack.hub.calls if t == "instance_state_changed"]
     assert [d["new_status"] for _, d in state] == ["provisioning", "provisioning", "active"]
 
@@ -476,6 +478,7 @@ async def test_provision_failure_compensates_marks_failed_and_keeps_the_expiry_a
     assert row.failure_reason.startswith("permanent: ")
     (run,) = await runs(stack)
     assert run.status == "failed" and run.error["kind"] == "permanent"
+    assert [d["status"] for t, d, _ in stack.hub.calls if t == "job_failed"] == ["failed"]
     assert stack.create.undo_calls == [{"vm": "spi-i1"}]  # compensation ran, from the write-ahead notes
 
     trail = await audits(stack)
@@ -555,6 +558,7 @@ async def test_destroy_or_expiry_during_provision_cancels_it_waits_for_it_then_d
     (prov,) = await runs(stack)
     assert (prov.workflow, prov.status) == ("provision-instance-fake", "cancelled")
     assert prov.cancel_requested is True
+    assert [d["status"] for t, d, _ in stack.hub.calls if t == "job_failed"] == ["cancelled"]
     assert stack.create.undo_calls == [{"vm": "spi-i1"}]  # compensated before anything was destroyed
     async with stack.uow() as tx:
         assert stack.repos.workflow_runs.active_for_instance(tx, "i1") is None  # no run beside it, none yet

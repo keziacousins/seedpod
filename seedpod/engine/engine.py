@@ -1232,13 +1232,14 @@ class WorkflowEngine:
         self._ordinal_counters[run_id] = n + 1
         return n
 
-    async def _emit_job_notify_in_tx(self, tx: Any, state: _RunState, topic: str) -> None:
+    async def _emit_job_notify_in_tx(self, tx: Any, state: _RunState, topic: str, **fields: Any) -> None:
         ordinal = self._next_ordinal(state.run_id)
         self._outbox_repo.insert_run_notify(
             tx, run_id=state.run_id, step_path="_run", ordinal=ordinal, topic=topic,
             payload={
                 "run_id": state.run_id, "workflow": state.wf.workflow,
                 **({"cluster_id": state.row.cluster_id} if state.row.instance_id is None else {"instance_id": state.row.instance_id}),
+                **fields,
             },
             clock=self._clock,
         )
@@ -1451,7 +1452,7 @@ class WorkflowEngine:
         event = self._build_outcome_event(outcome_def.event, outcome_def.payload, state.scope, state, status, error_kind, error_message)
         aggregate, aggregate_id = self._target_for(state)
         await self._dispatcher.apply(aggregate, aggregate_id, event, tx=tx)
-        await self._emit_job_notify_in_tx(tx, state, "job_completed" if status == "succeeded" else "job_failed")
+        await self._emit_job_notify_in_tx(tx, state, "job_completed" if status == "succeeded" else "job_failed", status=status)
 
     async def _finalize(
         self, state: _RunState, status: str, *, error_kind: str | None = None,

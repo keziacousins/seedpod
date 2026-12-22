@@ -5,7 +5,7 @@ process that owns the DB, the runtime spine, and the ASGI HTTP edge.
 
 ``main()``: ``config = AppConfig.from_env()``; ``setup_logging(config)``;
 ``app = build_app(config)``; attach the production ASGI lifespan to
-``app.api``; ``uvicorn.run(app.api, ..., timeout_graceful_shutdown=30)`` --
+``app.api``; run uvicorn with ``timeout_graceful_shutdown=30`` --
 the 30s bound is salvaged verbatim from ``reference-code/seedpod/start.py:129``
 (``# Wait 30s for graceful shutdown (SSE + scheduler)``); without it uvicorn's
 default is an unbounded graceful-shutdown wait, and a long-lived SSE stream
@@ -37,13 +37,15 @@ inside ``main()``/``build_server()``.
 
 from __future__ import annotations
 
+import socket
 import sys
 from collections.abc import Callable, Mapping
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import TYPE_CHECKING
 
 import uvicorn
 from dotenv import load_dotenv
+from uvicorn.config import STARTUP_FAILURE
 
 from seedpod.api.spa import mount_spa
 from seedpod.app.config import AppConfig
@@ -62,8 +64,9 @@ if TYPE_CHECKING:
     from seedpod.app.app import App
     from seedpod.core.clock import Clock
     from seedpod.providers.contract import Provider
+    from seedpod.runtime.sse import SSEHub
 
-__all__ = ["EXIT_REFUSED_TO_START", "build_server", "main"]
+__all__ = ["EXIT_REFUSED_TO_START", "build_http_server", "build_server", "main"]
 
 # A distinct code, so a script can tell "another seedpod already owns this host"
 # from "seedpod crashed". The shell launchers use 78 (EX_CONFIG) for their own
@@ -99,7 +102,7 @@ def build_server(
     (``build_app`` is pure construction, ``_attach_lifespan`` is a plain
     attribute assignment) -- factored out of ``main()`` so tests can exercise
     the app-build + lifespan-attach wiring without ever calling
-    ``uvicorn.run`` (which blocks and binds a real port).
+    ``Server.run`` (which blocks and binds a real port).
 
     ``providers``/``clock``/``id_gen`` are ``build_app``'s own test seams,
     forwarded straight through unchanged (default ``None`` each, exactly
@@ -113,6 +116,36 @@ def build_server(
     app = build_app(config, providers=providers, clock=clock, id_gen=id_gen)
     _attach_lifespan(app)
     return app
+
+
+class _Server(uvicorn.Server):
+    """uvicorn, but a stop ends the event streams first (DR-0071).
+
+    uvicorn waits for open connections before it runs the lifespan's shutdown, and
+    ``App.stop()``, which closes the hub, is in that shutdown. So one open browser tab
+    held every stop for the whole graceful timeout, and never got ``server_shutdown``."""
+
+    def __init__(self, config: uvicorn.Config, hub: SSEHub) -> None:
+        super().__init__(config)
+        self._hub = hub
+
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        await self._hub.close(grace_period=0)  # uvicorn's own wait lets the last frame out
+        await super().shutdown(sockets)
+
+
+def build_http_server(app: App) -> uvicorn.Server:
+    """The server for ``app``, not yet running. Separate from ``main()`` so that a test
+    can serve on a free port and stop it. It has the 30 s bound of the module docstring,
+    which is now only for a request or a stream that does not end by itself."""
+    config = uvicorn.Config(
+        app.api,
+        host=app.config.api_host,
+        port=app.config.api_port,
+        log_config=None,
+        timeout_graceful_shutdown=30,
+    )
+    return _Server(config, app.hub)
 
 
 def main() -> int:
@@ -172,13 +205,11 @@ def main() -> int:
                 # DR-0041 decision 3. AFTER build_server, so every router is already
                 # registered and the mount at "/" only sees unclaimed paths.
                 mount_spa(app.api, config.ui_dir)
-            uvicorn.run(
-                app.api,
-                host=config.api_host,
-                port=config.api_port,
-                log_config=None,
-                timeout_graceful_shutdown=30,
-            )
+            server = build_http_server(app)
+            with suppress(KeyboardInterrupt):  # Ctrl+C, raised again after a clean stop
+                server.run()
+            if not server.started:
+                return STARTUP_FAILURE  # the lifespan or the bind failed, and uvicorn logged why
     except (AlreadyRunning, PortUnavailable) as refusal:
         print(f"seedpod: {refusal}", file=sys.stderr)
         return EXIT_REFUSED_TO_START

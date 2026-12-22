@@ -504,6 +504,7 @@ async def test_insert_run_notify_shape(uow):
     assert decoded["kind"] == "notify"  # Effect leaves tag with EffectKind.value, not the class name
     assert decoded["topic"] == "job_started"
     assert decoded["payload"] == {"run_id": "r1", "step": "wave[0].apply"}
+    assert decoded["environment"] is None  # no such run, so nobody knows whose it is
 
 
 async def test_insert_run_notify_ordinal_collision_rejected(uow):

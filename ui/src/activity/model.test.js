@@ -44,11 +44,18 @@ describe("workflow events", () => {
   });
 
   it("keeps a failure in the first group, and does not invent a reason", () => {
-    const item = row("job_failed", { run_id: "r", workflow: "provision-instance-tart", instance_id: "i1" });
-    expect(item).toMatchObject({ name: "Workflow failed or cancelled", detail: "provision-instance-tart", tone: "fail", targetName: "build-2" });
+    const item = row("job_failed", { run_id: "r", workflow: "provision-instance-tart", instance_id: "i1", status: "failed" });
+    expect(item).toMatchObject({ name: "Workflow failed", detail: "provision-instance-tart", tone: "fail", targetName: "build-2" });
     expect(inGroup("main", item)).toBe(true);
     expect(inGroup("attention", item)).toBe(true);
     expect(inGroup("main", row("job_started", { workflow: "w", cluster_id: "c1" }))).toBe(false);
+  });
+
+  it("does not mark a cancelled run as a failure", () => {
+    const item = row("job_failed", { run_id: "r", workflow: "deploy-waves", cluster_id: "c1", status: "cancelled" });
+    expect(item).toMatchObject({ name: "Workflow cancelled", detail: "deploy-waves", tone: "idle", state: "" });
+    expect(inGroup("main", item)).toBe(true);
+    expect(inGroup("attention", item)).toBe(false);
   });
 
   it("says that a run was not started", () => {
@@ -113,10 +120,9 @@ describe("the sentences of the page", () => {
     expect(activityNotes({ live: "denied" })).toEqual([]);
   });
 
-  it("does not claim that every workflow event of another environment is all that comes", () => {
+  it("says that the list is of this tab only", () => {
     expect(activityNotes({ live: "on" })).toEqual([
       "Live events of this tab only. A reload empties the list, and events sent while disconnected are missing.",
-      "A key for one environment also gets the workflow steps, starts and ends of the others.",
     ]);
   });
 
