@@ -1,1 +1,243 @@
-/* Written by the owner of the forms part. */
+/* Forms, dialogs and fields. A form and a dialog are placed against the nearest positioned ancestor. */
+.sp-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background: var(--ground);
+  opacity: 0.6;
+}
+.sp-scrim-dialog {
+  z-index: 20;
+}
+
+/* The panel: the head and the buttons stay, the fields scroll (F1). */
+.sp-form {
+  isolation: isolate;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 11;
+  width: 480px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-left: 1px solid var(--line2);
+  box-shadow: var(--shadow);
+}
+.sp-form-wide {
+  width: 760px;
+}
+.sp-form-head {
+  height: 56px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 12px 0 20px;
+}
+.sp-form-body {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sp-fields {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 20px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.sp-fields > * {
+  flex: none;
+}
+.sp-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+}
+.sp-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.sp-intro {
+  color: var(--ink2);
+}
+.sp-form-error {
+  overflow-wrap: anywhere;
+}
+
+/* Fields */
+.sp-f {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 0;
+  padding: 0;
+}
+.sp-label {
+  font-weight: 600;
+  padding: 0;
+}
+legend.sp-label {
+  margin-bottom: 6px;
+}
+.sp-hint {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink3);
+  overflow-wrap: anywhere;
+}
+/* After the hint's colour, so that an error is red. */
+.sp-hint.sp-t-fail {
+  color: var(--fail);
+}
+.sp-f .sp-field {
+  width: 100%;
+  height: 36px;
+}
+.sp-f textarea.sp-field {
+  height: auto;
+  padding: 8px 10px;
+  resize: vertical;
+  line-height: 20px;
+}
+.sp-f .sp-field[aria-invalid="true"] {
+  border-color: var(--fail);
+}
+.sp-tick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Options of a radio or check field */
+.sp-opts {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line2);
+  border-radius: var(--r1);
+  overflow: hidden;
+}
+.sp-opts-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+}
+[aria-invalid="true"] > .sp-opts {
+  border-color: var(--fail);
+}
+.sp-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.sp-opt:last-child {
+  border-bottom: 0;
+}
+.sp-opt:hover {
+  background: var(--raised);
+}
+.sp-opt-on,
+.sp-opt-on:hover {
+  background: var(--select);
+}
+.sp-opt-off,
+.sp-opt-off:hover {
+  background: transparent;
+  color: var(--ink3);
+  cursor: not-allowed;
+}
+.sp-opt-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sp-opt-text small {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink3);
+}
+.sp-opt-aside {
+  margin-left: auto;
+  text-align: right;
+  color: var(--ink2);
+}
+.sp-opt-off .sp-opt-aside {
+  color: inherit;
+}
+
+/* Dialog */
+.sp-dialog {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  z-index: 21;
+  width: 460px;
+  max-width: calc(100% - 24px);
+  max-height: calc(78% - 12px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line2);
+  border-radius: var(--r2);
+  box-shadow: var(--shadow-dialog);
+}
+.sp-dialog > * {
+  flex: none;
+}
+.sp-dialog .sp-f {
+  gap: 4px;
+}
+.sp-dialog .sp-hint:not(.sp-t-fail) {
+  padding-left: 26px;
+}
+.sp-choices {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* A secret that is shown once */
+.sp-key {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--r1);
+  background: var(--ground);
+  resize: none;
+  overflow-wrap: anywhere;
+  field-sizing: content;
+}
+.sp-copy {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+@media (max-width: 900px) {
+  .sp-form {
+    width: 100%;
+  }
+}
