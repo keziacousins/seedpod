@@ -346,11 +346,13 @@ async def test_a_snapshot_that_a_deployment_waits_for_is_not_deleted(app, client
     assert answer.status_code == 409
     assert deployment_id in answer.json()["detail"]
     assert snapshot.id in stored(app)
-    assert (await client.delete(f"/api/snapshots/{other.id}", headers=auth_headers)).status_code == 204
+    unused = await client.delete(f"/api/snapshots/{other.id}", headers=auth_headers)
+    assert unused.status_code == 204
 
     async with app.uow() as tx:
         tx.execute(text("UPDATE deployments SET status = 'failed' WHERE id = :id"), {"id": deployment_id})
-    assert (await client.delete(f"/api/snapshots/{snapshot.id}", headers=auth_headers)).status_code == 204
+    afterwards = await client.delete(f"/api/snapshots/{snapshot.id}", headers=auth_headers)
+    assert afterwards.status_code == 204
     assert snapshot.id not in stored(app)
 
 

@@ -72,7 +72,9 @@ def test_down_leaves_a_process_that_only_has_the_old_number(tmp_path, start):
     stranger = start("something else")
     (tmp_path / "seedpod.pid").write_text(f"{stranger}\n")
 
-    assert drive(tmp_path, "down").returncode == 0
+    result = drive(tmp_path, "down")
+
+    assert result.returncode == 0, result.stderr
     assert alive(stranger)
 
 
