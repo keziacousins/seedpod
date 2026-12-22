@@ -3,8 +3,8 @@ title: DR-0054 — an API key scoped to one environment acts only on that enviro
 type: decision
 status: active
 created: 2026-10-25
-updated: 2026-11-23
-amended-by: DR-0055
+updated: 2026-12-22
+amended-by: DR-0055, DR-0068
 ---
 
 # DR-0054: a scoped key acts only on its environment
@@ -88,7 +88,8 @@ default**. A call site that does not pass it fails at once. It does not fail ope
 
 **6. A snapshot restore needs both ends.** The key must admit the target cluster's environment
 and the snapshot's source cluster's environment. Without the second check, a staging key could
-pour production data into a staging cluster.
+pour production data into a staging cluster. DR-0068 applies this to a deploy that carries a
+restore.
 
 **7. A change that reaches every environment needs an `'all'` key.** That means the key routes,
 `GET /api/permissions`, rule enable, disable and reload, and profile reload

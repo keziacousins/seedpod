@@ -69,10 +69,17 @@ class _FakeSnapshots:
         self._restore_result = restore_result
         self._restore_error = restore_error
         self.list_calls: list[tuple[str | None, str | None]] = []
+        self.key_environments: list[str] = []
         self.restore_calls: list[dict] = []
 
-    async def list(self, *, branch: str | None = None, profile: str | None = None) -> list[SnapshotRow]:
+    async def target_environment(self, cluster_id: str) -> str:
+        return f"environment-of-{cluster_id}"
+
+    async def list(
+        self, *, branch: str | None = None, profile: str | None = None, key_environment: str
+    ) -> list[SnapshotRow]:
         self.list_calls.append((branch, profile))
+        self.key_environments.append(key_environment)
         matched = [
             s for s in self._snapshots
             if (branch is None or s.branch == branch) and (profile is None or s.deployment_profile == profile)
@@ -164,6 +171,22 @@ async def test_restore_from_latest_resolves_the_most_recent_matching_snapshot():
 
     assert snapshots.list_calls == [("main", None)]
     assert snapshots.restore_calls[0]["snapshot_id"] == "snap-newer"
+
+
+@pytest.mark.parametrize(
+    ("stored", "used"), [("staging", "staging"), ("all", "all"), (None, "environment-of-c-target")]
+)
+async def test_restore_from_latest_lists_with_the_requesting_key_environment(stored, used):
+    """DR-0068. An audit from before it has none, and gets the target cluster's."""
+    snapshots = _FakeSnapshots()
+    step = DeployRestoreSnapshot(snapshots=snapshots, clock=FrozenClock(NOW))
+    spec = SnapshotRestoreSpec(restore_from_latest=RestoreFromLatest(), key_environment=stored)
+
+    await step.execute(
+        RestoreSnapshotParams(kubeconfig=_KUBECONFIG, spec=spec), make_step_context(cluster_id="c-target")
+    )
+
+    assert snapshots.key_environments == [used]
 
 
 async def test_restore_from_latest_filters_by_max_age_days_via_the_injected_clock():

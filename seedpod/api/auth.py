@@ -32,7 +32,7 @@ from seedpod.api.permissions import has_permission
 from seedpod.core.environment_scope import ALL_ENVIRONMENTS
 from seedpod.data.repositories import ApiKeyRow
 
-__all__ = ["get_current_api_key", "require_permission"]
+__all__ = ["check_permission", "get_current_api_key", "require_permission"]
 
 _security = HTTPBearer(auto_error=False)
 
@@ -63,6 +63,17 @@ async def get_current_api_key(
     return key
 
 
+def check_permission(api_key: ApiKeyRow, scope: str) -> None:
+    """403 if the key lacks ``scope``. ``require_permission`` is the usual way in. A
+    handler calls this itself only when the request decides whether ``scope`` is
+    needed (DR-0068: a deploy that restores a snapshot)."""
+    if not has_permission(api_key.permissions, scope):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Insufficient permissions for operation: {scope}",
+        )
+
+
 def require_permission(scope: str, *, all_environments: bool = False):
     """Dependency factory: 401 (via ``get_current_api_key``) for a missing/invalid
     key, 403 for a valid key that lacks ``scope`` (``permissions.has_permission``).
@@ -74,11 +85,7 @@ def require_permission(scope: str, *, all_environments: bool = False):
     touches (``seedpod/core/environment_scope.py``)."""
 
     async def _dependency(api_key: ApiKeyRow = Depends(get_current_api_key)) -> ApiKeyRow:  # noqa: B008
-        if not has_permission(api_key.permissions, scope):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Insufficient permissions for operation: {scope}",
-            )
+        check_permission(api_key, scope)
         if all_environments and api_key.environment != ALL_ENVIRONMENTS:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

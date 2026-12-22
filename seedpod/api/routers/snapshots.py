@@ -51,7 +51,7 @@ from seedpod.app.services.snapshot_service import (
     SnapshotNotRestorable,
     restore_status,
 )
-from seedpod.core.environment_scope import ALL_ENVIRONMENTS, check_environment, environment_admits
+from seedpod.core.environment_scope import check_environment
 from seedpod.core.errors import InfrastructureUnreachableError
 from seedpod.data.repositories import ApiKeyRow, ClusterRow, SnapshotRow, WorkflowRunRow
 
@@ -107,13 +107,6 @@ def _serialize_history(row: WorkflowRunRow) -> dict[str, Any]:
     }
 
 
-async def _cluster_environments(app: Any) -> dict[str, str]:
-    """DR-0054: a snapshot has no environment of its own; it has its source
-    cluster's. Cluster rows are never deleted (destroy is a status), so every
-    ``source_cluster_id`` is in this map."""
-    return {c.id: c.environment for c in await app.services.clusters.list(show_destroyed=True)}
-
-
 async def _snapshot_in_scope(app: Any, api_key: ApiKeyRow, snapshot_id: str) -> SnapshotRow:
     """DR-0054: 404 if the snapshot is not there, 403 (``EnvironmentNotAdmitted``) if
     the key's environment does not admit its source cluster's."""
@@ -149,10 +142,9 @@ async def list_snapshots(
     api_key=Depends(require_permission("snapshots:read")),  # noqa: B008
 ) -> dict[str, Any]:
     app = get_app(request)
-    rows = await app.services.snapshots.list(branch=branch, profile=profile)
-    if api_key.environment != ALL_ENVIRONMENTS:  # DR-0054; an 'all' key skips the cluster read
-        environments = await _cluster_environments(app)
-        rows = [r for r in rows if environment_admits(api_key.environment, environments.get(r.source_cluster_id, ""))]
+    rows = await app.services.snapshots.list(
+        branch=branch, profile=profile, key_environment=api_key.environment
+    )
     return {"snapshots": [_serialize(r) for r in rows]}
 
 
