@@ -59,7 +59,7 @@ export function WorkflowsPage({ route }) {
               covered={covered}
             />
           )),
-        step && (() => <StepPanel key={step.path} path={step.path} tab={step.tab} links={links} resource={resource} />),
+        step && (() => <StepPanel key={step.path} path={step.path} tab={step.tab} links={links} resource={resource} names={data.names} />),
       ]}
     />
   );

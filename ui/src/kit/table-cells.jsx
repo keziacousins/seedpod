@@ -24,7 +24,7 @@ export function NameCell({ column, row, href, onOpen, cover, labelMark, keepMark
         {column.kind === "mono" ? (
           <span class="sp-mono sp-clip">{row.name}</span>
         ) : (
-          <b class="sp-clip">{row.name}</b>
+          <b class={column.wrap ? "sp-table-wrap" : "sp-clip"}>{row.name}</b>
         )}
         {row.sub && <small class="sp-clip">{row.sub}</small>}
       </span>

@@ -5,9 +5,15 @@ import {
 } from "./model.js";
 import { useClock, useProgress } from "./useWorkflows.js";
 
+const lines = (row) => (
+  <div class="sp-table-wrap sp-mono">
+    {row.value ? row.value.split("\n").map((line) => <div key={line}>{line}</div>) : "–"}
+  </div>
+);
+
 const COLUMNS = [
-  { key: "name", label: "Name", kind: "name", width: 220 },
-  { key: "value", label: "Value", kind: "mono", width: 520, wrap: true },
+  { key: "name", label: "Name", kind: "name", width: 220, wrap: true },
+  { key: "value", label: "Value", kind: "mono", width: 520, render: lines },
 ];
 
 function Values({ title, items }) {
@@ -15,14 +21,14 @@ function Values({ title, items }) {
   return (
     <>
       {items.some((item) => item.hidden) && (
-        <p class="sp-intro">The server does not send values that may hold secrets.</p>
+        <p class="sp-intro">Some values are not shown, because they could hold secrets.</p>
       )}
       <DataTable embed label={title} columns={COLUMNS} rows={rows} emptyText={`This step has no ${title.toLowerCase()}.`} />
     </>
   );
 }
 
-function Overview({ run, step, now }) {
+function Overview({ run, step, now, names }) {
   const progress = useProgress(run.id, step.path);
   const running = isCurrentStep(step) && isActive(run);
   return (
@@ -40,13 +46,13 @@ function Overview({ run, step, now }) {
           <p role="status">{progressText(progress)}</p>
         </Section>
       )}
-      <Facts items={stepFacts(step, run, now)} />
+      <Facts items={stepFacts(step, run, now, names)} />
     </>
   );
 }
 
 /** One step of a run. */
-export function StepPanel({ path, tab, links, resource }) {
+export function StepPanel({ path, tab, links, resource, names }) {
   const run = resource.data;
   const step = run?.steps.find((item) => item.path === path);
   const slow = useSlow(!run && resource.loading);
@@ -93,7 +99,11 @@ export function StepPanel({ path, tab, links, resource }) {
       )}
       {step &&
         (tab === "input" ? (
-          <Values title="Input" items={step.input} />
+          step.status === "not_started" ? (
+            <p class="sp-intro">This step has not started.</p>
+          ) : (
+            <Values title="Input" items={step.input} />
+          )
         ) : tab === "output" ? (
           step.output ? (
             <Values title="Output" items={step.output} />
@@ -101,7 +111,7 @@ export function StepPanel({ path, tab, links, resource }) {
             <p class="sp-intro">This step has no output yet.</p>
           )
         ) : (
-          <Overview run={run} step={step} now={now} />
+          <Overview run={run} step={step} now={now} names={names} />
         ))}
     </Panel>
   );

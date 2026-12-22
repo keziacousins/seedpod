@@ -52,7 +52,10 @@ test.describe("the list", () => {
     await expect(runRow(page, 1178)).toContainText("Blocked");
     await expect(runRow(page, 1177)).toContainText("Unknown");
     await expect(runRow(page, 1177)).toContainText("cannot tell whether the restore");
-    await expect(runRow(page, 1175)).toContainText("Undo incomplete");
+    await expect(runRow(page, 1174)).toContainText("May have left things");
+    await expect(runRow(page, 1173)).toContainText("May have left things");
+    // Its cluster was destroyed later.
+    await expect(runRow(page, 1175)).not.toContainText("Undo incomplete");
   });
 
   test("counts the duration of a run in progress", async ({ page }) => {
@@ -64,11 +67,11 @@ test.describe("the list", () => {
 
   test("has groups, a filter and a sort, all in the URL", async ({ page }) => {
     await open(page);
-    await page.getByRole("button", { name: "Needs attention 3" }).click();
+    await page.getByRole("button", { name: "Needs attention 5" }).click();
     await expect.poll(() => urlOf(page)).toBe("/workflows?show=attention");
-    await expect(page.locator(".sp-level tbody tr")).toHaveCount(3);
+    await expect(page.locator(".sp-level tbody tr")).toHaveCount(5);
     await page.getByRole("button", { name: /^Running/ }).click();
-    await expect(page.locator(".sp-level tbody tr")).toHaveCount(3);
+    await expect(page.locator(".sp-level tbody tr")).toHaveCount(4);
     await page.getByRole("button", { name: /^All/ }).click();
     await page.getByLabel("Filter runs").fill("scratch");
     await expect(page.locator(".sp-level tbody tr")).toHaveCount(2);
@@ -169,10 +172,39 @@ test.describe("a run", () => {
     await expect(run.getByRole("button", { name: /cancel/i })).toHaveCount(0);
   });
 
-  test("says when something may be left behind, and when a step failed and the run went on", async ({ page }) => {
+  test("warns when the undo of a create may have had no ID, also on the step", async ({ page }) => {
+    await open(page, at(1174));
+    const run = runPanel(page, "provision-digitalocean", 1174);
+    await expect(run).toContainText("Something may be left behind");
+    await expect(run).toContainText("The undo may have had no ID to remove. A machine may still be there.");
+    await run.getByRole("link", { name: "Open step" }).click();
+    await expect(fact(panel(page, "create"), "Undo")).toContainText("no ID to remove");
+  });
+
+  test("warns when a provision ended on an internal error", async ({ page }) => {
+    await open(page, at(1173));
+    const run = runPanel(page, "provision-digitalocean", 1173);
+    await expect(run).toContainText("internal error and undid nothing");
+    await expect(run).toContainText("may still be there and cost money");
+  });
+
+  test("whose cluster was destroyed later does not warn", async ({ page }) => {
     await open(page, at(1175));
-    await expect(runPanel(page, "provision-digitalocean", 1175)).toContainText("may still be there and cost money");
-    await page.goto(at(1176));
+    const run = runPanel(page, "provision-digitalocean", 1175);
+    await expect(run).toContainText("The cluster was destroyed later.");
+    await expect(run).not.toContainText("Something may be left behind");
+  });
+
+  test("that was cancelled does not call it a failure", async ({ page }) => {
+    await open(page, at(1172));
+    const run = runPanel(page, "provision-digitalocean", 1172);
+    await expect(run).toContainText("The run was cancelled at k3s. It now undoes what its steps made.");
+    await expect(run).not.toContainText("Failed at");
+    await expect(run).not.toContainText("Cancel asked for");
+  });
+
+  test("says when a step failed and the run went on", async ({ page }) => {
+    await open(page, at(1176));
     const run = runPanel(page, "destroy-cloud", 1176);
     await expect(run).toContainText("1 step failed, and the run went on");
     await run.getByRole("link", { name: "Open step" }).click();
@@ -247,7 +279,7 @@ test.describe("a step", () => {
   test("has its input and output, and says which values are not sent", async ({ page }) => {
     await open(page, `${at(1179)}/steps/${READY}/input`);
     const step = panel(page, "wave[1].ready");
-    await expect(step).toContainText("The server does not send values that may hold secrets.");
+    await expect(step).toContainText("Some values are not shown, because they could hold secrets.");
     await expect(stepRow(step, "kubeconfig")).toContainText("Not shown");
     await expect(stepRow(step, "deployments")).toContainText("api, worker");
     await step.getByRole("link", { name: "Output" }).click();
@@ -255,6 +287,15 @@ test.describe("a step", () => {
     await expect(step).toContainText("This step has no output yet.");
     await page.goto(`${at(1179)}/steps/kubecfg/output`);
     await expect(stepRow(panel(page, "kubecfg"), "kubeconfig")).toContainText("Not shown");
+  });
+
+  test("shows a map a line for each entry, and no input before it starts", async ({ page }) => {
+    await open(page, `${at(1179)}/steps/audit/output`);
+    const images = stepRow(panel(page, "audit"), "resolved_images");
+    await expect(images.getByText("api: ghcr.io/exampleco/api:b5bb832", { exact: true })).toBeVisible();
+    await expect(images.getByText("worker: ghcr.io/exampleco/worker:b5bb832", { exact: true })).toBeVisible();
+    await page.goto(`${at(1180)}/steps/boot/input`);
+    await expect(panel(page, "boot")).toContainText("This step has not started.");
   });
 
   test("of a loop whose rounds are not known says that it repeats", async ({ page }) => {
@@ -342,14 +383,14 @@ for (const theme of ["dark", "light"]) {
   for (const [name, path] of [
     ["the list", "/workflows"],
     ["the timers", "/workflows/timers"],
-    ["a run", at(1175)],
+    ["a run", at(1174)],
     ["its steps", `${at(1180)}/steps`],
     ["a step", `${at(1179)}/steps/${READY}`],
     ["an input", `${at(1179)}/steps/${READY}/input`],
   ]) {
     test(`C1, C5, K1, L1 and S7: ${name}, ${theme}`, async ({ page }) => {
       await open(page, path, { theme });
-      if (path.includes(RUN["1179"]) || path.includes(RUN["1180"]) || path.includes(RUN["1175"])) {
+      if (path.includes(RUN["1179"]) || path.includes(RUN["1180"]) || path.includes(RUN["1174"])) {
         await expect(page.locator(".sp-panel .sp-body").last().locator(".sp-facts, tbody").first()).toBeVisible();
       }
       await expectNoPageScroll(page);

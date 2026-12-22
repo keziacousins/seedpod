@@ -59,18 +59,6 @@ export function formatTime(isoString) {
 }
 
 /**
- * Format a timestamp as date only in local timezone
- * @param {string} isoString - ISO timestamp from server
- * @returns {string} Formatted string like "1/15/2025"
- */
-export function formatDate(isoString) {
-  const date = parseUTC(isoString);
-  if (!date) return "-";
-
-  return date.toLocaleDateString();
-}
-
-/**
  * Format a length of time in whole seconds, such as 5430 -> "1h 30m 30s".
  * Zero units are left out, and 0 is "0s".
  * @param {number} seconds

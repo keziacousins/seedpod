@@ -11,11 +11,14 @@ const at = (minutes) => new Date(NOW + minutes * 60000).toISOString().replace("Z
 
 /** The IDs of the runs. The numbers of the gallery are their first four characters. */
 export const RUN = Object.fromEntries(
-  ["1175", "1176", "1177", "1178", "1179", "1180", "1181", "1182", "1183"].map((n) => [n, `${n}c0de-5eed-4a1f-9b2d-3f6a0000${n}`]),
+  ["1172", "1173", "1174", "1175", "1176", "1177", "1178", "1179", "1180", "1181", "1182", "1183"].map((n) => [n, `${n}c0de-5eed-4a1f-9b2d-3f6a0000${n}`]),
 );
 
 /** What is made up about a run beyond its row: the step it is at, and the steps that went another way. */
 const NOTES = {
+  [RUN["1172"]]: { at: "k3s" },
+  [RUN["1173"]]: { at: "ssh", stuck: true },
+  [RUN["1174"]]: { at: "create", undo: { create: "done" }, error: "digitalocean.create_instance: the request timed out" },
   [RUN["1175"]]: { at: "droplet", undo: { create: "failed" } },
   [RUN["1176"]]: { went: { tailscale: "the DaemonSet did not go within 45 seconds" } },
   [RUN["1178"]]: { at: "destroy" },
@@ -48,6 +51,11 @@ export const seed = () => ({
   workflows: [
     row("1183", "deploy-waves", "running", 2, null, { cluster_id: "3b9d2c44", deployment_id: "a8d41f07-5c2e-4b8a-9f31-0c6e2d7a9b15" }),
     row("1182", "provision-digitalocean", "running", 2, null, { cluster_id: "91ce07d3" }),
+    // Cancelled, and undoing what it made.
+    row("1172", "provision-digitalocean", "compensating", 4, null, {
+      cluster_id: "3b9d2c44",
+      ...failed("k3s", "cancelled", "cancelled"),
+    }),
     row("1181", "deploy-waves", "succeeded", 40, 192, { cluster_id: "c7e1f0a2", deployment_id: "4c1e9a77" }),
     row("1180", "provision-instance-tart", "failed", 60, 440, {
       instance_id: "e61f3a97",
@@ -68,6 +76,16 @@ export const seed = () => ({
       cluster_id: "0ab7741e",
       undo_incomplete: ["create"],
       ...failed("droplet", "digitalocean.get_instance: server-side failure (503)", "transient"),
+    }),
+    // The create timed out, so its undo had no ID to go by.
+    row("1174", "provision-digitalocean", "failed", 3000, 310, {
+      cluster_id: "f04a6b18",
+      ...failed("create", "digitalocean.create_instance: the request timed out", "transient"),
+    }),
+    // An error inside Seedpod: no failed step, nothing undone, and the step stays as it was.
+    row("1173", "provision-digitalocean", "failed", 3100, 200, {
+      cluster_id: "91ce07d3",
+      error: { kind: "permanent", step: null, message: "KeyError: 'address'" },
     }),
   ],
 });
@@ -137,7 +155,14 @@ function valuesOf(run, path, verb) {
   const owner = run.cluster_id ? shown("cluster_id", run.cluster_id) : shown("instance_id", run.instance_id);
   const kubeconfig = hidden("kubeconfig");
   const known = {
-    "deploy.load_audit": [[shown("deployment_id", run.deployment_id)], [hidden("manifests"), shown("profile", "exampleco-stack")]],
+    "deploy.load_audit": [
+      [shown("deployment_id", run.deployment_id)],
+      [
+        hidden("manifests"),
+        shown("rollout_timeout_seconds", 300),
+        shown("resolved_images", { api: "ghcr.io/exampleco/api:b5bb832", worker: "ghcr.io/exampleco/worker:b5bb832" }),
+      ],
+    ],
     "deploy.await_wave": [[kubeconfig, shown("deployments", ["api", "worker"]), shown("jobs", ["migrate"])], []],
     "cluster.load_kubeconfig": [[owner], [kubeconfig]],
     "infra.create_instance": [[shown("provider", "digitalocean"), hidden("spec")], [shown("resource_ids", { droplet: "4471" })]],
@@ -163,7 +188,9 @@ function stepsOf(run) {
     const reached = i <= cut && i < list.length;
     let status = i < cut ? "succeeded" : "not_started";
     let error = null;
-    if (i === cut && run.status === "failed") {
+    if (i === cut && notes.stuck) status = "running";
+    else if (i === cut && run.error?.kind === "cancelled") status = "cancelled";
+    else if (i === cut && run.status === "failed") {
       status = "failed";
       error = { kind: run.error.kind, message: notes.error || run.error.message };
     } else if (i === cut && ["running", "blocked"].includes(run.status)) status = waits ? "gating" : "running";
@@ -176,7 +203,7 @@ function stepsOf(run) {
     const unfinished = status === "running" || status === "gating";
     if (reached && !unfinished) clock += took * 1000;
     // As the engine: after a failed provision every step that started has an undo status.
-    const compensated = run.status === "failed" && run.workflow.startsWith("provision") && reached;
+    const compensated = run.status === "failed" && run.workflow.startsWith("provision") && reached && Boolean(run.failed_step);
     const { input, output } = valuesOf(run, path, verb);
     return {
       ...{ path, verb, status, error, retry, timeout_seconds, gate: waits, undoable, repeats: false },
@@ -208,7 +235,7 @@ export function runDetail(world, id) {
   return {
     ...run,
     initiated_by: run.workflow === "snapshot-restore" ? "api:demo" : null,
-    cancel_requested: false,
+    cancel_requested: run.error?.kind === "cancelled",
     workflow_version: 1,
     definition_matches: run.workflow in WORKFLOWS,
     steps: run.workflow === "deploy-waves" ? repeating(list) : list,
@@ -228,7 +255,7 @@ function timers(world) {
       : [];
   });
   const instances = world.instances
-    .filter((instance) => !["destroying", "destroyed"].includes(instance.status) && instance.expires_at)
+    .filter((instance) => instance.status !== "destroyed" && instance.expires_at)
     .map((instance) => timer("instance", instance.id, "expiry", instance.expires_at));
   return [...clusters, ...instances].sort((a, b) => Date.parse(a.fire_at) - Date.parse(b.fire_at));
 }

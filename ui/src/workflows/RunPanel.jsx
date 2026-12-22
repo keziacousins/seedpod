@@ -2,7 +2,7 @@ import { route as go } from "preact-router";
 import { useState } from "preact/hooks";
 import { Banner, Button, DataTable, Facts, Panel, useSlow } from "../kit/index.js";
 import {
-  cancelNote, errorSentence, isActive, isCurrentStep, leftBehind, noStepsText, progressText, runFacts,
+  cancelledText, cancelNote, errorSentence, isActive, isCurrentStep, leftBehind, noStepsText, progressText, runFacts,
   runName, runNote, runState, shortId, stepRows, STEP_GROUPS,
 } from "./model.js";
 import { useClock, useProgress } from "./useWorkflows.js";
@@ -20,8 +20,9 @@ function Overview({ run, names, links, now }) {
   const progress = useProgress(run.id, current?.path);
   const note = runNote(run);
   const cancel = cancelNote(run);
-  const left = leftBehind(run);
-  const failed = run.failed_step;
+  const { left, gone } = leftBehind(run, names);
+  // A cancel is not a failure of the step it came at.
+  const failed = run.error?.kind === "cancelled" ? null : run.failed_step;
   const state = runState(run);
   const went = run.steps.filter((step) => step.status === "failed_continued");
   const open = (path) => <Button href={links.step(run.id, path)}>Open step</Button>;
@@ -31,6 +32,7 @@ function Overview({ run, names, links, now }) {
   return (
     <>
       {left && <Banner title="Something may be left behind" text={left} />}
+      {gone && <p class="sp-intro">{gone}</p>}
       {run.status === "failed" && (
         <Banner
           tone={state.tone}
@@ -53,7 +55,7 @@ function Overview({ run, names, links, now }) {
         />
       )}
       {cancel && <Banner tone="warn" title="Cancel asked for" text={cancel} />}
-      {run.status === "cancelled" && <p class="sp-intro">The run was cancelled.</p>}
+      {run.status === "cancelled" && <p class="sp-intro">{cancelledText(run)}</p>}
       {went.length > 0 && (
         <Banner
           tone="warn"

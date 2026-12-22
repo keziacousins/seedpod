@@ -29,13 +29,58 @@ describe("a run", () => {
     expect(runState(lost)).toEqual({ tone: "warn", state: "Unknown" });
   });
 
-  it("says when something may be left behind", () => {
-    expect(leftBehind(run("failed"))).toBe("");
-    expect(leftBehind(run("failed", { undo_incomplete: ["create", "dns"] }))).toContain("did not finish for create, dns");
-    const gaveUp = { workflow: "provision-digitalocean", error: { kind: "unreachable" } };
-    expect(leftBehind(run("failed", gaveUp))).toContain("without undoing anything");
-    expect(leftBehind(run("failed", { workflow: "destroy-cloud" }))).toContain("cost money");
-    expect(leftBehind(run("succeeded", { workflow: "destroy-cloud" }))).toBe("");
+  const known = (more) => ({ cluster: new Map([["c1", { id: "c1", status: "failed", ...more }]]), instance: names.instance });
+  const left = (record, on = known()) => leftBehind(record, on).left;
+  const at = (path, more) => ({ workflow: "provision-digitalocean", failed_step: path, error: { kind: "transient" }, ...more });
+  const none = { workflow: "provision-digitalocean", error: { kind: "permanent", message: "KeyError" } };
+
+  it("says when something may be left behind, and of money only for a provider that bills", () => {
+    expect(left(run("failed"))).toBe("");
+    expect(left(run("failed", { undo_incomplete: ["create", "dns"] }))).toContain("did not finish for create, dns");
+    const gaveUp = { workflow: "provision-digitalocean", failed_step: "droplet", error: { kind: "unreachable" } };
+    expect(left(run("failed", gaveUp))).toContain("without undoing anything");
+    expect(left(run("failed", { workflow: "destroy-cloud" }), known({ provider: "digitalocean" }))).toContain("cost money");
+    expect(left(run("failed", { workflow: "destroy-cloud" }), known({ provider: "tart" }))).not.toContain("cost money");
+    expect(left(run("failed", { workflow: "destroy-cloud" }), { cluster: new Map() })).toContain("cost money");
+    expect(left(run("succeeded", { workflow: "destroy-cloud" }))).toBe("");
+  });
+
+  it("warns when the undo of a create may have had no ID", () => {
+    expect(left(run("failed", at("create")))).toContain("no ID to remove");
+    expect(left(run("cancelled", at("create", { error: { kind: "cancelled" } })))).toContain("no ID to remove");
+    expect(left(run("failed", at("droplet")))).toBe("");
+    expect(left(run("compensating", at("create")))).toBe("");
+    const bare = { cluster_id: null, instance_id: "i1" };
+    expect(left(run("failed", at("create", { workflow: "provision-instance-tart", ...bare })))).toBe("");
+  });
+
+  it("warns when a provision ended on an internal error", () => {
+    expect(left(run("failed", none))).toContain("internal error and undid nothing");
+    const create = (status) => ({ ...none, steps: [step("create", status, { verb: "infra.create_instance" })] });
+    expect(left(run("failed", create("running")))).toContain("internal error");
+    expect(left(run("failed", create("not_started")))).toBe("");
+    expect(left(run("failed", { ...none, steps: [] }))).toBe("");
+  });
+
+  it("stops warning once the target is destroyed, and keeps it when the target is not known", () => {
+    const record = run("failed", { undo_incomplete: ["create"] });
+    expect(leftBehind(record, known({ status: "destroyed" }))).toEqual({ left: "", gone: "The cluster was destroyed later." });
+    expect(left(record, { cluster: new Map() })).toContain("did not finish");
+    expect(runRows([record], known({ status: "destroyed" }), NOW)[0]).toMatchObject({ left: "", stateNote: undefined });
+  });
+
+  it("says of a failed destroy of an instance that Seedpod tries again", () => {
+    const destroy = { workflow: "destroy-instance", cluster_id: null, instance_id: "i1" };
+    expect(left(run("failed", destroy))).toContain("tries again by itself, see Timers");
+    expect(left(run("failed", { workflow: "destroy-cloud" }))).not.toContain("Timers");
+  });
+
+  it("does not call a cancel a failure", () => {
+    const record = run("compensating", { ...at("k3s", { error: { kind: "cancelled" } }), cancel_requested: true });
+    expect(runNote(record).text).toBe("The run was cancelled at k3s. It now undoes what its steps made.");
+    expect(cancelNote(record)).toBe("");
+    expect(runRows([record], names, NOW)[0].step).toBe("");
+    expect(cancelNote(run("running", { workflow: "provision-tart", cancel_requested: true }))).toContain("then undoes what it made");
   });
 
   it("is a row with its target by name, and counts while it runs", () => {
@@ -50,7 +95,10 @@ describe("a run", () => {
   });
 
   it("is in the groups of its status", () => {
-    const groups = (record) => RUN_GROUPS.filter((group) => group.test({ record })).map(({ id }) => id);
+    const groups = (record) => {
+      const [row] = runRows([record], names, NOW);
+      return RUN_GROUPS.filter((group) => group.test(row)).map(({ id }) => id);
+    };
     expect(groups(run("pending"))).toEqual(["all", "running"]);
     expect(groups(run("blocked"))).toEqual(["all", "running", "attention"]);
     expect(groups(run("failed"))).toEqual(["all", "failed"]);
@@ -59,7 +107,10 @@ describe("a run", () => {
 
   it("says what it waits for, and that it goes on by itself", () => {
     expect(runNote(run("blocked")).text).toContain("tries again by itself");
-    expect(runNote(run("blocked", { failed_step: "ssh" })).title).toContain("while it undoes");
+    expect(runNote(run("blocked", { failed_step: "ssh" }))).toMatchObject({
+      title: "Blocked while undoing: the infrastructure does not answer",
+      text: expect.stringContaining("undoes the others"),
+    });
     expect(runNote(run("compensating")).title).toBe("Undoing");
     expect(runNote(run("running", { steps: [step("apply", "gating")] })).title).toBe("Running apply");
     expect(runNote(run("succeeded"))).toBeNull();
@@ -99,7 +150,10 @@ describe("the steps", () => {
   });
 
   it("say the undo in words", () => {
-    const say = (more, status = "failed") => undoText(step("a", "succeeded", more), run(status));
+    const say = (more, status = "failed") => undoText(step("a", "succeeded", more), run(status), names);
+    const made = step("create", "failed", { verb: "infra.create_instance", undo_status: "done", undoable: true });
+    expect(undoText(made, run("failed"), names)).toContain("no ID to remove");
+    expect(undoText({ ...made, verb: "instance.create" }, run("failed"), names)).toBe("Undone");
     expect(say({ undo_status: "done" })).toBe("Undone");
     expect(say({ undo_status: "failed", undoable: true })).toContain("cost money");
     expect(say({ undo_status: "skipped", undoable: true })).toContain("may still be there");
@@ -112,15 +166,17 @@ describe("the steps", () => {
     const retry = { max_attempts: 3 };
     const gate = { interval_seconds: 5, timeout_seconds: 300 };
     const facts = Object.fromEntries(
-      stepFacts(step("a", "succeeded", { attempt: 2, retry, gate }), run("succeeded"), NOW).map(({ label, value }) => [label, value]),
+      stepFacts(step("a", "succeeded", { attempt: 2, interrupted_count: 1, retry, gate }), run("succeeded"), NOW, names).map(({ label, value }) => [label, value]),
     );
-    expect(facts).toMatchObject({ Attempt: "2 of 3", "Checks every": "5 seconds", "Gives up after": "5 minutes", Tries: "At most 3" });
+    expect(facts).toMatchObject({ Attempt: "2 of 3", "Checks every": "5 seconds", "Gives up after": "5 minutes" });
+    expect(facts.Interrupted).toBe("Once, and started again");
+    expect(facts.Tries).toBeUndefined();
     expect([secondsText(1), secondsText(90), secondsText(3600)]).toEqual(["1 second", "1m 30s", "1 hour"]);
   });
 
   it("write values and progress as one line", () => {
     expect(valueText(["api", "web"])).toBe("api, web");
-    expect(valueText({ droplet: "1" })).toBe('{ "droplet": "1" }');
+    expect(valueText({ api: "a:1", web: "w:1" })).toBe("api: a:1\nweb: w:1");
     expect(valueText("")).toBe('""');
     expect(valueText(0)).toBe("0");
     expect(progressText({ message: "deploy.await_wave: poll", deployments: { api: "ready", worker: "waiting" } })).toBe(
@@ -147,5 +203,9 @@ describe("the timers", () => {
     expect(rows[0].action).toContain("time to live ends");
     expect(rows[2].action).toBe("Tries again to destroy the instance. The last try failed.");
     expect(rows[3].action).toContain('"new"');
+    const [destroying] = timerRows([timer("instance", "i1", "expiry", 5)], { instance: new Map([["i1", { status: "destroying" }]]) }, NOW);
+    expect(destroying.action).toBe("Nothing, if the destroy that is running succeeds.");
+    const [unread] = timerRows([timer("instance", "i1", "expiry", 5)], { instance: new Map() }, NOW);
+    expect(unread.action).not.toContain("lease");
   });
 });
