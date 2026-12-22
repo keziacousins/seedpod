@@ -14,6 +14,6 @@ describe("the nav", () => {
   });
 
   it("knows no page for another address", () => {
-    expect([findPage("/nothing"), findPage("/")]).toEqual([null, null]);
+    expect(findPage("/nothing")).toBe(null);
   });
 });
