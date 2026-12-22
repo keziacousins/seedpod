@@ -1,14 +1,14 @@
 ---
 title: DR-0068 — a deploy that restores data needs what a restore needs
 type: decision
-status: proposed
+status: active
 created: 2026-12-22
 updated: 2026-12-22
 ---
 
 # DR-0068: a deploy that restores data needs what a restore needs
 
-**Status: PROPOSED.** Amends DR-0054 rule 6, and decisions 2 and 3 of DR-0028.
+**Status: ACTIVE — ratified by Kezia, 2026-12-22.** Amends DR-0054 rule 6, and decisions 2 and 3 of DR-0028.
 
 ## Context
 
