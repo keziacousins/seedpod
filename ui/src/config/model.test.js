@@ -7,6 +7,7 @@ const rule = (more) => ({
   ...more,
 });
 const DEFAULTS = { ephemeral: { ttl_hours: 8 }, persistent: {} };
+const SERVER = { defaults: DEFAULTS, default_ttl_hours: 5 };
 const FALLBACK = "branch_discovery_with_fallback";
 const STRATEGIES = { [FALLBACK]: { supported: true }, strict_branch: { supported: false } };
 
@@ -48,22 +49,23 @@ describe("the list", () => {
       "Ephemeral clusters are on. One lives 8h when its rule sets no time.",
       `Default strategy: ${FALLBACK}.`,
     ]);
-    expect(m.summaryNotes({ ...config, global_ephemeral_enabled: false }, "")[1]).toContain("Ephemeral clusters are off. An enabled rule");
+    expect(m.summaryNotes({ ...config, global_ephemeral_enabled: false }, "")[1]).toContain("Ephemeral clusters are off. An update that matches");
   });
 });
 
 describe("a rule", () => {
   it("takes the defaults of its action under its own config, as the server does", () => {
-    expect(m.ruleEffect(rule(), DEFAULTS)).toMatchObject({ environment: "ephemeral", ttl: "8h", profile: "ephemeral-stack" });
-    expect(m.ruleEffect(rule({ config: { ttl_hours: 1, deployment_profile: "p" } }), DEFAULTS)).toMatchObject({ ttl: "1h", named: "p" });
-    expect(m.ruleEffect(rule(), {}).ttl).toBe("No limit");
-    expect(m.ruleEffect(rule({ action: "update_environment", config: { environment: "dev" } }), DEFAULTS).environment).toBe("dev");
-    expect(m.ruleEffect(rule({ action: "staging_then_manual" }), DEFAULTS).text).toContain("no approval follows");
-    expect(m.ruleEffect(rule({ action: "no_action" }), DEFAULTS).profile).toBeNull();
+    expect(m.ruleEffect(rule(), SERVER)).toMatchObject({ environment: "ephemeral", ttl: "8h", profile: "ephemeral-stack" });
+    expect(m.ruleEffect(rule({ config: { ttl_hours: 1, deployment_profile: "p" } }), SERVER)).toMatchObject({ ttl: "1h", named: "p" });
+    expect(m.ruleEffect(rule(), { default_ttl_hours: 5 }).ttl).toBe("5h");
+    expect(m.ruleEffect(rule({ config: { ttl_hours: 0 } }), SERVER).ttl).toBe("No limit");
+    expect(m.ruleEffect(rule({ action: "update_environment", config: { environment: "dev" } }), SERVER).environment).toBe("dev");
+    expect(m.ruleEffect(rule({ action: "staging_then_manual" }), SERVER).text).toContain("no approval follows");
+    expect(m.ruleEffect(rule({ action: "no_action" }), SERVER).profile).toBeNull();
   });
 
   it("names the keys that nothing reads", () => {
-    expect(m.unreadKeys(rule({ action: "staging_then_manual", config: { require_approval: true } }))).toEqual(["require_approval"]);
+    expect(m.unreadKeys(rule({ action: "staging_then_manual", config: { owner: "x" } }))).toEqual(["owner"]);
     expect(m.unreadKeys(rule({ config: { ttl_hours: 1 } }))).toEqual([]);
     expect(m.unreadKeys(rule({ action: "no_action", config: { ttl_hours: 1 } }))).toEqual(["ttl_hours"]);
   });
@@ -108,7 +110,16 @@ describe("a rule that can never deploy", () => {
     expect(state("gone", { action: "no_action" })).toBe("Enabled");
     const off = { ...config, global_ephemeral_enabled: false };
     expect(m.ruleState(rule(), off, { profiles }).state).toBe("Cannot deploy");
-    expect(m.ruleEffect(rule(), DEFAULTS, true)).toEqual({ text: "Nothing is deployed while ephemeral clusters are off.", profile: null });
+    expect(m.ruleEffect(rule(), SERVER, true)).toEqual({ text: "Nothing is deployed while ephemeral clusters are off.", profile: null });
+  });
+
+  it("says that the file is broken, and not that it is absent", () => {
+    const known = { profiles, broken: { damaged: "why" }, strategies: STRATEGIES, fallback: FALLBACK };
+    const damaged = rule({ config: { deployment_profile: "damaged" } });
+    expect(m.ruleBlock(damaged, config, known)).toEqual({ broken: "why", profile: "damaged" });
+    const rows = m.configRows({ config: { ...config, rules: [damaged] }, ...known });
+    expect(rows.find((row) => row.id === "profiles:damaged")).toMatchObject({ state: "Cannot deploy", sub: "The file is broken" });
+    expect(rows[0].state).toBe("Cannot deploy");
   });
 
   it("refuses an empty strategy, also while the default is not known", () => {
@@ -119,11 +130,8 @@ describe("a rule that can never deploy", () => {
 });
 
 describe("the name of a rule", () => {
-  it("is compared as text, and may be given twice", () => {
-    expect(m.positionsOf([rule({ name: 2024 }), rule(), rule({ name: "2024" })], "2024")).toEqual([1, 3]);
-    expect(m.toggleText(rule(), 2)).toContain("2 rules have this name, and the server disables both.");
-    expect(m.toggleText(rule({ enabled: false }), 3)).toContain("enables all 3.");
-    expect(m.toggledText(rule(), 2)).toBe("Disabled 2 rules named r.");
+  it("is compared as text", () => {
+    expect(m.positionOf([rule(), rule({ name: 2024 })], "2024")).toBe(2);
   });
 
   it("cannot always be sent to the server", () => {

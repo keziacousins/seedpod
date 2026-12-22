@@ -15,11 +15,12 @@ export function useConfig() {
 
   const config = rules.data;
   const byName = profiles.data?.deployment_profiles;
+  const broken = profiles.data?.broken;
   const known = strategies.data?.strategies;
   const fallback = overview.data?.resolution_strategies?.default || "";
   const rows = useMemo(
-    () => configRows({ config, profiles: byName, strategies: known, fallback }),
-    [config, byName, known, fallback],
+    () => configRows({ config, profiles: byName, broken, strategies: known, fallback }),
+    [config, byName, broken, known, fallback],
   );
 
   const parts = [

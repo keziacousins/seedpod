@@ -8,36 +8,36 @@ import * as model from "./model.js";
 /** What the lists that have come say about profiles. */
 const known = (data) => ({
   profiles: data.profiles.data?.deployment_profiles,
+  broken: data.profiles.data?.broken,
   strategies: data.strategies.data?.strategies,
   fallback: data.fallback,
 });
 
 function Overview({ rule, name, data, links }) {
   const config = data.rules.data;
-  const effect = model.ruleEffect(rule, config.defaults, model.createsNothing(rule, config));
+  const effect = model.ruleEffect(rule, config, model.createsNothing(rule, config));
   const block = model.ruleBlock(rule, config, known(data));
-  const same = model.positionsOf(config.rules, name);
   const unread = model.unreadKeys(rule);
   return (
     <>
-      {same.length > 1 && (
-        <Banner
-          tone="warn"
-          title={`${same.length} rules have this name. Enable and disable change ${same.length === 2 ? "both" : "them all"}.`}
-          text={`They are rules ${same.slice(0, -1).join(", ")} and ${same.at(-1)} of ${config.rules.length}. This panel shows the first.`}
-        />
-      )}
       {block?.off && rule.enabled && (
         <Banner
           tone="warn"
           title="Ephemeral clusters are off"
-          text="An update from a repository this rule names stops here and does nothing, whatever its branch. Rules below are not tried."
+          text="An update that matches this rule stops here and does nothing. Rules below are not tried for it."
         />
       )}
       {block?.absent && (
         <Banner
           title={`The profile ${block.profile} is not on this server`}
           text={`Every deployment by this rule fails. ${model.NO_DEPLOYMENT}`}
+        />
+      )}
+      {block?.broken && (
+        <Banner
+          title={`The file of the profile ${block.profile} is broken`}
+          text={`Every deployment by this rule fails. ${model.NO_DEPLOYMENT}`}
+          action={<Button href={links.item("profiles", block.profile)}>Open profile</Button>}
         />
       )}
       {block && block.refused !== undefined && (
@@ -54,7 +54,7 @@ function Overview({ rule, name, data, links }) {
             { label: "Repository", value: rule.repo_patterns.join(", "), mono: true },
             { label: "Branch", value: rule.branch_patterns.join(", "), mono: true },
             ...(rule.tag_pattern ? [{ label: "Tag", value: rule.tag_pattern, mono: true }] : []),
-            { label: "Order", value: `${same[0]} of ${config.rules.length}` },
+            { label: "Order", value: `${model.positionOf(config.rules, name)} of ${config.rules.length}` },
           ]}
         />
         {model.matchSentences(rule).map((text) => (
@@ -93,7 +93,6 @@ export function RulePanel({ item, data, links }) {
   const [asking, setAsking] = useState(null);
   const state = rule && model.ruleState(rule, config, known(data));
   const refusal = rule ? model.unreachable(rule) : "";
-  const count = config ? model.positionsOf(config.rules, item.name).length : 0;
   return (
     <>
       <ItemPanel
@@ -117,7 +116,7 @@ export function RulePanel({ item, data, links }) {
       </ItemPanel>
       {asking && (
         <Overlay>
-          <ToggleDialog rule={asking} count={count} onClose={() => setAsking(null)} onDone={data.reload} />
+          <ToggleDialog rule={asking} onClose={() => setAsking(null)} onDone={data.reload} />
         </Overlay>
       )}
     </>

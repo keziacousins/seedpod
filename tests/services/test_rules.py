@@ -118,6 +118,68 @@ valid_environments: []
     assert "globally disabled" in decision.reason.lower()
 
 
+def _load(tmp_path: Path, rules: str, head: str = "") -> RuleEngine:
+    path = tmp_path / "rules.yml"
+    path.write_text(
+        f"{head}\nvalid_actions: [create_ephemeral, update_environment, staging_then_manual, no_action]\n"
+        f"valid_environments: [staging]\nrules:\n{rules}"
+    )
+    return RuleEngine.load(path)
+
+
+def test_ephemeral_off_stops_only_what_the_rule_matches(tmp_path: Path):
+    """DR-0071. v1 stopped every update from the repositories of the rule."""
+    engine = _load(
+        tmp_path,
+        "  - {name: eph, branch_pattern: 'feature/*', tag_pattern: 'rc*', action: create_ephemeral}\n"
+        "  - {name: main, branch_pattern: '*', action: update_environment, config: {environment: staging}}\n",
+        "global_ephemeral_enabled: false",
+    )
+    assert engine.evaluate("r", "main").matched_rule == "main"
+    assert engine.evaluate("r", "feature/x", tag="v1").matched_rule == "main"
+    for stopped in (engine.evaluate("r", "feature/x"), engine.evaluate("r", "main", tag="rc1")):
+        assert (stopped.action, stopped.matched_rule) == ("no_action", "eph")
+
+
+# ============================================================================
+# DR-0071: approval is refused, and an ephemeral cluster gets a time
+# ============================================================================
+
+
+@pytest.mark.parametrize("enabled", ["true", "false"])
+@pytest.mark.parametrize("where", ["rule", "defaults"])
+def test_a_rule_that_asks_for_approval_is_refused(tmp_path: Path, where: str, enabled: str):
+    rule = f"  - {{name: rel, enabled: {enabled}, branch_pattern: main, action: staging_then_manual, config: {{%s}}}}\n"
+    in_rule, head = ("require_approval: true", "") if where == "rule" else ("", "defaults: {persistent: {require_approval: true}}")
+    with pytest.raises(RuleValidationError, match="'rel' has require_approval"):
+        _load(tmp_path, rule % in_rule, head)
+    assert _load(tmp_path, rule % "require_approval: false", head)
+
+
+@pytest.mark.parametrize(
+    ("head", "config", "ttl"),
+    [
+        ("default_ttl_hours: 5", "", 5),
+        ("", "", 8),
+        ("default_ttl_hours:", "", 8),
+        ("default_ttl_hours: 5\ndefaults: {ephemeral: {ttl_hours: 3}}", "", 3),
+        ("default_ttl_hours: 5\ndefaults: {ephemeral: {ttl_hours: 3}}", "ttl_hours: ", 3),
+        ("default_ttl_hours: 5\ndefaults: {ephemeral: {ttl_hours: }}", "", 5),
+        ("default_ttl_hours: 5\ndefaults: {ephemeral: {ttl_hours: 3}}", "ttl_hours: 1", 1),
+        ("default_ttl_hours: 5", "ttl_hours: 0", 0),  # written, so it is kept: no limit
+    ],
+)
+def test_the_time_of_an_ephemeral_cluster(tmp_path: Path, head: str, config: str, ttl: int):
+    engine = _load(tmp_path, f"  - {{name: e, branch_pattern: main, action: create_ephemeral, config: {{{config}}}}}\n", head)
+    assert engine.evaluate("r", "main").config["ttl_hours"] == ttl
+
+
+@pytest.mark.parametrize("value", ["soon", "true", "-1", "[1]"])
+def test_a_default_time_that_is_no_number_is_refused(tmp_path: Path, value: str):
+    with pytest.raises(RuleValidationError, match="default_ttl_hours"):
+        _load(tmp_path, "  - {name: e, branch_pattern: main, action: create_ephemeral}\n", f"default_ttl_hours: {value}")
+
+
 # ============================================================================
 # repo pattern matching — case-insensitive glob
 # ============================================================================
@@ -197,8 +259,6 @@ rules:
     branch_pattern: "main"
     tag_pattern: "v*.*.*"
     action: staging_then_manual
-    config:
-      require_approval: true
 valid_actions: [staging_then_manual, no_action]
 valid_environments: []
 """

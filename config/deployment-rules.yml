@@ -20,7 +20,7 @@ rules:
       deployment_profile: exampleco-dev-stack-nodns
 
   - name: main_stack_production_tags
-    description: Production tags for the core stack repo - stage then manual approval
+    description: Production tags for the core stack repo - deploys to staging
     enabled: true
     repo_patterns:
       - "exampleco-core"
@@ -28,7 +28,7 @@ rules:
     tag_pattern: "v*.*.*"
     action: staging_then_manual
     config:
-      require_approval: true
+      deployment_profile: exampleco-staging-stack
 
   # Standalone services - single container deployments
   - name: exampleco_web_2
