@@ -1,1 +1,525 @@
-/* Written by the owner of the panels part. */
+/* The shell, the drill-down, panels and what goes in their bodies. */
+
+/* Shell */
+.sp-app {
+  display: flex;
+  width: 100%;
+  height: 100vh;
+  overflow: clip;
+}
+.sp-nav {
+  width: 200px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: 0 8px 8px;
+  overflow: hidden auto;
+  transition: width 0.2s ease;
+}
+.sp-nav > * {
+  flex-shrink: 0;
+}
+.sp-brand {
+  height: var(--bar);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px;
+  font-weight: 700;
+  font-size: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sp-brand svg {
+  flex: none;
+}
+.sp-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.sp-brand + .sp-nav-group {
+  border-top: 0;
+}
+.sp-nav-end {
+  margin-top: auto;
+}
+.sp-nav .sp-nav-item {
+  position: relative;
+  width: 100%;
+  height: 36px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--ink2);
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sp-nav .sp-nav-item:hover {
+  color: var(--ink);
+  background: var(--surface);
+  text-decoration: none;
+}
+.sp-nav .sp-nav-item[aria-current="page"] {
+  color: var(--ink);
+  background: var(--chosen);
+  font-weight: 600;
+}
+.sp-nav .sp-nav-live,
+.sp-nav .sp-nav-live:hover {
+  color: var(--ink2);
+  background: transparent;
+}
+.sp-nav-markbox {
+  width: 20px;
+  flex: none;
+  display: flex;
+  justify-content: center;
+}
+.sp-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sp-top {
+  height: var(--bar);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px 0 16px;
+}
+.sp-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  overflow: clip;
+  white-space: nowrap;
+}
+.sp-crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sp-crumb-sep {
+  color: var(--ink3);
+}
+.sp .sp-textbtn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--link);
+  text-align: left;
+}
+.sp .sp-textbtn:hover {
+  text-decoration: underline;
+}
+.sp-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: clip;
+  isolation: isolate; /* forms and dialogs are at 10 and up in here; everything else stays below */
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  border-top-left-radius: var(--r2);
+}
+.sp-stage:focus-visible {
+  outline: none;
+}
+
+/* Drill-down */
+.sp-level {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+}
+.sp-slot {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: var(--index);
+  isolation: isolate;
+  transition: left 0.22s ease;
+}
+.sp-slot-1.sp-slot-covered {
+  left: var(--spine);
+}
+.sp-slot-2 {
+  left: calc(var(--spine) + var(--index));
+}
+
+/* Panel */
+.sp-panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-left: 1px solid var(--line2);
+  box-shadow: var(--shadow);
+  animation: sp-panel-in 0.22s ease;
+}
+@keyframes sp-panel-in {
+  from {
+    transform: translateX(32px);
+  }
+}
+.sp-head {
+  height: 56px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px 0 16px;
+  white-space: nowrap;
+}
+.sp-head-state {
+  flex: none;
+}
+.sp-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+.sp-tabs {
+  height: 40px;
+  flex: none;
+  display: flex;
+  gap: 20px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  overflow: hidden;
+}
+.sp .sp-tab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 0;
+  color: var(--ink2);
+  white-space: nowrap;
+}
+.sp .sp-tab:hover {
+  color: var(--ink);
+  text-decoration: none;
+}
+.sp .sp-tab[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+  border-bottom-color: var(--link);
+}
+.sp-tab-count {
+  color: var(--ink3);
+  font-weight: 400;
+  margin-left: 4px;
+}
+/* A covered panel: its title and its current tab, in the width that shows. */
+.sp-panel-covered :is(.sp-head, .sp-tabs) {
+  width: var(--index);
+}
+.sp-panel-covered :is(.sp-head-state, .sp-head-actions, .sp-tab:not([aria-current="page"]), .sp-scroll) {
+  display: none;
+}
+.sp-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.sp-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: 20px 16px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.sp-scroll > * {
+  flex-shrink: 0;
+}
+
+/* Overview parts */
+.sp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sp-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sp-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px 20px;
+}
+.sp-facts dt {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink3);
+}
+.sp-facts dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* No taller than the line of text it sits on. */
+.sp .sp-facts-copy {
+  height: 20px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+.sp-gauges {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1px;
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  overflow: clip;
+}
+.sp-gauges:has(> :nth-child(6)) {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+.sp-gauge {
+  box-shadow: 0 0 0 1px var(--line);
+  padding: 12px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sp-gauge-label {
+  color: var(--ink2);
+  font-size: 13px;
+}
+.sp-gauge-value {
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 600;
+}
+.sp-gauge-detail {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink3);
+  min-height: 16px;
+}
+.sp-gauge-line {
+  height: 48px;
+  margin-top: 6px;
+}
+.sp-banner {
+  display: flex;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid currentColor;
+  border-radius: var(--r2);
+}
+.sp-banner > .sp-mark {
+  margin-top: 2px;
+}
+.sp-banner-text {
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sp-banner-action {
+  margin-left: auto;
+  align-self: center;
+}
+
+/* Log and code views: a bar, and the one scroll area of their panel */
+.sp-logs,
+.sp-code {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sp-viewbar {
+  height: 48px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  overflow: hidden;
+}
+.sp-code-bar {
+  justify-content: flex-end;
+}
+.sp-logs-filter {
+  flex: 1;
+  min-width: 120px;
+  max-width: 280px;
+}
+.sp-logs-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.sp-logs-refresh {
+  margin-left: auto;
+}
+.sp-logs-error {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  color: var(--fail);
+  border-bottom: 1px solid var(--line);
+}
+.sp-logs-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.sp-log,
+.sp-code-text {
+  overflow: auto;
+  background: var(--ground);
+  line-height: 20px;
+}
+.sp-log {
+  position: absolute;
+  inset: 0;
+  padding: 8px 0;
+}
+.sp-log-line {
+  display: grid;
+  grid-template-columns: 104px 56px minmax(0, 1fr);
+  padding: 0 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sp-log-bare {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sp-log-line:hover {
+  background: var(--raised);
+}
+.sp-log-nowrap .sp-log-line {
+  grid-template-columns: 104px 56px max-content;
+  white-space: pre;
+  overflow-wrap: normal;
+  width: max-content;
+  min-width: 100%;
+}
+.sp-log-nowrap .sp-log-bare {
+  grid-template-columns: max-content;
+}
+.sp-log-time {
+  color: var(--ink3);
+}
+.sp-log-empty,
+.sp-log-cap {
+  padding: 4px 16px 8px;
+  color: var(--ink2);
+  font-family: var(--font);
+}
+.sp .sp-log-jump {
+  position: absolute;
+  right: 24px;
+  bottom: 16px;
+  background: var(--raised);
+  box-shadow: var(--shadow-note);
+}
+.sp-code-text {
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+}
+
+/* Notice */
+.sp-note {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px 8px 8px 14px;
+  border-radius: var(--r2);
+  border: 1px solid var(--line2);
+  background: var(--raised);
+  box-shadow: var(--shadow-note);
+}
+
+/* Collapsed nav: icons only. The words stay for screen readers. */
+.sp-app-collapsed .sp-nav {
+  width: 56px;
+}
+.sp-app-collapsed .sp-nav-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* L9: 900 px and below */
+@media (max-width: 900px) {
+  .sp-nav,
+  .sp-app-collapsed .sp-nav {
+    width: 48px;
+    padding: 0 4px 8px;
+  }
+  .sp-nav-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .sp-nav .sp-nav-toggle {
+    display: none;
+  }
+  .sp-slot,
+  .sp-slot-1.sp-slot-covered,
+  .sp-slot-2 {
+    left: 0;
+  }
+  .sp-panel-covered :is(.sp-head, .sp-tabs) {
+    width: auto;
+  }
+  .sp-head,
+  .sp-tabs,
+  .sp-viewbar {
+    overflow-x: auto;
+  }
+}
