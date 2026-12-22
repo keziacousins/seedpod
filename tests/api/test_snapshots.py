@@ -18,6 +18,7 @@ from seedpod.app.services.snapshot_service import (
     SnapshotCreationFailed,
     SnapshotInUse,
 )
+from seedpod.core.environment_scope import ALL_ENVIRONMENTS
 from seedpod.core.errors import InfrastructureUnreachableError, PermanentError
 from seedpod.data.repositories import WorkflowRunRow
 from seedpod.providers.contract import SubprocessResult
@@ -240,7 +241,7 @@ async def test_a_create_that_fails_at_the_second_database_leaves_no_files_and_no
         await snapshot_of(app, cluster_id)
 
     assert stored(app) == []
-    assert await app.services.snapshots.list() == []
+    assert await app.services.snapshots.list(key_environment=ALL_ENVIRONMENTS) == []
 
 
 async def test_a_create_whose_row_is_not_written_leaves_no_files(app):
