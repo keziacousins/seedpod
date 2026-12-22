@@ -274,6 +274,20 @@ test.describe("change and delete", () => {
     await expect(shown(page)).toHaveValue("typed-secret-2");
   });
 
+  test("shows the new value when asked for before the list is read again", async ({ page }) => {
+    const control = await open(page, "/secrets/staging/SMTP_PASSWORD");
+    await expect(action(page, "Show")).toBeVisible();
+    await action(page, "Change value").click();
+    await form(page).getByRole("textbox", { name: "Value" }).fill("typed-secret-2");
+    await control({ delay: { "GET /api/secrets": 800 } });
+    await form(page).getByRole("button", { name: "Change value" }).click();
+    await expect(form(page)).toHaveCount(0);
+    await action(page, "Show").click();
+    await expect(shown(page)).toHaveValue("typed-secret-2");
+    await page.waitForTimeout(1000); // past the slow read
+    await expect(shown(page)).toHaveValue("typed-secret-2");
+  });
+
   test("a failed change stays in the form", async ({ page }) => {
     await open(page, "/secrets/staging/SMTP_PASSWORD", { before: { fail: { "POST /api/secrets": { status: 400, detail: "crypto: PROD key not configured" } } } });
     await action(page, "Change value").click();

@@ -211,8 +211,8 @@ test.describe("L8: the URL", () => {
     await openApp(page, "/fleet");
     await page.getByRole("button", { name: "Log out" }).click();
     await page.goto("/clusters/dev-stack/events");
-    await page.getByPlaceholder("API Token").fill("any-key");
-    await page.getByRole("button", { name: "Login" }).click();
+    await page.getByLabel("API key").fill("any-key");
+    await page.getByRole("button", { name: "Log in" }).click();
     await expect(page).toHaveTitle("Events, dev-stack, Seedpod");
   });
 });
@@ -279,7 +279,7 @@ test.describe("loading and live updates", () => {
 
 test.describe("the shell", () => {
   test("remembers the theme and the collapsed nav, and old pages follow the theme", async ({ page }) => {
-    await openApp(page, "/health");
+    await openApp(page, "/workflows");
     const ground = () => page.locator(".sp-old").evaluate((el) => getComputedStyle(el).backgroundColor);
     const dark = await ground();
     await page.getByRole("button", { name: "Light theme" }).click();
@@ -300,18 +300,7 @@ test.describe("the shell", () => {
     await expect(row(page, "dev-stack")).toHaveAttribute("aria-current", "true");
   });
 
-  test("Activity shows the live events", async ({ page }) => {
-    const control = await openApp(page, "/activity");
-    await expect(live(page)).toHaveText("Live");
-    await expect(async () => {
-      await control({ send: { type: "cluster_state_changed", data: { cluster_id: "c7e1f0a2", old_status: "active", new_status: "destroying" } } });
-      await expect(page.getByText("active → destroying").first()).toBeVisible({ timeout: 500 });
-    }).toPass();
-    await page.getByText("active → destroying").first().click();
-    await expect.poll(() => urlOf(page)).toBe("/clusters/c7e1f0a2");
-  });
-
-  for (const path of ["/workflows", "/config", "/activity", "/health"]) {
+  for (const path of ["/workflows"]) {
     test(`${path} opens in the shell and only the stage scrolls`, async ({ page }) => {
       await openApp(page, path);
       await expect(page.locator(".sp-old .content > *").first()).toBeVisible();

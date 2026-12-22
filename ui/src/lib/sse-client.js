@@ -1,3 +1,8 @@
+import { apiClient } from "./api-client.js";
+
+/** How long the questions about a refused stream may take. */
+const ASK_MS = 10000;
+
 class SSEClient {
   constructor() {
     this.eventSource = null;
@@ -19,8 +24,9 @@ class SSEClient {
   }
 
   connect(token) {
+    clearTimeout(this.reconnectTimer);
     if (this.eventSource) {
-      this.disconnect();
+      this.close();
     }
 
     this.token = token;
@@ -56,7 +62,9 @@ class SSEClient {
       this.emit("disconnected");
 
       if (this.eventSource.readyState === EventSource.CLOSED) {
-        this.handleReconnect(token);
+        // The server answered, but not with a stream. EventSource does not say how, so ask.
+        this.stopHeartbeatMonitor();
+        this.refused(this.eventSource, url, token);
       }
     };
 
@@ -78,6 +86,33 @@ class SSEClient {
         console.error("[SSE] Failed to parse message:", err);
       }
     };
+  }
+
+  /**
+   * A 401 ends the session, as for any request. A 403 is the key's: it may not have live updates, so the tries end.
+   * Anything else, or no answer, may pass, and is tried again.
+   */
+  async refused(source, url, token) {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), ASK_MS);
+    let denied = false;
+    try {
+      // With the key in a header first: a refused key, or a server that is down, then does not put it in an address again.
+      await apiClient.request("/api/environments", { signal: abort.signal });
+      const answer = await fetch(url, { signal: abort.signal });
+      denied = answer.status === 403;
+    } catch {
+      // no answer: try again
+    }
+    clearTimeout(timer);
+    abort.abort(); // a stream that did open is not read here
+    if (this.eventSource !== source) return; // closed or replaced meanwhile
+    if (!denied) {
+      this.handleReconnect(token);
+      return;
+    }
+    this.disconnect();
+    this.emit("denied");
   }
 
   handleReconnect(token) {
@@ -104,7 +139,16 @@ class SSEClient {
     }, delay);
   }
 
+  /** Ends the stream for good: no reconnect follows. */
   disconnect() {
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.reconnectAttempts = 0;
+    this.serverShutdown = false;
+    this.close();
+  }
+
+  close() {
     this.stopHeartbeatMonitor();
 
     if (this.eventSource) {

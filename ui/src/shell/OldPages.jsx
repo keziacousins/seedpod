@@ -1,11 +1,5 @@
 import Router from "preact-router";
-import { Config } from "../pages/Config";
-import { Health } from "../pages/Health";
-import { ProfileDetail } from "../pages/ProfileDetail";
-import { RuleDetail } from "../pages/RuleDetail";
-import { StrategyDetail } from "../pages/StrategyDetail";
 import { Workflows } from "../pages/Workflows";
-import { Activity } from "./Activity.jsx";
 import { usePage } from "./context.js";
 
 /**
@@ -20,12 +14,6 @@ export function OldPages({ url, crumbs }) {
       <div class="content">
         <Router>
           <Workflows path="/workflows" />
-          <Health path="/health" />
-          <Config path="/config" />
-          <RuleDetail path="/config/rules/:ruleName" />
-          <ProfileDetail path="/config/profiles/:profileName" />
-          <StrategyDetail path="/config/strategies/:strategyName" />
-          <Activity path="/activity" />
         </Router>
       </div>
     </div>

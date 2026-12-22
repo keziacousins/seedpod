@@ -436,7 +436,7 @@ test.describe("create snapshot", () => {
   });
 
   test("says what is not known after a failure with no reason", async ({ page }) => {
-    await open(page, { fail: { "POST /api/snapshots": { status: 500, detail: "Unknown error" } } });
+    await open(page, { fail: { "POST /api/snapshots": { status: 500, detail: "HTTP 500" } } });
     await send(page);
     await expect(form(page).getByRole("alert")).toContainText("Look for before-migration in the list");
     await expect(form(page).getByLabel("Name")).toHaveValue("before-migration");

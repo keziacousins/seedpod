@@ -15,6 +15,16 @@ const SIZES = [
   [95, 25],
 ];
 
+const LIVE = {
+  on: { tone: "ok", text: "Live", title: "Live updates are on" },
+  reconnecting: { tone: "warn", text: "Reconnecting", title: "Live updates stopped" },
+  denied: {
+    tone: "idle",
+    text: "No live updates",
+    title: "This key does not have events:stream, so pages do not change by themselves",
+  },
+};
+
 /** A link with an `href`, else a button. The text stays in the page when the nav is collapsed, to name the item. */
 function NavItem({ icon, label, href, onClick, current }) {
   const content = (
@@ -70,7 +80,7 @@ function Crumbs({ crumbs }) {
 /**
  * The nav, the top bar and the stage. `groups` is a list of groups of `{id, label, icon?, href?, onClick?}`; `current`
  * is the id of the section on screen; `crumbs` is `{label, href?, onClick?}`, the last one being where you are.
- * `live` is "on" or "reconnecting" (E5). Everything that belongs to the whole app is at the bottom of the nav (L7).
+ * `live` is "on", "reconnecting" or "denied" (E5). Everything that belongs to the whole app is at the bottom of the nav (L7).
  * Whether the nav is collapsed is remembered in the browser.
  *
  * `overlay` is where forms and dialogs go: over the stage, beside what is in it, and in no scroll area (F1).
@@ -78,8 +88,7 @@ function Crumbs({ crumbs }) {
 export function AppShell({ groups = [], current, crumbs = [], live = "on", theme, onTheme, onLogout, overlay, children }) {
   const [nav, setNav] = useSaved("seedpod_nav", ["open", "collapsed"]);
   const collapsed = nav === "collapsed";
-  const lost = live === "reconnecting";
-  const liveText = lost ? "Reconnecting" : "Live";
+  const updates = LIVE[live];
   return (
     <div class={collapsed ? "sp-app sp-app-collapsed" : "sp-app"}>
       <nav class="sp-nav" aria-label="Main">
@@ -103,11 +112,11 @@ export function AppShell({ groups = [], current, crumbs = [], live = "on", theme
           </div>
         ))}
         <div class="sp-nav-group sp-nav-end">
-          <div class="sp-nav-item sp-nav-live" role="status" title={lost ? "Live updates stopped" : "Live updates are on"}>
+          <div class="sp-nav-item sp-nav-live" role="status" title={updates.title}>
             <span class="sp-nav-markbox">
-              <StateMark tone={lost ? "warn" : "ok"} />
+              <StateMark tone={updates.tone} />
             </span>
-            <span class="sp-nav-text">{liveText}</span>
+            <span class="sp-nav-text">{updates.text}</span>
           </div>
           <NavItem icon="theme" label={theme === "light" ? "Dark theme" : "Light theme"} onClick={onTheme} />
           <NavItem icon="logout" label="Log out" onClick={onLogout} />

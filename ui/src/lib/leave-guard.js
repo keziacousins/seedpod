@@ -69,6 +69,14 @@ export function whenBack(then) {
   else then();
 }
 
+const freed = new Set();
+
+/** Calls `then` once nothing would be lost by leaving: now, or when the lock ends. */
+export function whenFree(then) {
+  if (blocked) freed.add(then);
+  else then();
+}
+
 /**
  * While `locked`: Back and Forward change nothing and set `asking`; the nav and the breadcrumb, which are beside the
  * dimmed stage, do nothing; and the browser asks before the tab is closed or loaded again. `ask` puts the same question
@@ -90,6 +98,11 @@ export function useLeaveGuard(locked) {
       blocked = null;
       for (const element of beside) element.inert = false;
       window.removeEventListener("beforeunload", unload);
+      queueMicrotask(() => {
+        if (blocked) return;
+        for (const then of freed) then();
+        freed.clear();
+      });
     };
   }, [locked]);
   // A question does not outlive what it was asked about.

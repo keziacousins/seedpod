@@ -59,6 +59,14 @@ describe("AppShell", () => {
     expect(status.querySelector(".sp-t-warn")).toBeTruthy();
   });
 
+  it("E5: says when the key may not have live updates, with a neutral mark and the reason", () => {
+    render(shell({ live: "denied" }));
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("No live updates");
+    expect(status.title).toContain("events:stream");
+    expect(status.querySelector(".sp-t-idle")).toBeTruthy();
+  });
+
   it("K1: a plain click on a link calls back, a modified one is left to the browser", () => {
     const onClick = vi.fn();
     render(shell({ groups: [[{ id: "fleet", label: "Fleet", href: "/fleet", onClick }]] }));

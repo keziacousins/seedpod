@@ -60,6 +60,8 @@ come with the first page.
 - **F5.** An option that cannot be chosen stays in the list and says why. *(eye)*
 - **F6.** A secret that is shown once gets a screen of its own, and says that it is shown once. *(eye)*
 - **F7. New.** While a form is being sent, its button is disabled and says so: "Creating". *(auto)*
+- **F8. New.** When a key stops working, the login shows and a half-filled form is lost, on purpose, because nothing of
+  the old key may stay. Only a new key that is shown once holds the login back. *(auto)*
 
 ## State and colour
 
@@ -85,7 +87,9 @@ come with the first page.
 - **E4. New.** If a load fails, the column shows the API's error and a **Try again** button. If there are old rows, they
   stay, and the message says how old they are. *(auto)*
 - **E5. New.** When live updates stop, the Live item in the nav changes to the "needs attention" mark and says
-  "Reconnecting". Nothing covers the page. When they return, the page reads its data again. *(auto)*
+  "Reconnecting". Nothing covers the page. When they return, the page reads its data again. A key without
+  `events:stream` gets no live updates: the item says "No live updates", with a neutral mark, and nothing retries.
+  *(auto)*
 
 ## Keyboard
 

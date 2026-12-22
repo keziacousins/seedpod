@@ -8,14 +8,8 @@ import { useNotify } from "../shell/context.js";
 import { Overlay } from "../shell/Shell.jsx";
 import { expiryError, failureText, isExpired, keyName, revokeText, unsure, updateBody } from "./model.js";
 
-/** A key that was your own is refused now. Loading the app again then shows the login. */
-async function leaveIfLoggedOut() {
-  try {
-    await apiClient.get("/api/keys");
-  } catch (failure) {
-    if (failure.status === 401) window.location.reload();
-  }
-}
+/** A key that was your own is refused now, and that shows the login. */
+const leaveIfLoggedOut = () => apiClient.get("/api/keys").catch(() => {});
 
 /**
  * One change to a key. A failure is shown in the form or dialog; if that is gone by then, it is a notice. After no answer

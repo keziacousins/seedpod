@@ -2,6 +2,8 @@
 import { randomUUID } from "node:crypto";
 import * as sample from "../src/gallery/sample.js";
 import { HIDDEN, clusterOf } from "./clusters.js";
+import { routes as configRoutes } from "./config.js";
+import { routes as healthRoutes } from "./health.js";
 import { routes as keyRoutes } from "./keys.js";
 import { routes as presetRoutes } from "./presets.js";
 import { ApiError, invalid, ok } from "./respond.js";
@@ -388,6 +390,8 @@ function metrics(world, query) {
 const ROUTES = {
   ...snapshotRoutes,
   ...secretRoutes,
+  ...configRoutes,
+  ...healthRoutes,
   ...keyRoutes,
   ...presetRoutes,
 
@@ -438,7 +442,6 @@ const ROUTES = {
   // For the pages that are not rebuilt yet: enough to look at them.
   "GET /api/workflows": (world) => ok({ workflows: world.workflows }),
   "GET /api/timers": () => ok({ timers: [] }),
-  "GET /api/health/detailed": (world) => ok(world.fresh(sample.health)),
 };
 
 const COMPILED = Object.entries(ROUTES).map(([route, run]) => {

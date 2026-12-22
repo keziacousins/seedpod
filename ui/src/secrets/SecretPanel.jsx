@@ -1,5 +1,5 @@
 import { route as go } from "preact-router";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Banner, Button, Facts, Panel, useSlow } from "../kit/index.js";
 import { useMinute } from "../lib/useMinute.js";
 import { useMounted } from "../lib/useMounted.js";
@@ -19,13 +19,14 @@ export function SecretPanel({ environment, name, back, reload }) {
   const slow = useSlow(resource.loading);
   const [asking, setAsking] = useState(null); // "change" or "delete"
   // A value that was changed since it was shown is not shown any more.
+  const reading = useRef(null); // the read after a change
   const value = useReveal(environment, name, row?.changedAt);
   const stuck = unreachable(name);
   const mounted = useMounted();
 
   const changed = () => {
     value.hide();
-    resource.reload();
+    reading.current = resource.reload();
     reload();
   };
   const actions = row && (
@@ -71,7 +72,7 @@ export function SecretPanel({ environment, name, back, reload }) {
                 !stuck && {
                   label: "Value",
                   value: value.shown === null ? "••••••••••" : "Shown below",
-                  action: value.shown === null ? { label: value.busy ? "Reading" : "Show", onClick: value.show } : { label: "Hide", onClick: value.hide },
+                  action: value.shown === null ? { label: value.busy ? "Reading" : "Show", onClick: () => value.show(reading.current) } : { label: "Hide", onClick: value.hide },
                 },
                 { label: "Name", value: name, mono: true, copy: true },
                 { label: "Environment", value: environment },
