@@ -41,6 +41,9 @@ it and extend it in that time.
 
 **3. The API does not change.** The request has no body. To keep the cluster longer, extend it after it is `active`.
 
+**4. The UI allows it.** The Fleet page disabled Rehabilitate for a cluster whose time had passed. It no longer does.
+The dialog says when the cluster gets the hour, and to extend it afterwards for longer.
+
 ## Options not taken
 
 - **The request carries the hours.** It changes the event, the API, seedpodctl and the UI, for what `extend` does.
@@ -58,3 +61,4 @@ it and extend it in that time.
   a passed, a near, a later and no `expires_at`.
 - `tests/api/test_clusters.py::test_rehabilitate_after_the_ttl_passed_gives_an_hour_and_the_cluster_stays` — through the
   router, the dispatcher and the timer poll.
+- `ui/src/fleet/cluster/rows.test.js` and `ui/e2e/cluster.spec.js` — the words of the dialog, and the way back in the UI.

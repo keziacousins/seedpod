@@ -145,6 +145,7 @@ function rehabilitate(world, id) {
   if (!["destroyed", "destroy-failed", "zombie", "failed"].includes(row.status)) {
     throw new ApiError(409, `cluster ${row.id}: Rehabilitate is not legal in state ${row.status}`);
   }
+  if (row.expires_at) row.expires_at = iso(Math.max(Date.parse(row.expires_at), Date.now() + HOUR)); // DR-0065
   world.setStatus("cluster", row, "active", { event: "Rehabilitated", actor: "api:demo", reason: "Rehabilitated", failure_reason: null });
   return { cluster_id: row.id, status: row.status };
 }

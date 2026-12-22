@@ -357,13 +357,15 @@ test.describe("actions", () => {
     await expect(ask.getByRole("checkbox")).toHaveCount(0);
   });
 
-  test("a cluster whose time ran out cannot be rehabilitated", async ({ page }) => {
+  test("a cluster whose time ran out can be rehabilitated, and gets an hour", async ({ page }) => {
     const past = new Date(Date.now() - 3600000).toISOString();
     await openApp(page, "/clusters/dev-stack", { before: change("dev-stack", { status: "destroy-failed", expires_at: past }) });
     await button(panel(page), "Rehabilitate").click();
     const ask = dialog(page, "Rehabilitate dev-stack?");
-    await expect(ask).toContainText("would destroy it again at once");
-    await expect(button(ask, "Rehabilitate")).toBeDisabled();
+    await expect(ask).toContainText("Its time ran out, so it gets 1 hour from now.");
+    await button(ask, "Rehabilitate").click();
+    await expect(panel(page).locator(".sp-head-state")).toHaveText("Active");
+    await expect(panel(page)).toContainText(/59m|1h 00m/);
   });
 
   test("rehabilitate: an error, then active again", async ({ page }) => {

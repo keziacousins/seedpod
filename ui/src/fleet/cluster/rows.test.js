@@ -10,7 +10,6 @@ import {
   destroyText,
   eventRows,
   extendNote,
-  rehabilitateBlocked,
   rehabilitateText,
   destroyBlocked,
   podRows,
@@ -67,11 +66,12 @@ test("a production cluster is not destroyed from here, and the text says how it 
   expect(destroyBlocked({ ...live, environment: "ephemeral" })).toBe(false);
 });
 
-test("a cluster whose time ran out is not rehabilitated: the server would destroy it at once", () => {
-  expect(rehabilitateBlocked(cluster("destroy-failed", { expires_at: at(-1) }), NOW)).toBe(true);
-  expect(rehabilitateText(cluster("destroy-failed", { expires_at: at(-1) }), NOW)).toContain("would destroy it again at once");
-  expect(rehabilitateBlocked(cluster("failed"), NOW)).toBe(false);
-  expect(rehabilitateBlocked(cluster("failed", { expires_at: null }), NOW)).toBe(false);
+test("rehabilitating says when the cluster gets a new hour, and how to get more", () => {
+  const text = (expires_at, more) => rehabilitateText(cluster("destroy-failed", { expires_at, ...more }), NOW);
+  expect(text(at(-1))).toContain("Its time ran out, so it gets 1 hour from now. Extend it after that");
+  expect(text(at(59))).toContain("It has less than an hour left, so it gets 1 hour from now.");
+  expect(text(at(-1), { environment: "production" })).toMatch(/1 hour from now\. Seedpod then destroys it\.$/);
+  for (const end of [at(60), null]) expect(text(end)).not.toContain("1 hour");
 });
 
 test("cost and usage words leave out what the API does not send", () => {
