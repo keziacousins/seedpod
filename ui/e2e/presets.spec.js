@@ -607,7 +607,7 @@ test.describe("deploy", () => {
     await expect(form(page)).toContainText("If this deploys to a running cluster: Tables that are in the snapshot");
   });
 
-  test("does not offer a database that has no restore command, and then names the others", async ({ page }) => {
+  test("does not choose a database that needs a restore command, and then names the others", async ({ page }) => {
     const databases = ["postgres", "cache"].map((name) => ({
       service_name: name,
       persistence_type: name === "cache" ? "redis" : name,
@@ -619,7 +619,7 @@ test.describe("deploy", () => {
     await openForm(page, "Deploy");
     await field(form(page), "Start with data from a snapshot").check();
     await field(form(page), "Which snapshot").selectOption("r1");
-    await expect(field(form(page), "cache")).toBeDisabled();
+    await expect(form(page)).toContainText("Needs a restore command in the profile");
     await expect(field(form(page), "cache")).not.toBeChecked();
     const body = sent(page, "POST");
     await press(form(page), "Deploy");

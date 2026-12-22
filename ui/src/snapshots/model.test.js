@@ -45,9 +45,11 @@ test("only an active cluster can be chosen, and a destroyed one is not listed", 
   ]);
 });
 
-test("a type with no restore command cannot be chosen", () => {
-  const options = serviceOptions([database("postgres"), database("cache", "redis")]);
-  expect(options.map((option) => option.disabledReason)).toEqual([undefined, "No restore command"]);
+test("a type with no restore command of its own says what it needs", () => {
+  const options = serviceOptions([database("postgres"), database("cache", "redis"), { ...database("x", "redis"), database: null }]);
+  const needs = "Needs a restore command in the profile";
+  expect(options.map((option) => option.detail)).toEqual(["postgres", `cache. ${needs}`, needs]);
+  expect(options.some((option) => option.disabledReason)).toBe(false);
 });
 
 test("a restore starts with the databases it has a command for", () => {
@@ -78,7 +80,7 @@ describe("a restore that did not work", () => {
   });
 
   test("keeps the API's text, and counts the service that raised as not restored", () => {
-    const text = failedText({ services_restored: [], services_failed: [], error: "kubectl.run: exited 1" }, chosen);
+    const text = failedText({ services_restored: [], services_failed: ["postgres"], error: "kubectl.run: exited 1" }, chosen);
     expect(text).toContain("kubectl.run: exited 1. Not restored: postgres, keycloak.");
     expect(text).toContain("If a database had started, it may be half restored.");
   });
@@ -93,8 +95,13 @@ describe("a restore that did not work", () => {
   test("says that the result is not known after a 503, and not after a 400", () => {
     expect(refusedText({ status: 400, message: "Target profile 'x'" }, "dev")).toBe("Target profile 'x'");
     expect(refusedText({ status: 503, message: "cluster c unreachable" }, "dev")).toContain("cannot tell");
+    expect(refusedText({ status: 409, message: "cannot restore into cluster c" }, "dev")).toBe("cannot restore into cluster c");
     expect(refusedText({ message: "Failed to fetch" }, "dev")).toContain("check the data in dev");
   });
+});
+
+test("deleting says that a snapshot in use is kept", () => {
+  expect(deleteText(snapshot, cluster("gone", "active"))).toContain("You cannot delete it while a restore or a deployment uses it.");
 });
 
 test("deleting the last copy of a destroyed cluster says so", () => {
