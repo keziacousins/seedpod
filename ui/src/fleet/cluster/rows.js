@@ -59,18 +59,21 @@ export function destroyText(cluster) {
   return origin === "discovered" ? `Seedpod did not create this cluster, so it forces the destroy. ${lost}` : lost;
 }
 
-/** Rehabilitating keeps the old end, so Seedpod would destroy a cluster whose time ran out again at once. */
-export const rehabilitateBlocked = ({ expires_at }, now) => (minutesLeft(expires_at, now) ?? 1) <= 0;
-
+/**
+ * The server gives a rehabilitated cluster at least one hour (DR-0065). The text says so when that moves the end, and
+ * names Extend time only where the server allows it.
+ */
 export function rehabilitateText(cluster, now) {
-  if (rehabilitateBlocked(cluster, now)) {
-    return `The time of this cluster ran out at ${formatWhen(cluster.expires_at)}. Seedpod would destroy it again at once, so it cannot be rehabilitated.`;
-  }
   const checked =
     cluster.status === "failed"
       ? "Seedpod first checks that it can reach the cluster."
       : "Seedpod does not check that its machines still run, so make sure of that first.";
-  return `This marks the cluster as active again. ${checked}`;
+  const minutes = minutesLeft(cluster.expires_at, now);
+  const text = `This marks the cluster as active again. ${checked}`;
+  if (minutes === null || minutes >= 60) return text;
+  const left = minutes <= 0 ? "Its time ran out" : "It has less than an hour left";
+  const then = cluster.environment === "production" ? "Seedpod then destroys it." : "Extend it after that if you need longer.";
+  return `${text} ${left}, so it gets 1 hour from now. ${then}`;
 }
 
 export function costText({ cost_per_hour, total_cost }) {

@@ -3,7 +3,7 @@ import { ConfirmDialog, FormPanel, TextArea, TextField } from "../../kit/index.j
 import { apiClient } from "../../lib/api-client.js";
 import { useSend } from "../../lib/useSend.js";
 import { Overlay } from "../../shell/Shell.jsx";
-import { EXTEND_HOURS, destroyBlocked, destroyQuery, destroyText, extendNote, rehabilitateBlocked, rehabilitateText } from "./rows.js";
+import { EXTEND_HOURS, destroyBlocked, destroyQuery, destroyText, extendNote, rehabilitateText } from "./rows.js";
 
 const path = (cluster) => `/api/clusters/${encodeURIComponent(cluster.id)}`;
 
@@ -122,7 +122,6 @@ export function RehabilitateDialog({ cluster, now, onClose, onDone }) {
         text={rehabilitateText(cluster, Math.max(now, Date.now()))}
         confirmLabel="Rehabilitate"
         busyLabel="Rehabilitating"
-        confirmDisabled={rehabilitateBlocked(cluster, Math.max(now, Date.now()))}
         busy={busy}
         error={error}
         onConfirm={() => send(() => apiClient.post(`${path(cluster)}/rehabilitate`))}
