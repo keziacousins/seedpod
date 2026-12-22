@@ -22,7 +22,7 @@ const PERMISSIONS = {
   "instances:renew": "Renew the lease on your own instances",
   "instances:delete": "Destroy your own instances",
   "instances:*": "All instance permissions",
-  "secrets:read": "View secrets (metadata only, not values)",
+  "secrets:read": "List secrets and show their values",
   "secrets:create": "Create new secrets",
   "secrets:delete": "Delete secrets",
   "secrets:*": "All secret permissions",
@@ -65,6 +65,17 @@ const answerOf = (row) => ({
   is_valid: row.is_active && (!row.expires_at || Date.parse(row.expires_at) > Date.now()),
 });
 
+/** The server refuses a change that leaves no key that can manage keys. */
+function keepAnAdmin(world, row) {
+  const admin = (key) => answerOf(key).is_valid && key.permissions.includes("*") && key.environment === "all";
+  if (admin(row) && !world.keys.some((key) => key.id !== row.id && admin(key))) {
+    throw new ApiError(
+      409,
+      `api key ${row.id} is the last usable key that can manage keys; create another one with '*' for all environments first`,
+    );
+  }
+}
+
 function find(world, id) {
   if (!/^\d+$/.test(id)) throw new ApiError(422, "key_id: Input should be a valid integer");
   const row = world.keys.find((key) => key.id === Number(id));
@@ -75,13 +86,17 @@ function find(world, id) {
 function create(world, body) {
   const environment = body.environment || "all";
   if (typeof body.username !== "string") throw invalid("username", "Field required");
+  if (!body.username.trim()) throw invalid("username", "String should have at least 1 character");
+  const unknown = (body.permissions || []).find((permission) => !Object.hasOwn(PERMISSIONS, permission));
+  if (unknown) throw invalid("permissions", `Value error, unknown permission '${unknown}'; GET /api/permissions lists them`);
+  if (body.expires_hours != null && !(body.expires_hours > 0)) throw invalid("expires_hours", "Input should be greater than 0");
   if (!ENVIRONMENTS.includes(environment)) {
     throw new ApiError(400, `unknown environment '${environment}'; use 'all' or a known environment`);
   }
   const now = Date.now();
   const id = Math.max(...world.keys.map((key) => key.id)) + 1;
   const row = {
-    ...{ id, username: body.username, environment, permissions: [...(body.permissions || [])], is_active: true },
+    ...{ id, username: body.username.trim(), environment, permissions: [...(body.permissions || [])], is_active: true },
     ...{ description: body.description ?? null, created_by: "admin", created_at: stamp(now), last_used_at: null },
     expires_at: body.expires_hours ? stamp(now + body.expires_hours * HOUR) : null,
   };
@@ -93,8 +108,8 @@ function update(world, id, { description, expires_at }) {
   const row = find(world, id);
   if (expires_at !== undefined && expires_at !== null) {
     if (Number.isNaN(Date.parse(expires_at))) throw invalid("expires_at", "Input should be a valid datetime");
-    // The server fails on a time without a zone.
-    if (!/(Z|[+-]\d\d:\d\d)$/.test(expires_at)) throw new ApiError(500, "Internal Server Error");
+    if (!/(Z|[+-]\d\d:\d\d)$/.test(expires_at)) throw invalid("expires_at", "Input should have timezone info");
+    if (Date.parse(expires_at) <= Date.now()) keepAnAdmin(world, row);
     row.expires_at = stamp(Date.parse(expires_at));
   }
   if (description !== undefined && description !== null) row.description = description;
@@ -108,7 +123,9 @@ export const routes = {
   "POST /api/keys": (world, _, __, body) => create(world, body),
   "PATCH /api/keys/:id": (world, { id }, _, body) => update(world, id, body),
   "DELETE /api/keys/:id": (world, { id }) => {
-    find(world, id).is_active = false;
+    const row = find(world, id);
+    keepAnAdmin(world, row);
+    row.is_active = false;
     return ok({ id: Number(id), status: "revoked" });
   },
   "GET /api/permissions": () => ok({ permissions: PERMISSIONS, categories: CATEGORIES }),

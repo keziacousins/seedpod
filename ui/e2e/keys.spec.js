@@ -233,15 +233,13 @@ test.describe("revoke", () => {
     await expect(row(page, "ci-deploy")).toHaveCount(0); // not among the current ones
   });
 
-  test("the only admin key needs a tick, and says there is no way back", async ({ page }) => {
+  test("the only admin key cannot be revoked, and the dialog says what to do", async ({ page }) => {
     await open(page, "/keys/1");
     await action(page, "Revoke").click();
     await expect(dialog(page)).toContainText("and you are logged in with it");
-    await expect(dialog(page)).toContainText("Only a change to the server's database can undo it.");
-    await expect(dialog(page)).toContainText("A live event stream that it has open now stays open.");
+    await expect(dialog(page)).toContainText("Seedpod does not revoke it. Create another admin key first.");
+    await expect(dialog(page).getByRole("checkbox")).toHaveCount(0);
     await expect(action(page, "Revoke key")).toBeDisabled();
-    await dialog(page).getByRole("checkbox", { name: "Lock everybody out of key management" }).check();
-    await expect(action(page, "Revoke key")).toBeEnabled();
   });
 
   test("one of two admin keys may be yours; if it was, the login shows", async ({ page }) => {

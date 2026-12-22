@@ -33,11 +33,12 @@ describe("the secrets", () => {
   });
 
   it("refuses names that the API cannot reach", () => {
-    for (const name of ["a/b", ".", ".."]) expect(unreachable(name)).toBe(true);
-    expect(unreachable("a.b")).toBe(false);
+    for (const name of [".", ".."]) expect(unreachable(name)).toBe(true);
+    for (const name of ["a.b", "a/b"]) expect(unreachable(name)).toBe(false);
     expect(nameError("")).toBe("Give the secret a name.");
     expect(nameError("x".repeat(256))).toBe("Use at most 255 characters.");
-    expect(nameError("a/b")).toContain('"/"');
+    expect(nameError("..")).toContain('".."');
+    expect(nameError("a/b")).toBe("");
     expect(nameError("DATABASE_URL")).toBe("");
   });
 
