@@ -86,9 +86,9 @@ describe("what is shown", () => {
 });
 
 describe("tags", () => {
-  it("says the address the server asks for, and when it has no organisation", () => {
+  it("says the image the server asks for, with or without an owner in its repository", () => {
     expect(imageNote("exampleco/web", "1")).toBe("Seedpod asks for ghcr.io/exampleco/web:1.");
-    expect(imageNote("exampleco-api", "1")).toContain("ghcr.io/exampleco-api:1. That address has no organisation name");
+    expect(imageNote("exampleco-api", "1")).toBe("Seedpod asks for exampleco-api:1 of your organisation on ghcr.io.");
   });
 
   it("offers an external image only when a tag is held for it already", () => {
@@ -200,7 +200,7 @@ describe("deploy", () => {
     expect(targetText({ kind: "reuse", cluster: cluster("active") }, "main")).toContain("replaces what runs there");
     expect(targetText({ kind: "second", cluster: cluster("provisioning") }, "main")).toContain("a second cluster");
     expect(targetText({ kind: "new" }, "main")).toContain("cost money");
-    expect(targetText({ kind: "new" }, "main")).toContain("a new cluster is still created");
+    expect(targetText({ kind: "new" }, "main")).toContain("If an image cannot be found, nothing is created.");
     expect(unknownTargetText("No permission.")).toContain("cluster: No permission. If there is one");
   });
 
@@ -256,7 +256,7 @@ describe("deploy", () => {
     expect(deployOutcome({ status: "queued", deployment_id: "d" })).toEqual({ id: "d" });
     const rejected = { status: "manifest_resolution_failed", deployment_id: "d", cluster_id: "c" };
     expect(deployOutcome(rejected)).toEqual({ id: "d" });
-    expect(deployOutcome({ ...rejected, cluster_id: null }).failure).toContain("Nothing was made");
+    expect(deployOutcome({ ...rejected, cluster_id: null, message: "no image for web" }).failure).toMatch(/^Nothing was made\. .*no image for web/i);
   });
 
   it("says what deleting leaves", () => {

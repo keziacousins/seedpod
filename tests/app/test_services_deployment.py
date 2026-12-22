@@ -350,14 +350,13 @@ async def test_missing_profile_still_rejects_deployment_when_cluster_already_exi
     assert {c.id for c in clusters} == {first.cluster_id}  # no new cluster born
 
 
-async def test_image_resolution_failure_with_valid_profile_still_creates_deployment_record(
+async def test_image_resolution_failure_with_valid_profile_creates_nothing(
     dispatcher, repos, uow, crypto, clock, id_gen, deployment_audits_repo, secrets_repo, tmp_path
 ):
-    """Distinct sub-case from the profile-missing one above: the PROFILE loads
-    fine, but a required service's image cannot be resolved (GHCR/registry
-    failure). v1 had already created the cluster by this point
-    (orchestrator/cluster_manager.py:1507 runs before :1510) -- this sub-case IS
-    faithfully ported as birth-then-reject."""
+    """DR-0067: the PROFILE loads, but a required service's image cannot be found. v1
+    had already created the cluster by this point; v2 creates nothing, as for a
+    missing profile. With an ACTIVE cluster the rejection is still recorded on it
+    (the second half)."""
     from seedpod.services.manifests import ManifestResolver
     from seedpod.services.rules import Rule, RuleConfig, RuleEngine
 
@@ -411,13 +410,37 @@ services:
     )
     assert result.status == "manifest_resolution_failed"
     assert result.deployment_id is not None
-    assert result.cluster_id is not None
+    assert result.cluster_id is None
+    assert "exampleco-other" in result.message  # nothing else says why
 
     async with uow() as tx:
-        cluster = repos.clusters.get(tx, result.cluster_id)
-        deployment = repos.deployments.get(tx, result.deployment_id)
-    assert cluster is not None  # cluster WAS born (v1's faithful sub-case)
-    assert deployment is not None
+        assert repos.clusters.list_all(tx) == []
+        assert repos.deployments.list_all(tx, show_history=True) == []
+
+    # A cluster that is there already: the profile worked once, and now one image is gone.
+    profile = profiles_dir / "needs-registry.yml"
+    broken = profile.read_text()
+    profile.write_text(broken.replace('repository: "exampleco-other"\n    required: true',
+                                      'repository: "exampleco-other"\n    required: false'))
+    trigger = {
+        "key_environment": "all", "repo": "exampleco-core", "branch": "feature/needs-registry",
+        "image": "ghcr.io/x/exampleco-core:x", "commit": "x", "actor": "api:test-user",
+    }
+    first = await service.version_update(**trigger)
+    assert first.status == "queued"
+    await dispatcher.apply(
+        "cluster", first.cluster_id,
+        ProvisionSucceeded(at=clock.now(), actor="engine:run:r1", public_ip="1.2.3.4", kubeconfig_ref="ref"),
+    )
+    profile.write_text(broken)
+
+    rejected = await service.version_update(**trigger)
+
+    assert rejected.status == "manifest_resolution_failed"
+    assert rejected.cluster_id == first.cluster_id
+    async with uow() as tx:
+        deployment = repos.deployments.get(tx, rejected.deployment_id)
+        assert len(repos.clusters.list_all(tx)) == 1
     assert deployment.status == DeploymentState.REJECTED.value
     # DR-0032: the rejected branch is a birth site too. "Who triggered the deploy
     # that failed to resolve?" is exactly when this column earns its keep.
@@ -547,9 +570,9 @@ async def test_unknown_environment_fails_secret_loading_loudly_not_as_zero_secre
         commit="x", actor="api:test-user",
     )
     assert result.status == "manifest_resolution_failed"
+    assert "not-a-real-environment" in result.message
     async with uow() as tx:
-        deployment = repos.deployments.get(tx, result.deployment_id)
-    assert "not-a-real-environment" in deployment.failure_reason
+        assert repos.clusters.list_all(tx) == []  # DR-0067
 
 
 # ---------------------------------------------------------------------------
@@ -864,7 +887,9 @@ async def test_preset_deploy_data_initialization_reaches_the_stored_audit_end_to
         manifest_resolver=manifest_resolver, dns=None, id_gen=id_gen, config_dir=config_dir,
         deployment_audits=deployment_audits_repo, secrets=secrets_repo, default_provider="fake",
     )
-    preset_service = PresetService(PresetRepository(), deployment_service, uow, clock, id_gen, config_dir)
+    preset_service = PresetService(
+        PresetRepository(), deployment_service, uow, clock, id_gen, config_dir, organization="example-org"
+    )
 
     preset = await preset_service.create(
         key_environment="all",

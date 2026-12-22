@@ -142,6 +142,7 @@ narrowing precedent):
 from __future__ import annotations
 
 import dataclasses
+import logging
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -186,6 +187,8 @@ __all__ = [
     "DeploymentNotFound",
     "rehydrate_cluster_hostname",
 ]
+
+_log = logging.getLogger(__name__)
 
 _DEFAULT_DEPLOYMENT_PROFILE = "ephemeral-stack"  # v1's default (api/deployments.py:185)
 
@@ -504,18 +507,17 @@ class DeploymentService:
         # config ... must be fetched before cluster creation". A missing/
         # unparseable profile (load_deployment_profile raising PermanentError) is
         # therefore NOT allowed to birth real infrastructure for a deployment that
-        # can never run -- only once the profile is known loadable do we decide a
-        # NEW cluster is needed. GHCR/image-resolution failures (resolve() raising
-        # with a good profile) are a separate, faithfully-ported sub-case: v1 DID
-        # already create the cluster by that point, so those still birth-then-
-        # reject. Building `resolved_config` (`_build_resolved_config`, pure, no
+        # can never run. DR-0067 says the same of every other failure in this phase:
+        # v1 had already created the cluster when an image could not be found, and it
+        # ran, and cost money, with nothing on it. So a NEW cluster is born only when
+        # all of this has worked. Building `resolved_config` (`_build_resolved_config`, pure, no
         # IO) and loading real secrets (`_load_decrypted_secrets`, its own short
         # uow -- DR-0008 again: fully closed before this uow() block reopens
         # below, never nested inside it) are threaded into this SAME phase,
         # sequenced strictly BEFORE `resolve()`, and a failure in EITHER
         # (including `_build_resolved_config` raising on a typo'd hostname
-        # strategy -- `_resolve_hostname`'s own docstring) degrades a deployment
-        # the exact same birth-then-reject way a GHCR outage already does
+        # strategy -- `_resolve_hostname`'s own docstring) rejects a deployment
+        # the exact same way a GHCR outage already does
         # (Round 9): all three must share ONE try block, or a raise from config-
         # building would escape uncaught and turn a bad profile into an unhandled
         # 500 instead of a recorded rejection. -- Weighed and kept even for
@@ -531,7 +533,7 @@ class DeploymentService:
         # there is no live case today where this folds a genuinely-retryable
         # "cannot determine state" failure into "your config is bad" -- only a
         # SQLAlchemy-level exception a bad `environment` string or a real outage
-        # could raise, which IS config-shaped or already birth-then-reject-shaped
+        # could raise, which IS config-shaped or already rejection-shaped
         # like every other failure this block handles. Revisit if a future
         # backend (a real network DB) makes a genuinely transient failure mode
         # reachable here; until then, splitting this one call out into its own,
@@ -548,21 +550,7 @@ class DeploymentService:
             # behavior, api/deployments.py :1184-1213), never an unhandled 500.
             resolution_error = exc
 
-        if resolution_error is None and existing is None:
-            cluster_id = self._id_gen()
-        elif existing is not None:
-            cluster_id = existing.id
-        else:
-            # Profile load failed AND there is no existing cluster to attach a
-            # (schema-required, NOT NULL) deployment.cluster_id to -- abort before
-            # any write, matching v1's abort-before-cluster-creation for this case.
-            return DeploymentResponse(
-                deployment_id=deployment_id,
-                cluster_id=None,
-                status="manifest_resolution_failed",
-                message=reason,
-                environment=environment,
-            )
+        cluster_id = existing.id if existing is not None else self._id_gen()
 
         if resolution_error is None:
             assert profile is not None
@@ -582,7 +570,7 @@ class DeploymentService:
                 resolved_secrets = await self._load_decrypted_secrets(environment)
             except Exception as exc:  # noqa: BLE001 -- see comment above: a config-
                 # build or secret-loading failure is the same "profile loads,
-                # resolution doesn't" shape as a GHCR outage -- birth-then-reject,
+                # resolution doesn't" shape as a GHCR outage -- a rejection,
                 # never an unhandled 500.
                 resolution_error = exc
             else:
@@ -613,6 +601,20 @@ class DeploymentService:
                     )
                 except Exception as exc:  # noqa: BLE001 -- see comment above.
                     resolution_error = exc
+
+        if resolution_error is not None and existing is None:
+            # DR-0067: nothing is created. A rejected deployment row needs a cluster
+            # (`deployments.cluster_id` is NOT NULL), so there is no row either: the
+            # answer and this log line are what says why.
+            message = f"manifest resolution failed: {resolution_error}"
+            _log.warning("deploy of %s@%s to %s rejected, nothing created: %s", repo, branch, environment, message)
+            return DeploymentResponse(
+                deployment_id=deployment_id,
+                cluster_id=None,
+                status="manifest_resolution_failed",
+                message=message,
+                environment=environment,
+            )
 
         provider = provider_override or raw_profile.get("provider", self._default_provider)
 

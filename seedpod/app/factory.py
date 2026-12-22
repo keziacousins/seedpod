@@ -485,7 +485,9 @@ def build_app(
         deployments=deployment_service,
         secrets=secret_service,
         api_keys=ApiKeyService(api_keys_repo, uow, clock),
-        presets=PresetService(presets_repo, deployment_service, uow, clock, id_gen, config.config_dir),
+        presets=PresetService(
+            presets_repo, deployment_service, uow, clock, id_gen, config.config_dir, _github_organization(config)
+        ),
         snapshots=snapshot_service,
         reconciliation=reconciliation,
         health=health,
@@ -790,6 +792,16 @@ class MissingGithubOrganization(RuntimeError):
     taxonomy)."""
 
 
+def _github_organization(config: AppConfig) -> str | None:
+    """The organization, or ``None``. For a caller that can do without one until it is
+    needed: a preset's held tag needs it also when there is no token."""
+    if config.github_organization:
+        return config.github_organization
+    raw = _load_yaml(config.config_dir / "org.yml") or {}
+    organization = (raw.get("organization") or {}).get("github_organization")
+    return str(organization) if organization else None
+
+
 def _resolve_github_organization(config: AppConfig) -> str:
     """PARITY-BACKLOG #0b. v1 sourced ``github_organization`` from
     ``config/org.yml`` (``reference-code/seedpod/seedpod/core/config.py``'s
@@ -859,12 +871,8 @@ def _resolve_github_organization(config: AppConfig) -> str:
     ever served, rather than lazily on the first deployment that happens to
     resolve a non-triggering-repo image through GHCR -- a much later, far
     more confusing point to discover a boot-time misconfiguration."""
-    if config.github_organization:
-        return config.github_organization
-    raw = _load_yaml(config.config_dir / "org.yml") or {}
-    organization = (raw.get("organization") or {}).get("github_organization")
-    if organization:
-        return str(organization)
+    if organization := _github_organization(config):
+        return organization
     raise MissingGithubOrganization(
         "github_token is set but no github_organization is configured -- set the "
         "GITHUB_ORGANIZATION environment variable, or organization.github_organization "

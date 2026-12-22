@@ -8,7 +8,7 @@ const HOUR = 3600000;
 
 export const seed = () => ({ presets: sample.presets.map((preset) => ({ ...preset, id: String(preset.id) })) });
 
-// As the shipped profiles name them: a repository has no organisation.
+// As the shipped profiles name them: a repository has no organisation, and the server adds it.
 const service = (name, repository, port, external = false) => ({ name, repository, port, external });
 const profile = (name, description, services) => ({
   ...{ name, description, provider: "digitalocean", environment: "ephemeral", services },
@@ -62,11 +62,17 @@ function sent(body) {
   if (body.naming_strategy && Object.keys(body.naming_strategy).length) {
     throw invalid("naming_strategy", "Value error, naming_strategy is not supported");
   }
+  if (body.name != null && (!body.name.trim() || body.name.trim().length > 100)) {
+    throw invalid("name", "String should have 1 to 100 characters");
+  }
+  if (body.default_ttl_hours != null && !(body.default_ttl_hours >= 0 && body.default_ttl_hours <= 8760)) {
+    throw invalid("default_ttl_hours", "Input should be from 0 to 8760");
+  }
   return Object.fromEntries(FIELDS.filter((key) => body[key] !== null && body[key] !== undefined).map((key) => [key, body[key]]));
 }
 
 function create(world, body) {
-  if (!body.name || body.name.length > 100) throw invalid("name", "String should have 1 to 100 characters");
+  if (!body.name) throw invalid("name", "Field required");
   const environment = profileOf(body.profile_name).environment;
   free(world, body.name);
   const row = {
