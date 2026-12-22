@@ -68,7 +68,7 @@ def undo_for(cmd: ProviderCommand, observed: Observed) -> ProviderCommand | None
     workflow-declared rollback path (Conflict 12) all fall through to the catch-all.
     """
     match cmd:
-        case CreateInstance(cluster_uuid=cluster_uuid, slug=slug):
+        case CreateInstance():
             if observed.value is not None:
                 ids = observed.value.resource_ids  # type: ignore[attr-defined]
             else:
@@ -77,7 +77,7 @@ def undo_for(cmd: ProviderCommand, observed: Observed) -> ProviderCommand | None
             # Never None (DR-0073). A create can make the machine and end before an id is noted: the provider
             # then finds it by the uuid. Reconciliation is no safety net here: it does nothing for a machine
             # whose cluster is `failed`, which is what a failed provision leaves.
-            return DestroyInstance(slug=slug, resource_ids=dict(ids), cluster_uuid=cluster_uuid)
+            return DestroyInstance(slug=cmd.slug, resource_ids=dict(ids), cluster_uuid=cmd.cluster_uuid)
 
         case CreateBareInstance(instance_id=instance_id, slug=slug):
             # DR-0055. Never ``None``: the VM's marker is known before any
