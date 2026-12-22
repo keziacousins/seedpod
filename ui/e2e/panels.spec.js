@@ -249,15 +249,21 @@ test("a log of 20,000 lines opens and filters quickly", async ({ page }) => {
       [act, value],
     );
 
-  await page.getByRole("link", { name: "Overview" }).last().click();
-  const open = await timed(page.getByRole("link", { name: "Logs" }), "click");
-  await expect(page.getByText("Showing the newest 2,000 of 20,000 lines.")).toBeVisible();
   const filter = page.getByRole("searchbox", { name: "Filter lines" });
-  const narrowed = await timed(filter, "input", "orders/1999");
-  await expect(page.locator(".sp-log-line")).toHaveCount(11);
-  const cleared = await timed(filter, "input", "");
-  await expect(page.locator(".sp-log-line")).toHaveCount(2000);
-  console.log(`20,000 lines, to the next frame: open ${open} ms, filter ${narrowed} ms, clear ${cleared} ms`);
+  const best = { open: Infinity, filter: Infinity, clear: Infinity };
+  const keep = (name, spent) => (best[name] = Math.min(best[name], spent));
+  // The best of three: a CI machine is sometimes busy for one of them, and slow code is slow in all.
+  for (let turn = 0; turn < 3; turn += 1) {
+    await page.getByRole("link", { name: "Overview" }).last().click();
+    await expect(filter).toHaveCount(0);
+    keep("open", await timed(page.getByRole("link", { name: "Logs" }), "click"));
+    await expect(page.getByText("Showing the newest 2,000 of 20,000 lines.")).toBeVisible();
+    keep("filter", await timed(filter, "input", "orders/1999"));
+    await expect(page.locator(".sp-log-line")).toHaveCount(11);
+    keep("clear", await timed(filter, "input", ""));
+    await expect(page.locator(".sp-log-line")).toHaveCount(2000);
+  }
+  console.log(`20,000 lines, to the next frame, best of 3: open ${best.open} ms, filter ${best.filter} ms, clear ${best.clear} ms`);
   // The aim is about 100 ms; the margin is for a busy CI machine.
-  for (const spent of [open, narrowed, cleared]) expect(spent).toBeLessThan(250);
+  for (const spent of Object.values(best)) expect(spent).toBeLessThan(250);
 });

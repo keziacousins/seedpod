@@ -5,9 +5,9 @@ import { useLayer } from "./useLayer.js";
 
 /**
  * A secret that Seedpod shows once (F6). `intro` says that it is shown once. Only `onDone` closes it: Escape and a
- * click on the page do not, because the value would be lost.
+ * click on the page do not, because the value would be lost. `onClose` is for the close button, where it must ask first.
  */
-export function ShownOnce({ title, intro = "This is the only time Seedpod shows it.", label, value, doneLabel = "Done", onDone }) {
+export function ShownOnce({ title, intro = "This is the only time Seedpod shows it.", label, value, doneLabel = "Done", onDone, onClose = onDone }) {
   const id = useId();
   const box = useRef(null);
   const [copied, setCopied] = useState(null);
@@ -26,7 +26,7 @@ export function ShownOnce({ title, intro = "This is the only time Seedpod shows 
   };
 
   return (
-    <Sheet layerRef={ref} title={title} onClose={onDone}>
+    <Sheet layerRef={ref} title={title} onClose={onClose}>
       <div class="sp-fields">
         <p class="sp-intro">{intro}</p>
         <div class="sp-f">

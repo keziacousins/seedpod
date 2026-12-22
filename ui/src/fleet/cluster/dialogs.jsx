@@ -1,61 +1,11 @@
 import { useState } from "preact/hooks";
-import { ConfirmDialog, FormPanel, TextArea, TextField } from "../../kit/index.js";
+import { ConfirmDialog } from "../../kit/index.js";
 import { apiClient } from "../../lib/api-client.js";
 import { useSend } from "../../lib/useSend.js";
 import { Overlay } from "../../shell/Shell.jsx";
 import { EXTEND_HOURS, destroyBlocked, destroyQuery, destroyText, extendNote, rehabilitateText } from "./rows.js";
 
 const path = (cluster) => `/api/clusters/${encodeURIComponent(cluster.id)}`;
-
-export function SnapshotForm({ cluster, onClose, onDone }) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [missing, setMissing] = useState(false);
-  const { busy, error, send } = useSend(() => {
-    onDone(`Created snapshot ${name.trim()} of ${cluster.slug}.`);
-  });
-  const profile = cluster.provider_config?.deployment_profile;
-  const submit = () => {
-    setMissing(!name.trim());
-    if (!name.trim()) return;
-    send(() =>
-      apiClient.post("/api/snapshots", {
-        cluster_id: cluster.id,
-        name: name.trim(),
-        description: description.trim() || null,
-      }),
-    );
-  };
-  return (
-    <Overlay>
-      <FormPanel
-        title="Create snapshot"
-        intro={`Copies the databases of ${cluster.slug}${profile ? `, profile ${profile}` : ""}. It includes every service that is set up to keep data, and can take several minutes.`}
-        submitLabel="Create snapshot"
-        busyLabel="Creating"
-        busy={busy}
-        error={error}
-        dirty={Boolean(name || description)}
-        onSubmit={submit}
-        onClose={onClose}
-      >
-        <TextField
-          label="Name"
-          value={name}
-          onChange={(value) => {
-            setName(value);
-            setMissing(false);
-          }}
-          hint="Such as before-migration."
-          error={missing ? "Enter a name." : ""}
-          maxLength={100}
-          autocomplete="off"
-        />
-        <TextArea label="Description" optional value={description} onChange={setDescription} maxLength={500} />
-      </FormPanel>
-    </Overlay>
-  );
-}
 
 export function DestroyDialog({ cluster, onClose, onDone }) {
   const [snapshot, setSnapshot] = useState(false);

@@ -6,7 +6,8 @@
  * `world.js`.
  */
 import { createWorld } from "./world.js";
-import { ApiError, answer } from "./routes.js";
+import { ApiError } from "./respond.js";
+import { answer } from "./routes.js";
 
 const worlds = new Map();
 function worldOf(key) {
