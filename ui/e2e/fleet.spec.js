@@ -211,8 +211,8 @@ test.describe("L8: the URL", () => {
     await openApp(page, "/fleet");
     await page.getByRole("button", { name: "Log out" }).click();
     await page.goto("/clusters/dev-stack/events");
-    await page.getByPlaceholder("API Token").fill("any-key");
-    await page.getByRole("button", { name: "Login" }).click();
+    await page.getByLabel("API key").fill("any-key");
+    await page.getByRole("button", { name: "Log in" }).click();
     await expect(page).toHaveTitle("Events, dev-stack, Seedpod");
   });
 });

@@ -19,8 +19,9 @@ class SSEClient {
   }
 
   connect(token) {
+    clearTimeout(this.reconnectTimer);
     if (this.eventSource) {
-      this.disconnect();
+      this.close();
     }
 
     this.token = token;
@@ -56,6 +57,8 @@ class SSEClient {
       this.emit("disconnected");
 
       if (this.eventSource.readyState === EventSource.CLOSED) {
+        // The server answered, but not with a stream. EventSource does not say how, so a listener has to ask.
+        this.emit("refused");
         this.handleReconnect(token);
       }
     };
@@ -104,7 +107,16 @@ class SSEClient {
     }, delay);
   }
 
+  /** Ends the stream for good: no reconnect follows. */
   disconnect() {
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.reconnectAttempts = 0;
+    this.serverShutdown = false;
+    this.close();
+  }
+
+  close() {
     this.stopHeartbeatMonitor();
 
     if (this.eventSource) {

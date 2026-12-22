@@ -1,0 +1,35 @@
+/* The login has no frame of the app around it, and the kit has no layout for that. */
+.sp-login {
+  height: 100vh;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.sp-login form {
+  width: 100%;
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+/* Takes no room, and stays in the page so that what comes into it is heard. */
+.sp-login [role="alert"]:empty {
+  position: absolute;
+}
+.sp-login-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sp-login h1 {
+  font-size: 24px;
+  line-height: 30px;
+}
+/* `.sp` again, to win over the height of every button. */
+.sp.sp-login .sp-btn {
+  height: 36px;
+}
+.sp-login code {
+  user-select: all;
+}

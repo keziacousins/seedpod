@@ -1,26 +1,45 @@
 // Empty base = same-origin relative /api/* (production, served by FastAPI).
 // Dev sets VITE_API_URL=http://localhost:8000 in .env for the cross-origin dev server.
-const API_BASE_URL = import.meta.env.VITE_API_URL || '';
+export const API_BASE_URL = import.meta.env.VITE_API_URL || '';
+
+const TOKEN = 'auth_token';
+// Set while the last key was refused, so that the login can say so: here or in another tab, and after a reload.
+const REJECTED = 'auth_rejected';
 
 class ApiClient {
   constructor() {
-    this.token = null;
+    this.rejectedListeners = new Set();
   }
 
   setToken(token) {
-    this.token = token;
+    localStorage.removeItem(REJECTED);
     if (token) {
-      localStorage.setItem('auth_token', token);
+      localStorage.setItem(TOKEN, token);
     } else {
-      localStorage.removeItem('auth_token');
+      localStorage.removeItem(TOKEN);
     }
   }
 
+  // Read every time: another tab may have logged in or out.
   getToken() {
-    if (!this.token) {
-      this.token = localStorage.getItem('auth_token');
-    }
-    return this.token;
+    return localStorage.getItem(TOKEN);
+  }
+
+  wasRejected() {
+    return localStorage.getItem(REJECTED) !== null;
+  }
+
+  onRejected(listener) {
+    this.rejectedListeners.add(listener);
+    return () => this.rejectedListeners.delete(listener);
+  }
+
+  /** The server refused `token`. Nothing happens if it is not the current one, so a late answer ends nothing. */
+  reject(token) {
+    if (!token || token !== this.getToken()) return;
+    localStorage.setItem(REJECTED, '1'); // first: another tab reads it when the key goes
+    localStorage.removeItem(TOKEN);
+    for (const listener of this.rejectedListeners) listener();
   }
 
   async request(endpoint, options = {}) {
@@ -41,8 +60,7 @@ class ApiClient {
     });
 
     if (response.status === 401) {
-      // Unauthorized - clear token and trigger re-auth
-      this.setToken(null);
+      this.reject(token);
       throw Object.assign(new Error('Authentication failed. Please log in again.'), { status: 401 });
     }
 

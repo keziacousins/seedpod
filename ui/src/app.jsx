@@ -2,12 +2,13 @@ import "./lib/leave-guard.js"; // first: its popstate listener must be before th
 import Router, { route as go } from "preact-router";
 import { useEffect, useState } from "preact/hooks";
 import { fleetUrl } from "./fleet/routes.js";
+import { whenFree } from "./lib/leave-guard.js";
 import { live } from "./lib/useLive.js";
 import { useTheme } from "./kit/index.js";
 import { apiClient } from "./lib/api-client";
 import { eventStore } from "./lib/event-store";
 import { sseClient } from "./lib/sse-client";
-import { Login } from "./pages/Login";
+import { Login } from "./login/Login.jsx";
 import { OldPages } from "./shell/OldPages.jsx";
 import { Shell } from "./shell/Shell.jsx";
 import { findPage } from "./shell/pages.js";
@@ -38,44 +39,57 @@ function Main({ url, ...shell }) {
   );
 }
 
-export function App() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const { theme, toggleTheme } = useTheme();
+/**
+ * The key that the screen is of, or null for the login. It follows the stored key, which changes on log in and log out,
+ * in this tab or another, and when the server refuses it. While the page holds something that would be lost, such as a
+ * new key that is shown once, the screen stays until that is let go.
+ */
+function useSession() {
+  const [key, setKey] = useState(() => apiClient.getToken());
+  const follow = () => whenFree(() => setKey(apiClient.getToken()));
 
   useEffect(() => {
     // Before the connection opens, so that it misses no event.
     eventStore.initialize(sseClient);
-    const token = apiClient.getToken();
-    if (token) {
-      setIsAuthenticated(true);
-      sseClient.connect(token);
-    }
-    return () => sseClient.disconnect();
+    // The stream does not say why it was refused. Any request does: a 401 is handled for every request.
+    const ask = () => apiClient.getToken() && apiClient.get("/api/environments").catch(() => {});
+    const stored = (event) => (event.key === "auth_token" || event.key === null) && follow();
+    const stopRejected = apiClient.onRejected(follow);
+    sseClient.on("refused", ask);
+    window.addEventListener("storage", stored);
+    return () => {
+      stopRejected();
+      sseClient.off("refused", ask);
+      window.removeEventListener("storage", stored);
+    };
   }, []);
 
-  const handleLogin = (token) => {
-    setIsAuthenticated(true);
-    sseClient.connect(token);
-  };
-  const handleLogout = () => {
-    apiClient.setToken(null);
-    sseClient.disconnect();
-    live.reset();
-    setIsAuthenticated(false);
-  };
+  useEffect(() => {
+    if (!key) return undefined;
+    sseClient.connect(key);
+    return () => {
+      sseClient.disconnect();
+      live.reset();
+      eventStore.clearEvents(); // another key may see other things
+    };
+  }, [key]);
 
-  if (!isAuthenticated) {
-    return (
-      <div class={theme}>
-        <div class="sp-old">
-          <Login onLogin={handleLogin} theme={theme} />
-        </div>
-      </div>
-    );
-  }
+  const enter = (token) => {
+    apiClient.setToken(token);
+    follow();
+  };
+  return { key, enter, leave: () => enter(null) };
+}
+
+export function App() {
+  const { key, enter, leave } = useSession();
+  const { theme, toggleTheme } = useTheme();
+
+  if (!key) return <Login onLogin={enter} theme={theme} />;
   return (
-    <Router>
-      <Main default theme={theme} onTheme={toggleTheme} onLogout={handleLogout} />
+    // A new router for another key, so that everything is read again.
+    <Router key={key}>
+      <Main default theme={theme} onTheme={toggleTheme} onLogout={leave} />
     </Router>
   );
 }
