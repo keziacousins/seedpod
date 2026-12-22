@@ -343,6 +343,7 @@ class DeployEnsureRollouts(ProviderStep[RolloutRestartParams, EmptyOutput]):
     provider_name: ClassVar[str] = "kubectl"
     Params = RolloutRestartParams
     Output = EmptyOutput
+    shown_params = frozenset({"deployments"})
     undoable = False  # see module docstring's own paragraph for why.
     thin = False  # zero or N KubeRestartDeployment commands -- see module docstring.
 
@@ -479,6 +480,7 @@ class DeployAwaitWave(ProviderStep[WaveReadyParams, EmptyOutput]):
     provider_name: ClassVar[str] = "kubectl"
     Params = WaveReadyParams
     Output = EmptyOutput
+    shown_params = frozenset({"deployments", "jobs"})
     gateable = True
     undoable = False  # ProviderStep hard-defaults True; a pure gate has nothing to
     # compensate (mirrors kube.await_rollout/k3s.await_ssh/infra.await_instance).

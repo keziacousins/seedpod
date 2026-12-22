@@ -76,6 +76,11 @@ class InstanceLoadSpec(Step[LoadSpecParams, LoadSpecOutput]):
     verb = "instance.load_spec"
     Params = LoadSpecParams
     Output = LoadSpecOutput
+    shown_params = frozenset({"instance_id"})
+    shown_output = frozenset({
+        "provider", "slug", "image", "vcpu", "memory_mb", "disk_gb", "provider_size", "region", "equivalents",
+        "size_prices",
+    })
 
     def __init__(
         self,
@@ -164,6 +169,11 @@ class InstanceCreate(LateBoundProviderStep[CreateParams, CreateOutput]):
     verb = "instance.create"
     Params = CreateParams
     Output = CreateOutput
+    shown_params = frozenset({
+        "provider", "instance_id", "slug", "image", "vcpu", "memory_mb", "disk_gb", "provider_size", "region",
+        "equivalents", "size_prices",
+    })
+    shown_output = frozenset({"resource_ids", "address", "adopted_existing", "provider_size", "hourly_price"})
     thin = True
     idempotent = False  # as infra.create_instance: a crash mid-create fails the run, and compensation destroys by name
 
@@ -210,6 +220,7 @@ class InstanceBoot(ProviderStep[BootParams, EmptyOutput]):
     provider_name: ClassVar[str] = "ssh-k3s"
     Params = BootParams
     Output = EmptyOutput
+    shown_params = frozenset({"instance_id", "host"})
     undoable = False  # destroying the VM (instance.create's undo) is the compensation
     thin = True
     idempotent = False  # the entrypoint is the template's: seedpod cannot know it is safe to run twice
@@ -280,6 +291,8 @@ class InstanceLoadInfra(Step[LoadSpecParams, LoadInfraOutput]):
     verb = "instance.load_infra"
     Params = LoadSpecParams
     Output = LoadInfraOutput
+    shown_params = frozenset({"instance_id"})
+    shown_output = frozenset({"provider", "slug", "resource_ids"})
 
     def __init__(self, *, uow: UnitOfWork, instances: InstanceRepository) -> None:
         self._uow, self._instances = uow, instances
@@ -303,6 +316,7 @@ class InstanceDestroy(LateBoundProviderStep[DestroyParams, EmptyOutput]):
     verb = "instance.destroy"
     Params = DestroyParams
     Output = EmptyOutput
+    shown_params = frozenset({"provider", "instance_id", "slug", "resource_ids"})
     undoable = False  # destroying a destroy is not a thing
     thin = True
 

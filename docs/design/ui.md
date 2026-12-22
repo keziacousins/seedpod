@@ -139,11 +139,8 @@ uv run python docs/design/ui-reference/shoot.py --serve
 
 ## What the server does not send yet
 
-The reference screens show these. Each one needs an API change before the screen can be built.
+The reference screens show this. It needs an API change before the screen can be built.
 
-- **The steps of a workflow run** (`Run`, `Step`). They are in the `workflow_steps` table, but `GET /api/workflows`
-  returns only the run. Steps that have not started have no row, so they must come from the workflow file. A step's
-  input can hold secrets, which must never be sent.
 - **The pod that made a deployment fail** (`Deployment`). It is only in the text of the failure reason.
 
 `GET /api/metrics` sends the last hour of a pod only when one pod is asked for. The pod list therefore shows current

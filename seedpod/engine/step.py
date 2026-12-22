@@ -323,6 +323,11 @@ class Step(ABC, Generic[P, O]):
     undoable: ClassVar[bool] = False  # participates in compensation
     default_retry: ClassVar[Schedule] = NAMED_POLICIES["none"]
     default_timeout_seconds: ClassVar[int] = 300
+    # DR-0070: the fields of `Params` and `Output` whose VALUE `GET /api/workflows/{run_id}` may send. Every
+    # other field is sent as its name only. List a field only when it is a scalar, or a list or map of
+    # scalars, that can never hold a secret. When in doubt, leave it out.
+    shown_params: ClassVar[frozenset[str]] = frozenset()
+    shown_output: ClassVar[frozenset[str]] = frozenset()
     # DR-0022 P2 — layer is a typed registry property, not a name prefix. `plane`
     # names which of the three families this verb belongs to (`provider`: wraps a
     # Seam C ProviderCommand, conformance-covered; `service`: a supporting service

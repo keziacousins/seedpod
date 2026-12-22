@@ -414,6 +414,7 @@ def build_app(
     )
     definitions = load_workflow_definitions(config.config_dir / "workflows")
     validate_workflow_definitions(definitions, steps)  # DR-0060 decision 5: a stale copy stops startup
+    step_repo = WorkflowStepRepository()
     step_services = StepServices(
         subprocess_manager=subprocesses,
         providers={**providers, "kubectl": kubectl_provider, "ssh-k3s": ssh_k3s_provider},
@@ -425,7 +426,7 @@ def build_app(
         steps=steps,
         uow=uow,
         run_repo=repos.workflow_runs,
-        step_repo=WorkflowStepRepository(),
+        step_repo=step_repo,
         outbox_repo=repos.outbox,
         dispatcher=dispatcher,
         clock=clock,
@@ -513,6 +514,9 @@ def build_app(
         dispatcher=dispatcher,
         timers=timers,
         engine=engine,
+        workflows=definitions,
+        verbs=steps,
+        workflow_steps=step_repo,
         executor=executor,
         instance_liveness=instance_liveness,
         instance_reconciler=instance_reconciler,

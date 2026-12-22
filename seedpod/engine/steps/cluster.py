@@ -263,6 +263,8 @@ class LoadSpec(Step[LoadSpecParams, LoadSpecOutput]):
     verb = "cluster.load_spec"
     Params = LoadSpecParams
     Output = LoadSpecOutput
+    shown_params = frozenset({"cluster_id"})
+    shown_output = frozenset({"provider", "slug", "k3s_version"})
     plane = "domain"
     thin = False
     # gateable=False, undoable=False, idempotent=True: Step's own defaults are
@@ -329,6 +331,7 @@ class StoreKubeconfig(Step[StoreKubeconfigParams, StoreKubeconfigOutput]):
     verb = "cluster.store_kubeconfig"
     Params = StoreKubeconfigParams
     Output = StoreKubeconfigOutput
+    shown_params = frozenset({"cluster_id"})
     plane = "domain"
     thin = False
 
@@ -395,6 +398,7 @@ class StoreDnsRecord(Step[StoreDnsRecordParams, EmptyOutput]):
     verb = "cluster.store_dns_record"
     Params = StoreDnsRecordParams
     Output = EmptyOutput
+    shown_params = frozenset({"cluster_id"})
     plane = "domain"
     thin = False
     # undoable=False: the inverse of this write is deleting the record itself, which
@@ -463,6 +467,8 @@ class LoadInfra(Step[LoadInfraParams, LoadInfraOutput]):
     verb = "cluster.load_infra"
     Params = LoadInfraParams
     Output = LoadInfraOutput
+    shown_params = frozenset({"cluster_id"})
+    shown_output = frozenset({"provider", "slug", "resource_ids"})
     plane = "domain"
     thin = False
     # gateable/undoable False, idempotent True (Step's defaults): a read-only load.
@@ -647,6 +653,8 @@ class AutoSnapshot(Step[AutoSnapshotParams, AutoSnapshotOutput]):
     verb = "cluster.auto_snapshot"
     Params = AutoSnapshotParams
     Output = AutoSnapshotOutput
+    shown_params = frozenset({"cluster_id", "trigger", "snapshot"})
+    shown_output = frozenset({"snapshot_id", "skipped_reason"})
     plane = "domain"
     thin = False
     # undoable=False: a snapshot is not something a compensating destroy should delete

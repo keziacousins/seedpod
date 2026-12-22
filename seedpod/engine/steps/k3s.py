@@ -227,6 +227,7 @@ class K3sAwaitSsh(ProviderStep[HostParams, EmptyOutput]):
     provider_name: ClassVar[str] = "ssh-k3s"
     Params = HostParams
     Output = EmptyOutput
+    shown_params = frozenset({"host"})
     gateable = True
     undoable = False  # ProviderStep hard-defaults True; a pure gate has nothing to
     # compensate (seam-c-provider.md §5.5: Probe*/Get*/List*/Watch* -> none).
@@ -284,6 +285,7 @@ class K3sTrustHostKeys(ProviderStep[TrustHostKeysParams, KnownHostsOutput]):
     provider_name: ClassVar[str] = "ssh-k3s"
     Params = TrustHostKeysParams
     Output = KnownHostsOutput
+    shown_params = frozenset({"host"})
     undoable = False  # ProviderStep hard-defaults True; seam-c-provider.md §5.5:
     # "CaptureHostKeys/InstallK3s/FetchKubeconfig -> none -- subsumed by the instance undo".
     thin = True
@@ -326,6 +328,7 @@ class K3sInstall(ProviderStep[InstallK3sParams, EmptyOutput]):
     provider_name: ClassVar[str] = "ssh-k3s"
     Params = InstallK3sParams
     Output = EmptyOutput
+    shown_params = frozenset({"host", "extra_tls_san", "k3s_version"})
     undoable = False  # seam-c-provider.md §5.5: no inverse, subsumed by infra.create_instance's undo.
     thin = True
 
@@ -362,6 +365,7 @@ class K3sAwaitApi(ProviderStep[K3sAwaitReadyParams, EmptyOutput]):
     provider_name: ClassVar[str] = "ssh-k3s"
     Params = K3sAwaitReadyParams
     Output = EmptyOutput
+    shown_params = frozenset({"host"})
     gateable = True
     undoable = False
     thin = True
@@ -417,6 +421,7 @@ class K3sFetchKubeconfig(ProviderStep[FetchKubeconfigParams, KubeconfigOutput]):
     provider_name: ClassVar[str] = "ssh-k3s"
     Params = FetchKubeconfigParams
     Output = KubeconfigOutput
+    shown_params = frozenset({"host", "rewrite_server_to"})
     undoable = False  # seam-c-provider.md §5.5: no inverse, subsumed by the instance undo.
     thin = True
 

@@ -33,8 +33,10 @@ from seedpod.core.instance_template import InstanceTemplate
 from seedpod.core.tempfiles import TempFileRegistry
 from seedpod.data.database import Database
 from seedpod.data.migrate import MIGRATIONS_DIR, migrate
-from seedpod.data.repositories import Repositories
+from seedpod.data.repositories import Repositories, WorkflowStepRepository
 from seedpod.data.uow import UnitOfWork
+from seedpod.engine.config import WorkflowDefinition
+from seedpod.engine.registry import StepRegistry
 from seedpod.engine.steps.cluster import SshIdentity
 from seedpod.providers.contract import Provider
 from seedpod.runtime.dispatcher import Dispatcher
@@ -153,6 +155,10 @@ class App:
     dispatcher: Dispatcher
     timers: TimerService
     engine: WorkflowEngine
+    # DR-0070: what `GET /api/workflows/{run_id}` reads, the same objects the engine runs with.
+    workflows: Mapping[str, WorkflowDefinition]
+    verbs: StepRegistry
+    workflow_steps: WorkflowStepRepository
     executor: EffectExecutor
     instance_liveness: InstanceLivenessSweep  # DR-0055: correctness, like the executor and timers
     instance_reconciler: InstanceReconciler  # DR-0055: periodic, behind `background_tasks` like the cluster reconciler
