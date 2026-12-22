@@ -102,7 +102,7 @@ const eventColumns = (links, id) => [
         </div>
       ),
   }),
-  column("message", "Message", 360),
+  column("message", "Message", 360, { wrap: true }),
   column("count", "Count", 66),
   column("when", "Last seen", 96, { sortValue: (row) => row.whenAt }),
 ];

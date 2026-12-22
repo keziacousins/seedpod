@@ -1,5 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
-import { Banner, Button, DataTable, Facts, Gauges, Section } from "../../kit/index.js";
+import { Banner, Button, DataTable, Facts, Gauges, Section, useSlow } from "../../kit/index.js";
 import { useMetrics } from "../../hooks/useMetrics.js";
 import { PRESSURE_LIMITS, hasFigures, metricsUrl } from "../../lib/metrics.js";
 import { machineUsage, metricsNotes, staleNote, timeLeft } from "../data.js";
@@ -27,11 +26,7 @@ const FAILED = { failed: "This cluster failed", "destroy-failed": "This cluster 
 
 /** "Loading" after 300 ms, for a first load that has nothing to show (E1). */
 export function Loading() {
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), 300);
-    return () => clearTimeout(timer);
-  }, []);
+  const slow = useSlow(true);
   return (
     <p class="sp-intro" role="status">
       {slow ? "Loading" : ""}

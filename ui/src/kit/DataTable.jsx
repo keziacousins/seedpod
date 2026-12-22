@@ -6,24 +6,10 @@ import { Segments } from "./Segments.jsx";
 import { StateMark } from "./StateMark.jsx";
 import { Cell, NameCell } from "./table-cells.jsx";
 import { age, longestFigure, matches, nextSort, sortRows } from "./table-data.js";
+import { useSlow } from "./useSlow.js";
 
-const LOADING_AFTER_MS = 300;
 /** What a column with no width of its own counts for, when there is not room for them all. */
 const FREE_COLUMN = 80;
-
-/** True once `waiting` has lasted long enough to be worth saying (E1). */
-function useSlow(waiting) {
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    if (!waiting) return undefined;
-    const timer = setTimeout(() => setSlow(true), LOADING_AFTER_MS);
-    return () => {
-      clearTimeout(timer);
-      setSlow(false);
-    };
-  }, [waiting]);
-  return waiting && slow;
-}
 
 /** The API's own words, a way to try again, and how old the rows still shown are (E4). */
 function LoadError({ error, hasRows }) {
@@ -49,8 +35,8 @@ function LoadError({ error, hasRows }) {
 /**
  * Every list is this table (C2).
  *
- * `columns`: `{key, label, kind: name|usage|text|mono|link|tags, width, sortValue, render, limits}`; the first is the
- * name. `groups`: `{id, label, test, columns, pending}`; the first is chosen at the start. `pending` is for a group whose
+ * `columns`: `{key, label, kind: name|usage|text|mono|link|tags, width, sortValue, render, limits, wrap}`; the first is the
+ * name. `wrap` shows a long text in full, on more lines. `groups`: `{id, label, test, columns, pending}`; the first is chosen at the start. `pending` is for a group whose
  * rows are read only when it is chosen: until they are here it has no count, and shows "Loading". The sort, the filter
  * text and the group are `{sort: {key, dir: "asc"|"desc"}, filter, group}`, kept here unless `view` and `onViewChange`
  * are given. `notes` are sentences under the list, about something that is missing in it.

@@ -116,9 +116,9 @@ export function Cell({ column, row, figureChars }) {
   const text = column.kind === "tags" ? "" : column.kind === "link" ? linkText(value) : value;
   const shown = text === undefined || text === null || text === "" ? DASH : String(text);
   const tone = row[`${column.key}Tone`];
-  const classes = ["sp-clip", column.kind === "mono" && "sp-mono", tone && `sp-t-${tone}`];
+  const classes = [column.wrap ? "sp-table-wrap" : "sp-clip", column.kind === "mono" && "sp-mono", tone && `sp-t-${tone}`];
   const cell = (
-    <div class={classes.filter(Boolean).join(" ")} title={shown}>
+    <div class={classes.filter(Boolean).join(" ")} title={column.wrap ? undefined : shown}>
       {shown}
     </div>
   );

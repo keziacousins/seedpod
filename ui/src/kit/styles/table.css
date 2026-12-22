@@ -93,6 +93,11 @@
 .sp-table-openable {
   cursor: pointer;
 }
+.sp-table-wrap {
+  padding-block: 4px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .sp-table-openable:hover td {
   background: var(--raised);
 }

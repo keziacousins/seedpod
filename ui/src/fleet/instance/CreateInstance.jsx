@@ -1,11 +1,10 @@
 import { route as go } from "preact-router";
 import { useEffect, useState } from "preact/hooks";
-import { FormPanel, RadioField, SelectField, TextArea, TextField } from "../../kit/index.js";
+import { FormPanel, RadioField, SelectField, TextArea, TextField, useSlow } from "../../kit/index.js";
 import { apiClient } from "../../lib/api-client.js";
 import { useNotify } from "../../shell/context.js";
 import { useResource } from "../useResource.js";
 import { checkForm, createBody, formValues, gib, hoursText, isDirty, price, templateProblem } from "./model.js";
-import { useSlow } from "./useSlow.js";
 
 const UNCHANGED = { template: null, size: null, environment: null, lease: null, name: "", key: "" };
 const NONE = [];
@@ -51,15 +50,16 @@ export function CreateInstance({ onClose, links, reload }) {
   }, [ready]);
 
   if (stop || !ready) {
-    // Nothing to send: the filled button tries again, or closes.
+    // Nothing to send, but what failed can be read again.
     const retry = () => Promise.all([templates.reload(), environmentList.reload()]);
     return (
       <FormPanel
         title="Create instance"
         intro={stop ? stop.intro : slow && "Loading"}
         error={stop?.error}
-        submitLabel={!stop ? "Create instance" : stop.retry ? "Try again" : "Close"}
-        onSubmit={!stop ? () => {} : stop.retry ? retry : onClose}
+        submitLabel={stop?.retry ? "Try again" : "Create instance"}
+        submitDisabled={!stop?.retry}
+        onSubmit={retry}
         onClose={onClose}
       />
     );

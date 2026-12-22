@@ -4,7 +4,7 @@ import { apiClient } from "../../lib/api-client.js";
 import { useNotify } from "../../shell/context.js";
 import { Overlay } from "../../shell/Shell.jsx";
 import { useMinute } from "../useMinute.js";
-import { formatExact, renewText } from "./model.js";
+import { formatExact, renewText, renewal } from "./model.js";
 
 /** Sends one request, however often the button is pressed. A failure stays in the dialog, in the API's words (F4). */
 function useSend(request, done) {
@@ -38,13 +38,15 @@ export function RenewDialog({ instance, onClose, onDone }) {
       notify(`Renewed the lease of ${instance.slug}. It ends at ${formatExact(renewed.expires_at)}.`);
     },
   );
+  const at = Math.max(minute, Date.now());
   return (
     <Overlay>
       <ConfirmDialog
         title={`Renew the lease of ${instance.slug}?`}
-        text={renewText(instance, Math.max(minute, Date.now()))}
+        text={renewText(instance, at)}
         confirmLabel="Renew lease"
         busyLabel="Renewing"
+        confirmDisabled={["over", "nothing"].includes(renewal(instance, at).kind)}
         busy={busy}
         error={error}
         onConfirm={send}

@@ -304,7 +304,8 @@ test.describe("the create form", () => {
     await page.route("**/api/instance-templates", (route) => route.fulfill({ json: { templates: [] } }));
     await openForm(page);
     await expect(form(page)).toContainText("There are no templates, so an instance cannot be created.");
-    await form(page).getByRole("button", { name: "Close", exact: true }).click();
+    await expect(send(page)).toBeDisabled();
+    await form(page).getByRole("button", { name: "Cancel" }).click();
     await expect(form(page)).toHaveCount(0);
   });
 

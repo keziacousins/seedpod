@@ -1,11 +1,10 @@
 import { route as go } from "preact-router";
 import { useEffect, useState } from "preact/hooks";
-import { Banner, Button, Panel, stateOf } from "../../kit/index.js";
+import { Banner, Button, Panel, stateOf, useSlow } from "../../kit/index.js";
 import { useResource } from "../useResource.js";
 import { DestroyDialog, RenewDialog } from "./dialogs.jsx";
 import { History } from "./History.jsx";
 import { Overview } from "./Overview.jsx";
-import { useSlow } from "./useSlow.js";
 
 const TABS = [["overview", "Overview"], ["history", "State history"]];
 

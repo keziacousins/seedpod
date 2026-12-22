@@ -1,12 +1,11 @@
 import { route as go } from "preact-router";
 import { useMetrics } from "../../hooks/useMetrics.js";
-import { Banner, Button, Facts, Gauges, Section } from "../../kit/index.js";
+import { Banner, Button, Facts, Gauges, Section, useSlow } from "../../kit/index.js";
 import { NO_SWAP, PRESSURE_LIMITS, formatLoad, formatUsedOfTotal, metricsUrl, num } from "../../lib/metrics.js";
 import { formatDuration } from "../../lib/time-utils.js";
 import { metricsNotes, timeLeft } from "../data.js";
 import { useMinute } from "../useMinute.js";
 import { failureTitle, formatExact, price, sizeText } from "./model.js";
-import { useSlow } from "./useSlow.js";
 
 function factsOf(instance, now) {
   const over = ["destroying", "destroyed"].includes(instance.status);

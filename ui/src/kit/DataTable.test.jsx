@@ -95,6 +95,11 @@ describe("C2: the filter", () => {
     expect(names()).toEqual(expected);
   });
 
+  it("a column with wrap shows its text in full, on more lines", () => {
+    render(table({ columns: [COLUMNS[0], { key: "text", label: "Text", wrap: true }], rows: [{ id: "a", name: "a", text: "A long text" }] }));
+    expect(screen.getByText("A long text").className).toBe("sp-table-wrap");
+  });
+
   it("says how many of the rows show", () => {
     render(table());
     expect(count()).toBe("3 rows");

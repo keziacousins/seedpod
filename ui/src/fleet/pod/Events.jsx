@@ -4,7 +4,7 @@ import { useMinute } from "../useMinute.js";
 
 const COLUMNS = [
   { key: "name", label: "Reason", kind: "name", width: 200 },
-  { key: "message", label: "Message", kind: "text", width: 500 },
+  { key: "message", label: "Message", kind: "text", width: 500, wrap: true },
   { key: "count", label: "Count", kind: "text", width: 70 },
   { key: "seen", label: "Last seen", kind: "text", width: 100, sortValue: (row) => row.at },
 ];

@@ -1,7 +1,7 @@
 import { route as go } from "preact-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useMetrics } from "../../hooks/useMetrics.js";
-import { Banner, Button, DataTable, Facts, Gauges, Section, Segments, Tag } from "../../kit/index.js";
+import { Banner, Button, DataTable, Facts, Gauges, Section, Segments, Tag, useSlow } from "../../kit/index.js";
 import { age } from "../../kit/table-data.js";
 import { formatBytes, formatMillicores, metricsUrl, num } from "../../lib/metrics.js";
 import { formatAgo, metricsNotes, sentence } from "../data.js";
@@ -21,11 +21,7 @@ export function Gone({ namespace }) {
 
 /** "Loading", but only after 300 ms (E1). */
 function Loading() {
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), 300);
-    return () => clearTimeout(timer);
-  }, []);
+  const slow = useSlow(true);
   return <p role="status">{slow ? "Loading" : ""}</p>;
 }
 
