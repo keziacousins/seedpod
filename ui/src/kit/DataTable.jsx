@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { Button } from "./Button.jsx";
+import { FilterInput } from "./FilterInput.jsx";
 import { Icon } from "./Icon.jsx";
 import { Segments } from "./Segments.jsx";
 import { StateMark } from "./StateMark.jsx";
@@ -7,7 +8,7 @@ import { Cell, NameCell } from "./table-cells.jsx";
 import { age, longestFigure, matches, nextSort, sortRows } from "./table-data.js";
 
 const LOADING_AFTER_MS = 300;
-/** The least a column with no width of its own gets before the table scrolls sideways. */
+/** What a column with no width of its own counts for, when there is not room for them all. */
 const FREE_COLUMN = 80;
 
 /** True once `waiting` has lasted long enough to be worth saying (E1). */
@@ -124,12 +125,14 @@ export function DataTable({
     }
   };
 
-  // Widths come from the columns (C1). A covered list has one column, which fills the strip.
-  const widthOf = (column) => (cover === "none" && column.width ? { width: `${column.width}px` } : undefined);
-  const minWidth =
-    cover === "none" && !embed
-      ? { minWidth: `${shownColumns.reduce((sum, { width }) => sum + (width || FREE_COLUMN), 0)}px` }
-      : undefined;
+  // Widths come from the columns (C1). A list scrolls sideways when they do not fit. A short table has no scroll area,
+  // so there they become shares of its box (cqw) once their sum is wider than it. A covered list has one column.
+  const total = shownColumns.reduce((sum, { width }) => sum + (width || FREE_COLUMN), 0);
+  const widthOf = ({ width }) => {
+    if (cover !== "none" || !width) return undefined;
+    return { width: embed ? `min(${width}px, ${(100 * width) / total}cqw)` : `${width}px` };
+  };
+  const minWidth = cover === "none" && !embed ? { minWidth: `${total}px` } : undefined;
 
   const classes = ["sp-table", embed && "sp-table-embed", cover !== "none" && `sp-table-${cover}`];
 
@@ -137,14 +140,7 @@ export function DataTable({
     <div class={classes.filter(Boolean).join(" ")}>
       {!embed && (
         <div class="sp-table-bar">
-          <input
-            class="sp-field sp-table-filter"
-            type="search"
-            aria-label={label}
-            placeholder={label}
-            value={filter}
-            onInput={(event) => change({ filter: event.currentTarget.value })}
-          />
+          <FilterInput class="sp-table-filter" label={label} value={filter} onChange={(text) => change({ filter: text })} />
           {groups && (
             <Segments
               label="Show"
@@ -159,17 +155,19 @@ export function DataTable({
               }))}
             />
           )}
-          <span class="sp-table-count sp-num">
-            {known &&
-              (sorted.length === inGroup.length
-                ? `${inGroup.length} ${inGroup.length === 1 ? "row" : "rows"}`
-                : `${sorted.length} of ${inGroup.length}`)}
-          </span>
-          {action && (
-            <Button kind="primary" href={action.href} onClick={action.onClick}>
-              {action.label}
-            </Button>
-          )}
+          <div class="sp-table-end">
+            <span class="sp-table-count sp-num">
+              {known &&
+                (sorted.length === inGroup.length
+                  ? `${inGroup.length} ${inGroup.length === 1 ? "row" : "rows"}`
+                  : `${sorted.length} of ${inGroup.length}`)}
+            </span>
+            {action && (
+              <Button kind="primary" href={action.href} onClick={action.onClick}>
+                {action.label}
+              </Button>
+            )}
+          </div>
         </div>
       )}
       {error && <LoadError error={error} hasRows={hasRows} />}
@@ -189,9 +187,10 @@ export function DataTable({
                     <button
                       type="button"
                       class="sp-table-sort"
+                      title={column.label}
                       onClick={() => change({ sort: nextSort(current.sort, column) })}
                     >
-                      {column.label}
+                      <span class="sp-clip">{column.label}</span>
                       {dir && <Icon name={dir === "asc" ? "up" : "down"} />}
                     </button>
                   </th>

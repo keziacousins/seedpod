@@ -10,8 +10,12 @@ export function Segments({ label, options, value, onChange }) {
           aria-pressed={option.id === value ? "true" : "false"}
           onClick={() => onChange(option.id)}
         >
-          {option.label}
-          {option.count != null && <span class="sp-num"> {option.count}</span>}
+          <span class="sp-bold-room sp-num" data-text={[option.label, option.count].filter((part) => part != null).join(" ")}>
+            <span>
+              {option.label}
+              {option.count != null && ` ${option.count}`}
+            </span>
+          </span>
         </button>
       ))}
     </div>

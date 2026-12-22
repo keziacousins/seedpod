@@ -15,9 +15,13 @@ export function Panel({ tone, title, state, actions, tabs, tab, onTab, onClose, 
   return (
     <section ref={ref} class={covered ? "sp-panel sp-panel-covered" : "sp-panel"} aria-label={title}>
       <div class="sp-head">
-        <StateMark tone={tone} />
-        <h2 class="sp-title sp-clip">{title}</h2>
-        {state && <span class={`sp-head-state sp-t-${tone || "none"}`}>{state}</span>}
+        <div class="sp-head-name">
+          <StateMark tone={tone} />
+          <h2 class="sp-title sp-clip" title={title}>
+            {title}
+          </h2>
+          {state && <span class={`sp-head-state sp-t-${tone || "none"}`}>{state}</span>}
+        </div>
         <div class="sp-head-actions">
           {actions}
           {onClose && <Button kind="quiet" icon="close" label="Close panel" onClick={onClose} />}

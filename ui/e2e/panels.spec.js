@@ -184,6 +184,52 @@ test("L1: the log follows the newest line, stops on scrolling up, and jumps back
   await expect.poll(gap).toBeLessThan(2);
 });
 
+for (const w of [901, 1000, 1100]) {
+  test(`L9: every control of the log bar is inside the window at ${w} px`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: 800 });
+    await openScreen(page, "Logs");
+    const bar = page.locator(".sp-viewbar");
+    const controls = await bar.locator("button, input, select, label").all();
+    expect(controls.length).toBe(9);
+    for (const control of controls) await expect(control).toBeInViewport({ ratio: 1 });
+    expect(await width(bar.getByRole("combobox"))).toBeGreaterThan(90);
+    await expectNoPageScroll(page);
+    await expectNoNestedScroll(page);
+  });
+}
+
+test("K1: every control of a panel header is inside the window at 901 px", async ({ page }) => {
+  await page.setViewportSize({ width: 901, height: 700 });
+  await openScreen(page, "Cluster");
+  for (const control of await page.locator(".sp-head button").all()) await expect(control).toBeInViewport({ ratio: 1 });
+});
+
+test("a paused log keeps the line being read while old lines drop off", async ({ page }) => {
+  await openScreen(page, "Logs");
+  const log = page.getByRole("group", { name: "Log lines" });
+  await log.hover();
+  await page.mouse.wheel(0, -600);
+  await expect(page.getByRole("button", { name: "Jump to newest" })).toBeVisible();
+  const top = () =>
+    log.evaluate((el) => {
+      const row = [...el.querySelectorAll(".sp-log-line")].find((line) => line.offsetTop + line.offsetHeight > el.scrollTop);
+      return { text: row.textContent, at: row.offsetTop - el.scrollTop };
+    });
+  await page.waitForTimeout(100); // the wheel scrolls smoothly
+  const before = await top();
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(log.getByText("Request 5 after the refresh")).toBeAttached();
+  expect(await top()).toEqual(before);
+});
+
+test("S7: a chosen tab does not move its neighbours", async ({ page }) => {
+  await openScreen(page, "Cluster");
+  const places = () => page.locator(".sp-tab").evaluateAll((tabs) => tabs.map((tab) => tab.getBoundingClientRect().x));
+  const before = await places();
+  await page.getByRole("link", { name: "Deployments 2" }).click();
+  expect(await places()).toEqual(before);
+});
+
 test("a log of 20,000 lines opens and filters quickly", async ({ page }) => {
   await page.goto("/gallery.html?screen=Logs&theme=dark&lines=20000");
   await page.getByRole("group", { name: "Log lines" }).waitFor();

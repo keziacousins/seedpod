@@ -180,6 +180,25 @@
   opacity: 1;
 }
 
+/* A field with an error keeps its red border inside the focus ring. */
+.sp .sp-field[aria-invalid="true"]:focus-visible {
+  outline-offset: 1px;
+}
+
+/* For words that turn bold when chosen: they take the bold width from the start, so nothing beside them moves. */
+.sp-bold-room {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+.sp-bold-room::after {
+  content: attr(data-text);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
+}
+
 /* Segments */
 .sp-seg {
   display: inline-flex;

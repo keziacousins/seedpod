@@ -41,7 +41,7 @@ function Crumbs({ crumbs }) {
       {crumbs.map(({ label, href, onClick }, i) => {
         if (i === crumbs.length - 1) {
           return (
-            <h1 key={i} class="sp-crumb-here sp-clip" aria-current="page">
+            <h1 key={i} class="sp-crumb-here sp-clip" title={label} aria-current="page">
               {label}
             </h1>
           );

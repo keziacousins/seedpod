@@ -1,4 +1,4 @@
-import { buildLinePath, nowSeconds, num, pollSeconds, toneFor } from "../lib/metrics.js";
+import { buildLinePath, maxOf, nowSeconds, num, pollSeconds, toneFor } from "../lib/metrics.js";
 
 const SIZES = { cell: [72, 22], gauge: [240, 48] };
 
@@ -35,19 +35,21 @@ function areaPath(d, bottom) {
  * The last hour of one column of a series from `GET /api/metrics`, as a line. `response` is the whole answer. The
  * colour follows `value`, the figure shown next to the line; without it, the newest reading.
  *
- * `max="auto"` is for figures with no natural top, such as bytes. They have no limits unless you pass some.
+ * `max="auto"` is for figures with no natural top, such as bytes. The top is a quarter above the largest reading, so
+ * that a steady figure is not a solid block. They have no limits unless you pass some.
  *
  * It draws nothing when the hour holds no reading. The figure next to it must then say "no data" (S5).
  */
 export function UsageLine({ series, field, response, value, max = 100, limits, label, size = "cell" }) {
   const [width, height] = SIZES[size];
+  const top = max === "auto" ? (maxOf(series?.[field]) || 0.8) * 1.25 : max;
   const { d } = buildLinePath(series, field, {
     now: nowSeconds(response),
     windowSeconds: response?.window_seconds || 3600,
     intervalSeconds: pollSeconds(response),
     width,
     height: height - 2, // room for the stroke at 0 and at the top
-    max,
+    max: top,
   });
   if (!d) return null;
   const figure = value === undefined ? lastValue(series, field) : value;

@@ -182,3 +182,78 @@ test("a usage line never overlaps its figure, lines up in its column, and goes w
     expect((await usageCells(page)).filter((cell) => cell.overlap || cell.cut), `columns of ${width}px`).toEqual([]);
   }
 });
+
+/** Each short table: does it fit its box, and is every column header inside it. */
+const embeds = (page) =>
+  page.locator(".sp-table-embed").evaluateAll((all) =>
+    all.map((embed) => {
+      const box = embed.getBoundingClientRect();
+      const table = embed.querySelector("table").getBoundingClientRect();
+      const heads = [...embed.querySelectorAll("th button")].map((head) => head.getBoundingClientRect());
+      return {
+        over: Math.max(0, Math.round(table.width - embed.clientWidth)),
+        hidden: heads.filter((head) => head.width < 1 || head.left < box.left || head.right > box.right).length,
+      };
+    }),
+  );
+
+for (const [name, count] of [["Cluster", 2], ["Pod", 1]]) {
+  test(`L9: ${name}: a short table always fits its box`, async ({ page }) => {
+    const fits = Array(count).fill({ over: 0, hidden: 0 });
+    await openScreen(page, name);
+    for (const width of [901, 1100, 1200, 1440, 700]) {
+      await page.setViewportSize({ width, height: 900 });
+      if (width === 700) {
+        await page.locator(".sp-table-embed .sp-table-two b").evaluateAll((all) => {
+          for (const el of all) el.textContent = "a-very-long-name-with-no-space-in-it-".repeat(5);
+        });
+      }
+      await expect.poll(() => embeds(page), `at ${width}px`).toEqual(fits);
+    }
+  });
+}
+
+test("a short table has the widths of its columns where there is room", async ({ page }) => {
+  await openScreen(page, "Cluster");
+  const nodes = page.locator(".sp-table-embed").first();
+  const widths = await nodes.locator("th").evaluateAll((all) => all.map((th) => th.getBoundingClientRect().width));
+  // Node 200 and four of 146, shared out over the box.
+  const box = (await nodes.boundingBox()).width - 2;
+  expect(widths[0]).toBeCloseTo((box * 200) / 784, 0);
+});
+
+test("K2: Escape in the filter box empties it, and the next one closes the panel", async ({ page }) => {
+  await openScreen(page, "PodList");
+  const box = page.getByRole("searchbox", { name: "Filter pods" });
+  const panel = page.getByRole("button", { name: "Close panel" });
+  await box.fill("web");
+  await box.press("Escape");
+  await expect(box).toHaveValue("");
+  await expect(panel).toBeVisible();
+  await box.press("Escape");
+  await expect(panel).toHaveCount(0);
+});
+
+test("K1: the focus ring has room around header letters, links and marks", async ({ page }) => {
+  await openScreen(page, "FleetList");
+  const gap = (locator, inner) =>
+    locator.evaluate((el, selector) => {
+      const target = el.querySelector(selector);
+      return target.getBoundingClientRect().left - el.getBoundingClientRect().left;
+    }, inner);
+  expect(await gap(page.locator(".sp-table-sort").nth(1), "span")).toBe(6);
+  const link = page.getByRole("link", { name: /dev-stack Cluster/ });
+  expect(await gap(link, "svg")).toBe(6);
+  await link.click();
+  await link.click();
+  expect(await gap(page.locator(".sp-table-name").first(), "svg")).toBe(6);
+});
+
+test("C4: the count and the action stay at the right when the bar wraps", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await openScreen(page, "FleetList");
+  const action = await box(page.getByRole("button", { name: "Create instance" }));
+  const count = await box(page.locator(".sp-table-count"));
+  expect(action.x + action.width).toBe(900 - 16);
+  expect(count.x + count.width).toBe(action.x - 16);
+});

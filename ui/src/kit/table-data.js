@@ -6,6 +6,15 @@ const isBlank = (value) => value === undefined || value === null || value === ""
 /** A link cell is `{text, href}` or plain text. */
 export const linkText = (value) => (value && typeof value === "object" ? value.text : value);
 
+/** An address the API gave is only followed if it is a web address, or one of this site. */
+export function isWebAddress(href) {
+  try {
+    return ["http:", "https:"].includes(new URL(href, window.location.href).protocol);
+  } catch {
+    return false;
+  }
+}
+
 /** A usage figure as it is written (S5). */
 export const usageText = (usage) => (num(usage?.value) === null ? NO_DATA : usage.text || formatPercent(usage.value));
 

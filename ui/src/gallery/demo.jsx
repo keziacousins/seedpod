@@ -48,18 +48,16 @@ const pick = (list, keys) => keys.map((key) => list.columns.find((column) => col
 const rowOf = (list, id) => list.rows.find((row) => row.id === id);
 const podEvents = (name) => lists.events.rows.filter((row) => row.object === `Pod/${name}`);
 
-const ENV_COLUMNS = lists.env.columns.map((column) =>
-  column.key === "source"
-    ? { ...column, render: (row) => <span class={row.source === "Secret" ? "sp-t-busy" : undefined}>{row.source}</span> }
-    : column,
-);
-
-// Figures without lines, as in the reference.
 const CONTAINERS = lists.containers.rows.map((row) => ({
   ...row,
   cpu: { ...row.cpu, series: undefined },
   memory: { ...row.memory, series: undefined },
   image: row.image.split("/").pop(),
+}));
+
+const ATTENTION = pick(lists.pods, ["name", "state", "restarts", "node", "namespace"]).map((column) => ({
+  ...column,
+  width: { name: 200, state: 180, restarts: 100, node: 120 }[column.key],
 }));
 
 const CLUSTER_TABS = [
@@ -108,7 +106,7 @@ function ClusterOverview({ row, onPods, onPod }) {
       <Section title="Pods that need attention" action={<Button onClick={onPods}>All {pods.length} pods</Button>}>
         <Table
           list={lists.pods}
-          columns={pick(lists.pods, ["name", "state", "restarts", "node", "namespace"])}
+          columns={ATTENTION}
           rows={lists.pods.rows.filter((pod) => pod.tone !== "ok")}
           groups={undefined}
           embed
@@ -175,7 +173,7 @@ function PodOverview({ pod, onLogs }) {
   );
 }
 
-function PodLogs({ pod, lines, container, onContainer }) {
+function PodLogs({ pod, lines, container, onContainer, onRefresh }) {
   const [tail, setTail] = useState(100);
   const [previous, setPrevious] = useState(false);
   const containers = (pod.name === "api" ? ["api", "tailscale"] : [pod.name]).map((id) => ({ id, label: id }));
@@ -190,12 +188,12 @@ function PodLogs({ pod, lines, container, onContainer }) {
       tailOptions={[50, 100, 500]}
       previous={previous}
       onPrevious={setPrevious}
-      onRefresh={noop}
+      onRefresh={onRefresh}
     />
   );
 }
 
-export function ClusterDemo({ theme, onTheme, live, start = {}, log = logs }) {
+export function ClusterDemo({ theme, onTheme, live, start = {}, log = logs, onRefresh = noop }) {
   const [at, setAt] = useState({ item: "dev-stack", tab: "overview", pod: null, ptab: "overview", container: "api", ...start });
   const [note, setNote] = useState("");
   const [destroying, setDestroying] = useState(Boolean(start.destroy));
@@ -273,10 +271,11 @@ export function ClusterDemo({ theme, onTheme, live, start = {}, log = logs }) {
       {at.ptab === "logs" && <PodLogs
           pod={pod}
           lines={log}
+          onRefresh={onRefresh}
           container={at.container}
           onContainer={(container) => go({ container })}
         />}
-      {at.ptab === "env" && <Table list={lists.env} columns={ENV_COLUMNS} />}
+      {at.ptab === "env" && <Table list={lists.env} />}
       {at.ptab === "events" && (
         <Table list={lists.events} rows={podEvents(pod.id)} groups={undefined} />
       )}

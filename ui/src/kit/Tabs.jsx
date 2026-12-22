@@ -12,7 +12,9 @@ export function Tabs({ label, tabs, value, onChange }) {
         const pick = onChange && (() => onChange(id));
         const content = (
           <>
-            {text}
+            <span class="sp-bold-room" data-text={text}>
+              {text}
+            </span>
             {count != null && <span class="sp-tab-count sp-num"> {count}</span>}
           </>
         );

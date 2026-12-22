@@ -35,6 +35,11 @@ describe("UsageLine", () => {
     expect(toneOf(draw([500, 500, 500], { max: "auto", value: 500 }))).toBe("none");
   });
 
+  it("leaves room above the largest reading when there is no natural top", () => {
+    const [, line] = draw([500, 500], { max: "auto" }).querySelectorAll("path");
+    expect(line.getAttribute("d")).toBe("M0 4L18 4"); // four fifths of the 20 high
+  });
+
   it("S5: draws nothing without a reading, so that the figure can say no data", () => {
     expect(draw([null, null, null]).innerHTML).toBe("");
     expect(render(<UsageLine field="cpu_percent" response={null} />).container.innerHTML).toBe("");

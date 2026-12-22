@@ -1,7 +1,7 @@
 import { onPlainClick } from "./link.js";
 import { StateMark } from "./StateMark.jsx";
 import { UsageLine, usageTone } from "./UsageLine.jsx";
-import { linkText, usageText } from "./table-data.js";
+import { isWebAddress, linkText, usageText } from "./table-data.js";
 import { num } from "../lib/metrics.js";
 
 const DASH = "–";
@@ -64,7 +64,7 @@ function UsageCell({ column, row, figureChars }) {
     (value === null || tone !== "none") && `sp-t-${tone}`,
   ];
   return (
-    <div class="sp-table-usage">
+    <div class="sp-table-usage" title={usageText(usage)}>
       <span class={classes.filter(Boolean).join(" ")} style={line ? { minWidth: `max(42px, ${figureChars}ch)` } : undefined}>
         {usageText(usage)}
       </span>
@@ -88,18 +88,16 @@ export function Cell({ column, row, figureChars }) {
   if (column.render) return column.render(row);
   if (column.kind === "usage") return <UsageCell column={column} row={row} figureChars={figureChars} />;
   const value = row[column.key];
-  if (column.kind === "link" && value?.href) {
+  if (column.kind === "link" && value?.href && isWebAddress(value.href)) {
     return (
-      <div class="sp-clip">
-        <a href={value.href} target="_blank" rel="noopener">
-          {value.text}
-        </a>
-      </div>
+      <a class="sp-table-link sp-clip" href={value.href} title={value.text} target="_blank" rel="noopener">
+        {value.text}
+      </a>
     );
   }
   if (column.kind === "tags" && value?.length) {
     return (
-      <div class="sp-table-tags">
+      <div class="sp-table-tags" title={value.join(", ")}>
         {value.map((tag) => (
           <span key={tag} class="sp-tag">
             {tag}

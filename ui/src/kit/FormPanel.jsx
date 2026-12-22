@@ -21,7 +21,7 @@ export function Sheet({ layerRef, title, wide, closeDisabled, onClose, onScrim, 
       <Scrim onClick={onScrim} />
       <div ref={layerRef} class={wide ? "sp-form sp-form-wide" : "sp-form"} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div class="sp-form-head">
-          <h2 id={titleId} class="sp-title sp-clip">
+          <h2 id={titleId} class="sp-title sp-clip" title={title}>
             {title}
           </h2>
           <Button kind="quiet" icon="close" label="Close form" disabled={closeDisabled} onClick={onClose} />

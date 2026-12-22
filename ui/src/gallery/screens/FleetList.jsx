@@ -36,7 +36,7 @@ export default function FleetList() {
         setLoading(false);
       }, 100);
     };
-    const back = (event) => event.key === "Escape" && setDepth((old) => Math.max(0, old - 1));
+    const back = (event) => event.key === "Escape" && !event.defaultPrevented && setDepth((old) => Math.max(0, old - 1));
     window.addEventListener("sp-refresh", refresh);
     window.addEventListener("keydown", back);
     return () => {

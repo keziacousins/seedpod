@@ -25,8 +25,14 @@
   flex-wrap: wrap;
   max-width: 100%;
 }
-.sp-table-count {
+/* The count and the action stay together at the right, also when the bar wraps (C4). */
+.sp-table-end {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.sp-table-count {
   color: var(--ink3);
   white-space: nowrap;
 }
@@ -47,16 +53,18 @@
   z-index: 1;
   height: 32px;
   padding: 0 12px 0 0;
-  overflow: hidden;
   background: var(--surface);
   border-bottom: 1px solid var(--line2);
   text-align: left;
   font-weight: 400;
   font-size: 13px;
 }
+/* The side padding, taken back by the margin, keeps the focus ring off the letters. */
 .sp-table-sort {
+  max-width: calc(100% + 12px);
   height: 31px;
-  padding: 0;
+  margin: 0 -6px;
+  padding: 0 6px;
   border: 0;
   background: transparent;
   color: var(--ink2);
@@ -92,12 +100,13 @@
   background: var(--select);
 }
 
-/* The name cell */
+/* The name cell. The ring has room beside the mark, as above. */
 .sp-table-name {
-  width: 100%;
+  width: calc(100% + 12px);
   min-width: 0;
   height: 43px;
-  padding: 0;
+  margin: 0 -6px;
+  padding: 0 6px;
   border: 0;
   background: transparent;
   color: var(--ink);
@@ -132,6 +141,13 @@ div.sp-table-name {
 }
 
 /* Other cells */
+.sp-table-link {
+  display: inline-block;
+  max-width: calc(100% + 8px);
+  margin: 0 -4px;
+  padding: 0 4px;
+  vertical-align: middle;
+}
 /* A line with no room beside its figure wraps to a second line, which is cut off. So the two never overlap. */
 .sp-table-usage {
   height: 22px;
@@ -180,6 +196,7 @@ div.sp-table-name {
 
 /* Inside an overview: as tall as its rows, and the panel scrolls it */
 .sp-table-embed {
+  container-type: inline-size;
   height: auto;
   flex: none;
   border: 1px solid var(--line);
@@ -233,11 +250,4 @@ div.sp-table-name {
 .sp-table-marks .sp-table-error,
 .sp-table-marks .sp-table-note {
   display: none;
-}
-
-/* A short table cannot scroll sideways inside its panel, so on a narrow screen its columns give way (L9). */
-@media (max-width: 900px) {
-  .sp-table-embed table {
-    table-layout: auto;
-  }
 }

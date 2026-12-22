@@ -106,6 +106,8 @@
   gap: 8px;
   flex: 1;
   min-width: 0;
+  padding: 4px;
+  margin: 0 -4px;
   overflow: clip;
   white-space: nowrap;
 }
@@ -123,6 +125,12 @@
   padding: 0;
   color: var(--link);
   text-align: left;
+}
+/* Room for the focus ring, so that it does not run through the letters. */
+.sp .sp-textbtn,
+.sp .sp-crumbs a {
+  padding: 2px 4px;
+  margin: -2px -4px;
 }
 .sp .sp-textbtn:hover {
   text-decoration: underline;
@@ -181,19 +189,30 @@
   }
 }
 .sp-head {
-  height: 56px;
+  min-height: 56px;
   flex: none;
+  display: flex;
+  flex-wrap: wrap; /* the buttons go under the name when there is no room beside it */
+  align-content: center;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 4px 12px 4px 16px;
+  white-space: nowrap;
+}
+.sp-head-name {
+  flex: 1 1 220px;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 12px 0 16px;
-  white-space: nowrap;
 }
 .sp-head-state {
   flex: none;
 }
 .sp-head-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 10px;
   margin-left: auto;
@@ -212,9 +231,9 @@
   display: flex;
   align-items: center;
   border: 0;
-  border-bottom: 2px solid transparent;
   background: transparent;
-  padding: 0;
+  padding: 0 6px;
+  margin: 0 -6px;
   color: var(--ink2);
   white-space: nowrap;
 }
@@ -225,7 +244,7 @@
 .sp .sp-tab[aria-current="page"] {
   color: var(--ink);
   font-weight: 600;
-  border-bottom-color: var(--link);
+  background: linear-gradient(var(--link), var(--link)) center bottom / calc(100% - 12px) 2px no-repeat;
 }
 .sp-tab-count {
   color: var(--ink3);
@@ -362,14 +381,14 @@
   flex-direction: column;
 }
 .sp-viewbar {
-  height: 48px;
+  min-height: 48px;
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  padding: 0 16px;
+  gap: 8px 12px;
+  padding: 7px 16px 8px;
   border-bottom: 1px solid var(--line);
-  overflow: hidden;
 }
 .sp-code-bar {
   justify-content: flex-end;
@@ -378,6 +397,9 @@
   flex: 1;
   min-width: 120px;
   max-width: 280px;
+}
+.sp-logs-tail {
+  flex: none;
 }
 .sp-logs-check {
   display: inline-flex;
@@ -410,6 +432,7 @@
   line-height: 20px;
 }
 .sp-log {
+  overflow-anchor: none; /* LogView keeps the place itself, in every browser */
   position: absolute;
   inset: 0;
   padding: 8px 0;
@@ -517,9 +540,7 @@
   .sp-panel-covered :is(.sp-head, .sp-tabs) {
     width: auto;
   }
-  .sp-head,
-  .sp-tabs,
-  .sp-viewbar {
+  .sp-tabs {
     overflow-x: auto;
   }
 }

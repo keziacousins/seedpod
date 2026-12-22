@@ -53,8 +53,8 @@ describe("LogView", () => {
     await act(() => vi.advanceTimersByTime(300));
     screen.getByText("Loading");
     const onRetry = vi.fn();
-    view.rerender(<LogView lines={lines} error={{ message: "502 from the API", onRetry, asOf: "09:10" }} />);
-    expect(screen.getByRole("alert").textContent).toContain("502 from the API These lines are from 09:10.");
+    view.rerender(<LogView lines={lines} error={{ message: "502 from the API", onRetry, asOf: Date.now() - 4 * 60000 }} />);
+    expect(screen.getByRole("alert").textContent).toContain("502 from the API These lines are 4m old.");
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalled();
     expect(rows(view)).toHaveLength(3);
@@ -72,6 +72,32 @@ describe("LogView", () => {
     await act(() => fireEvent.click(screen.getByRole("button", { name: "Jump to newest" })));
     expect(log.scrollTop).toBe(1000);
     expect(screen.queryByRole("button", { name: "Jump to newest" })).toBeNull();
+  });
+
+  it("goes back to following for another container or run, and a short filter result does not", async () => {
+    const view = render(<LogView lines={["a"]} container="api" />);
+    const log = sized(view);
+    const jump = () => screen.queryByRole("button", { name: "Jump to newest" });
+    const pause = async () => {
+      log.scrollTop = 1000;
+      await act(() => fireEvent.scroll(log));
+      log.scrollTop = 400;
+      await act(() => fireEvent.scroll(log));
+    };
+    await pause();
+    // What a filter with few lines does: the log gets shorter and the browser moves to its top.
+    sized(view, 100);
+    log.scrollTop = 0;
+    await act(() => fireEvent.scroll(log));
+    expect(jump()).toBeTruthy();
+
+    sized(view);
+    await act(() => view.rerender(<LogView lines={["b"]} container="tailscale" />));
+    expect(jump()).toBeNull();
+    await pause();
+    await act(() => view.rerender(<LogView lines={["c"]} container="tailscale" previous />));
+    expect(jump()).toBeNull();
+    expect(log.scrollTop).toBe(1000);
   });
 
   it("draws only the newest lines of a long log, and says so", () => {

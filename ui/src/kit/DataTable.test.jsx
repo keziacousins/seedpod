@@ -282,6 +282,45 @@ describe("a mono first column", () => {
   });
 });
 
+describe("cut off cells", () => {
+  it("a link, tags, a header and a figure each have a tooltip", () => {
+    render(table({ rows: [{ ...ROWS[0], tags: ["dev", "main"] }] }));
+    expect(screen.getByRole("link", { name: "alpha.test" }).title).toBe("alpha.test");
+    expect(document.querySelector(".sp-table-tags").title).toBe("dev, main");
+    expect(screen.getByRole("button", { name: "Status" }).title).toBe("Status");
+    expect(document.querySelector(".sp-table-usage").title).toBe("9.0%");
+  });
+});
+
+describe("an address from the API", () => {
+  const linked = (href) => {
+    render(<DataTable columns={[COLUMNS[0], COLUMNS[5]]} rows={[{ id: "a", name: "a", address: { text: "there", href } }]} />);
+    expect(screen.getByText("there")).toBeTruthy();
+    return screen.queryByRole("link", { name: "there" })?.getAttribute("href") ?? null;
+  };
+
+  it.each(["http://a.test", "https://a.test/x", "/clusters/1", "//a.test", "#there"])("is a link: %s", (href) => {
+    expect(linked(href)).toBe(href);
+  });
+
+  it.each(["javascript:alert(1)", " JavaScript:alert(1)", "data:text/html,x", "vbscript:x", "file:///etc/passwd", "http://["])(
+    "is only text: %s",
+    (href) => expect(linked(href)).toBeNull(),
+  );
+});
+
+describe("K2: Escape in the filter box", () => {
+  it("empties it and keeps the key to itself, and only then lets it through", () => {
+    render(table());
+    type("alpha");
+    const box = screen.getByRole("searchbox");
+    expect(fireEvent.keyDown(box, { key: "Escape" })).toBe(false);
+    expect(box.value).toBe("");
+    expect(names()).toHaveLength(3);
+    expect(fireEvent.keyDown(box, { key: "Escape" })).toBe(true);
+  });
+});
+
 describe("usage figures", () => {
   it("every figure in a column is as wide as the longest, whatever the filter shows", () => {
     const line = (value, text) => usage(value, { text, max: "auto", series: { t: [1], cpu: [value] } });
