@@ -99,6 +99,7 @@ from typing import Any
 
 from seedpod.app.services.profiles import load_deployment_profile
 from seedpod.core.clock import Clock
+from seedpod.core.environment_scope import ALL_ENVIRONMENTS, environment_admits
 from seedpod.core.errors import ErrorCode, InfrastructureUnreachableError, PermanentError
 from seedpod.data.repositories import (
     ClusterRow,
@@ -297,9 +298,30 @@ class SnapshotService:
             raise SnapshotNotFound(snapshot_id)
         return row
 
-    async def list(self, *, branch: str | None = None, profile: str | None = None) -> list[SnapshotRow]:
+    async def list(
+        self, *, branch: str | None = None, profile: str | None = None, key_environment: str
+    ) -> list[SnapshotRow]:
+        """Newest first, and only what ``key_environment`` admits (DR-0054). A snapshot
+        has no environment of its own; it has its source cluster's. Cluster rows are
+        never deleted (destroy is a status), so every source cluster is there."""
         async with self._uow() as tx:
-            return self._snapshots.list(tx, branch=branch, profile=profile)
+            rows = self._snapshots.list(tx, branch=branch, profile=profile)
+            if key_environment == ALL_ENVIRONMENTS:  # skips the cluster reads
+                return rows
+            sources = {i: self._repos.clusters.get(tx, i) for i in {r.source_cluster_id for r in rows}}
+        return [
+            r for r in rows
+            if (source := sources[r.source_cluster_id]) is not None
+            and environment_admits(key_environment, source.environment)
+        ]
+
+    async def target_environment(self, cluster_id: str) -> str:
+        """The environment of the cluster that a run restores into."""
+        async with self._uow() as tx:
+            cluster = self._repos.clusters.get(tx, cluster_id)
+        if cluster is None:
+            raise SnapshotNotFound(f"cluster {cluster_id} not found")
+        return cluster.environment
 
     async def delete(self, snapshot_id: str) -> None:
         async with self._uow() as tx:

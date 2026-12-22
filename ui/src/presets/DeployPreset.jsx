@@ -133,7 +133,7 @@ function Restore({ values, set, errors, snapshots, chosenServices, reuse, mayOve
                 value={values.maxAge}
                 onChange={set("maxAge")}
                 error={errors.maxAge}
-                hint="This can be a snapshot of any profile or environment. If none matches, the deployment goes on without data."
+                hint="This can be a snapshot of any profile, from any environment that your key can use. If none matches, the deployment goes on without data."
               />
             </>
           )}
