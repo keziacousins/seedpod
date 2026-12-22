@@ -110,6 +110,8 @@ class Step(ABC, Generic[P, O]):
     undoable: ClassVar[bool] = False           # participates in compensation
     default_retry: ClassVar[Schedule] = NAMED_POLICIES["none"]
     default_timeout_seconds: ClassVar[int] = 300
+    shown_params: ClassVar[frozenset[str]] = frozenset()  # DR-0070: fields whose value the API may send
+    shown_output: ClassVar[frozenset[str]] = frozenset()  # every other field is sent as its name only
 
     @abstractmethod
     async def execute(self, params: P, ctx: StepContext) -> O:

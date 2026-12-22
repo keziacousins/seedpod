@@ -16,7 +16,7 @@ import json
 
 import pytest
 
-from seedpod.core.errors import InfrastructureUnreachableError, PermanentError
+from seedpod.core.errors import InfrastructureUnreachableError, PermanentError, ProviderError
 from seedpod.providers.contract import (
     KubeApplyManifest,
     KubectlOutput,
@@ -264,6 +264,60 @@ async def test_discovery_failure_keeps_its_cause_when_the_cause_is_auth():
     with pytest.raises(PermanentError) as excinfo:
         await _drain(provider, KubeGetClusterInfo(kubeconfig=FAKE_KUBECONFIG))
     assert excinfo.value.code == "auth"
+
+
+# What kubectl prints of a manifest when an apply fails (DR-0070). Each has the made-up secret `hunter2`.
+_MANIFEST_IN_STDERR = {
+    "patch": (
+        "Error from server (Forbidden): error when applying patch:\n"
+        '{"data":{"password":"hunter2"},"metadata":{"annotations":{"last-applied":"{\\"x\\":\\"hunter2\\"}\\n"}}}\n'
+        "to:\nResource: \"/v1, Resource=secrets\"\nName: \"db\", Namespace: \"default\"\n"
+        'for: "/tmp/m.yml": error when patching "/tmp/m.yml": secrets "db" is forbidden: no access\n',
+        ['Name: "db"', 'secrets "db" is forbidden: no access'],
+    ),
+    "immutable_go": (
+        'The Job "migrate" is invalid: spec.template: Invalid value: core.PodTemplateSpec{Spec:core.PodSpec{'
+        'Env:[]core.EnvVar{core.EnvVar{Name:"P", Value:"hunter2"}}}}: field is immutable\n',
+        ['The Job "migrate" is invalid: spec.template: Invalid value: (not shown): field is immutable'],
+    ),
+    "immutable_json": (
+        'The Job "migrate" is invalid: spec.template: Invalid value: {"env":[{"value":"hunter2"}]}: field is immutable\n',
+        ["spec.template: Invalid value: (not shown): field is immutable"],
+    ),
+    "decoding": (
+        'Error from server (BadRequest): error when creating "/tmp/m.yml": Secret in version "v1" cannot be handled as a '
+        'Secret: illegal base64 data at input byte 4, error found in #10 byte of ...|"hunter2"},"kind"|..., bigger '
+        'context ...|"data":{"p":"hunter2"},"kind":"Secret"|...\n',
+        ["illegal base64 data at input byte 4"],
+    ),
+    "yaml": (
+        "error: error parsing /tmp/m.yml: error unmarshaling JSON: cannot unmarshal !!str `hunter2` into int\n",
+        ["error parsing /tmp/m.yml", "into int"],
+    ),
+}
+
+
+@pytest.mark.parametrize("stderr,kept", _MANIFEST_IN_STDERR.values(), ids=_MANIFEST_IN_STDERR.keys())
+async def test_an_error_does_not_hold_the_manifest(stderr, kept):
+    harness = KubectlHarness()
+    harness.backend.unreachable_stderr_override = stderr.encode()
+    provider = harness.provider(Fault.UNREACHABLE)
+    with pytest.raises(ProviderError) as excinfo:
+        await _drain(provider, KubeApplyManifest(kubeconfig=FAKE_KUBECONFIG, manifest_yaml=_MANIFEST))
+    assert "hunter2" not in str(excinfo.value) + str(excinfo.value.detail)
+    for text in kept:
+        assert text in excinfo.value.detail["stderr"]
+
+
+async def test_a_message_with_no_manifest_is_kept_whole():
+    harness = KubectlHarness()
+    stderr = 'The Deployment "web" is invalid: spec.replicas: Invalid value: "x": must be a number\n'
+    harness.backend.unreachable_stderr_override = stderr.encode()
+    with pytest.raises(PermanentError) as excinfo:
+        await _drain(
+            harness.provider(Fault.UNREACHABLE), KubeApplyManifest(kubeconfig=FAKE_KUBECONFIG, manifest_yaml=_MANIFEST)
+        )
+    assert excinfo.value.detail["stderr"] == stderr
 
 
 async def test_row29_apply_validation_error_is_invalid_input():

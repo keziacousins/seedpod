@@ -53,13 +53,15 @@ loop is sent once, with `repeats: true`.
 - A new verb shows only names until somebody lists its fields.
 - A key with `workflows:read` now sees addresses, slugs and provider ids. It sees them for the instances of other keys
   too, because the list of runs has never looked at the owner of an instance.
-- The error of a step is sent as it is stored. It can hold what `kubectl` or `ssh` printed. The error of a run has the
-  same text in most cases. It does not when the cluster was unreachable, or when the run went on after the failure.
+- The error of a step is sent as it is stored, as the error of a run is today. It can hold what `kubectl` or `ssh`
+  printed. The parts of a manifest that `kubectl` is known to print are cut out before the error is stored. An error
+  stored before this change still has them.
 
 ## What pins it
 
 - `tests/engine/test_verb_conventions.py` — every listed field of the real registry exists and has a plain type, and no
   other field of any verb reaches the answer.
 - `tests/engine/test_run_steps.py` — the pure function: order, loops, versions, retry, timeout and gate.
+- `tests/conformance/test_kubectl_smoke.py` — the messages of `kubectl` that hold part of a manifest.
 - `tests/api/test_workflow_steps.py` — real runs through the real app, with made-up secrets in a manifest, a kubeconfig
   and a boot payload. None is in the answer.
