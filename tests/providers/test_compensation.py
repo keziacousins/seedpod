@@ -178,7 +178,9 @@ def test_create_instance_undo_from_terminal_result():
     )
     observed = Observed(data={}, value=result_value)
     inverse = undo_for(cmd, observed)
-    assert inverse == DestroyInstance(slug=cmd.slug, resource_ids={"droplet_id": "123", "vpc_id": "456"})
+    assert inverse == DestroyInstance(
+        slug=cmd.slug, resource_ids={"droplet_id": "123", "vpc_id": "456"}, cluster_uuid=cmd.cluster_uuid
+    )
 
 
 def test_create_instance_undo_from_truncated_stream_notes_only():
@@ -190,15 +192,18 @@ def test_create_instance_undo_from_truncated_stream_notes_only():
     cmd = COMMAND_INSTANCES[CreateInstance]
     observed = Observed(data={"droplet_id": "123", "vpc_id": "456"}, value=None)
     inverse = undo_for(cmd, observed)
-    assert inverse == DestroyInstance(slug=cmd.slug, resource_ids={"droplet_id": "123", "vpc_id": "456"})
+    assert inverse == DestroyInstance(
+        slug=cmd.slug, resource_ids={"droplet_id": "123", "vpc_id": "456"}, cluster_uuid=cmd.cluster_uuid
+    )
 
 
-def test_create_instance_undo_none_when_nothing_ever_allocated():
-    """Stream died before RESOURCE_ALLOCATED ever fired: no notes, no result ⇒ no
-    undo command — nothing was allocated, or tag-before-boot + reconciliation is the
-    backstop (never a bare DestroyInstance({}))."""
+def test_create_instance_undo_with_no_id_is_a_destroy_by_the_uuid():
+    """The stream died before RESOURCE_ALLOCATED: no notes, no result. The machine can exist all the same, so the
+    inverse is a destroy that finds it by the cluster's uuid (DR-0073), never None."""
     cmd = COMMAND_INSTANCES[CreateInstance]
-    assert undo_for(cmd, EMPTY_OBSERVED) is None
+    assert undo_for(cmd, EMPTY_OBSERVED) == DestroyInstance(
+        slug=cmd.slug, resource_ids={}, cluster_uuid=cmd.cluster_uuid
+    )
 
 
 @pytest.mark.parametrize(
@@ -206,7 +211,7 @@ def test_create_instance_undo_none_when_nothing_ever_allocated():
     [
         (Observed(data={}, value=BareInstanceCreated(resource_ids={"tart_vm_name": "spi-box"}, address=None)), {"tart_vm_name": "spi-box"}),
         (Observed(data={"tart_vm_name": "spi-box"}, value=None), {"tart_vm_name": "spi-box"}),
-        (EMPTY_OBSERVED, {}),  # never None, unlike CreateInstance: the name spi-{slug} needs no note
+        (EMPTY_OBSERVED, {}),  # never None: the name spi-{slug} needs no note
     ],
 )
 def test_create_bare_instance_undo_is_always_a_destroy_by_the_same_rule(observed, ids):

@@ -254,6 +254,7 @@ async def test_destroy_delete_after_stop_failure_yields_destroying_not_error():
         provider, DestroyInstance(slug="stuck-delete", resource_ids={"tart_vm_name": "seedpod-stuck-delete"})
     )
     assert result.value.status == DestroyStatus.DESTROYING
+    assert result.value.stuck_resources == ("seedpod-stuck-delete",)  # not a delete that is under way (DR-0073)
     assert "seedpod-stuck-delete" in await harness.backend_resources(), "VM stopped but delete failed — still present"
 
 

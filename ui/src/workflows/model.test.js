@@ -45,13 +45,17 @@ describe("a run", () => {
     expect(left(run("succeeded", { workflow: "destroy-cloud" }))).toBe("");
   });
 
-  it("warns when the undo of a create may have had no ID", () => {
-    expect(left(run("failed", at("create")))).toContain("no ID to remove");
-    expect(left(run("cancelled", at("create", { error: { kind: "cancelled" } })))).toContain("no ID to remove");
-    expect(left(run("failed", at("droplet")))).toBe("");
-    expect(left(run("compensating", at("create")))).toBe("");
-    const bare = { cluster_id: null, instance_id: "i1" };
-    expect(left(run("failed", at("create", { workflow: "provision-instance-tart", ...bare })))).toBe("");
+  it("goes by the stored undo of a create that failed", () => {
+    expect(left(run("failed", at("create")))).toBe("");
+    expect(left(run("cancelled", at("create", { error: { kind: "cancelled" } })))).toBe("");
+    expect(left(run("failed", at("create", { undo_incomplete: ["create"] })))).toContain("did not finish for create");
+  });
+
+  it("speaks of money only if a machine may be left", () => {
+    const steps = [step("create", "succeeded", { verb: "infra.create_instance" }), step("dns", "failed", { verb: "dns.create_record" })];
+    const kept = (...paths) => left(run("failed", at("dns", { steps, undo_incomplete: paths })));
+    expect(kept("dns")).toBe("The undo did not finish for dns. What was made there may still be there. Check at the provider.");
+    expect(kept("dns", "create")).toContain("cost money");
   });
 
   it("warns when a provision ended on an internal error", () => {
@@ -152,10 +156,11 @@ describe("the steps", () => {
   it("say the undo in words", () => {
     const say = (more, status = "failed") => undoText(step("a", "succeeded", more), run(status), names);
     const made = step("create", "failed", { verb: "infra.create_instance", undo_status: "done", undoable: true });
-    expect(undoText(made, run("failed"), names)).toContain("no ID to remove");
-    expect(undoText({ ...made, verb: "instance.create" }, run("failed"), names)).toBe("Undone");
+    expect(undoText(made, run("failed"), names)).toBe("Undone");
+    expect(undoText({ ...made, undo_status: "failed" }, run("failed"), names)).toContain("cost money");
     expect(say({ undo_status: "done" })).toBe("Undone");
-    expect(say({ undo_status: "failed", undoable: true })).toContain("cost money");
+    const dns = { verb: "dns.create_record", undo_status: "failed", undoable: true };
+    expect(say(dns)).toBe("The undo failed. What this step made may still be there.");
     expect(say({ undo_status: "skipped", undoable: true })).toContain("may still be there");
     expect(say({ undo_status: "skipped" })).toBe("This step has no undo");
     expect(say({ undoable: true }, "compensating")).toBe("Not undone yet");

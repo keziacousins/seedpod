@@ -20,10 +20,15 @@ from typing import ClassVar, Literal, Protocol, TypeVar, runtime_checkable
 
 from pydantic import BaseModel
 
+from seedpod.core.errors import ErrorCode, PermanentError, TransientError
 from seedpod.engine.step import JsonValue, Step, StepContext
 from seedpod.providers.compensation import undo_for
 from seedpod.providers.contract import (
     RESOURCE_ALLOCATED,
+    DestroyBareInstance,
+    DestroyInstance,
+    DestroyOutcome,
+    DestroyStatus,
     Observed,
     Progress,
     ProviderCommand,
@@ -115,12 +120,43 @@ class ProviderStep(Step[P, O]):
         raise NotImplementedError(f"{type(self).__name__} (verb={self.verb!r}) is not gateable")
 
     async def undo(self, params: P, output: O | None, notes: Mapping[str, str], ctx: StepContext) -> None:
+        await self._undo_with(ctx.services.providers[self.provider_name], params, output, notes)
+
+    async def _undo_with(self, provider: Provider, params: P, output: O | None, notes: Mapping[str, str]) -> None:
+        """Runs the inverse and reads the provider's answer (DR-0073). A return means that nothing of the step is
+        left; everything else raises, and the engine stores the undo as failed. The inverse is idempotent and
+        absence-tolerant (C-10/C-23)."""
         observed = Observed(
             data=dict(notes),
             value=self.result_value_from(output) if output is not None else None,
         )
         inverse = undo_for(self.command(params), observed)  # seedpod/providers/compensation.py
         if inverse is None:
-            return
-        async for _ in ctx.services.providers[self.provider_name].execute(inverse):
-            pass  # idempotent, absence-tolerant by C-10/C-23
+            raise PermanentError(
+                f"{self.verb}: this step has no inverse for what it did, so nothing was removed",
+                code=ErrorCode.UNSUPPORTED, provider="engine", command=self.verb,
+            )
+        value: object = None
+        async for ev in provider.execute(inverse):
+            if isinstance(ev, Result):
+                value = ev.value
+        if isinstance(inverse, DestroyInstance | DestroyBareInstance):
+            _raise_unless_removed(value, verb=self.verb)
+
+
+def _raise_unless_removed(outcome: object, *, verb: str) -> None:
+    """``DESTROYING`` with no ``stuck_resources`` is a delete that the provider took (DigitalOcean deletes in the
+    background), so it counts as removed. With ``stuck_resources`` the delete itself failed (tart), and another try
+    can work. ``DESTROY_FAILED`` is a final no."""
+    if not isinstance(outcome, DestroyOutcome):
+        raise PermanentError(
+            f"{verb}: the provider did not say what its destroy did (got {type(outcome).__name__})",
+            code=ErrorCode.INVALID_INPUT, provider="engine", command=verb,
+        )
+    if outcome.status is not DestroyStatus.DESTROY_FAILED and not outcome.stuck_resources:
+        return
+    left = ", ".join(outcome.stuck_resources)
+    message = f"{verb}: not removed: {left or 'the resource'} ({outcome.error or outcome.note or 'no error detail'})"
+    if outcome.status is DestroyStatus.DESTROY_FAILED:
+        raise PermanentError(message, code=ErrorCode.SCRIPT_FAILED, provider="engine", command=verb)
+    raise TransientError(message, code=ErrorCode.RESOURCE_BUSY, provider="engine", command=verb)

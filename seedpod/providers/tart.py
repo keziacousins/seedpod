@@ -355,7 +355,12 @@ class TartProvider:
         yield Result(InstanceState(phase="running", address=ip, detail="running"))
 
     async def _destroy_instance(self, cmd: DestroyInstance) -> AsyncIterator[ProviderEvent]:
-        name = cmd.resource_ids.get("tart_vm_name") or _vm_name(cmd.slug)
+        name = cmd.resource_ids.get("tart_vm_name")
+        if not name and cmd.cluster_uuid is not None:
+            # The name is noted before the first tart call, so this create made nothing (DR-0073).
+            yield Result(DestroyOutcome(status=DestroyStatus.DESTROYED, note="no VM name was noted, so none was made"))
+            return
+        name = name or _vm_name(cmd.slug)
         found = await self._stop(name)
         if not found:
             # Row 7: TartNotFound on stop/delete ⇒ absence-as-data, destroy succeeds.
@@ -368,7 +373,12 @@ class TartProvider:
                 # Row 8: delete-after-successful-stop failure ⇒ Transient/RESOURCE_BUSY, folded
                 # into DESTROYING vocabulary (gate retries) rather than failing the step outright
                 # — the VM IS stopped, so this is progress, not failure.
-                yield Result(DestroyOutcome(status=DestroyStatus.DESTROYING, note=f"VM stopped; delete failed: {e}"))
+                # `stuck_resources` tells it from a delete that is under way (DR-0073).
+                yield Result(
+                    DestroyOutcome(
+                        status=DestroyStatus.DESTROYING, note=f"VM stopped; delete failed: {e}", stuck_resources=(name,)
+                    )
+                )
                 return
         yield Result(DestroyOutcome(status=DestroyStatus.DESTROYED))
 

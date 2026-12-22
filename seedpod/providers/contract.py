@@ -259,6 +259,8 @@ class DestroyOutcome:
     status: DestroyStatus
     note: str | None = None  # "VM was already absent", "OrbStack cluster preserved..."
     error: str | None = None
+    # What the provider could not remove. With DESTROYING: the delete itself failed, and can be tried again. A delete
+    # that the provider took and does in the background names nothing here (DR-0073).
     stuck_resources: tuple[str, ...] = ()
 
 
@@ -438,11 +440,17 @@ class ProbeInstance:  # ONE iteration of every v1 readiness/status poll
 class DestroyInstance:
     """Semantics preserved exactly: idempotent on absence (DESTROYED + note, but for DO
     ONLY when the API call succeeded — otherwise raise Unreachable, v1
-    ``api_call_succeeded``); tart stop-ok-delete-failed ⇒ DESTROYING (gate retries);
-    orbstack ⇒ DESTROYED no-op + note."""
+    ``api_call_succeeded``); tart stop-ok-delete-failed ⇒ DESTROYING + stuck_resources (gate
+    retries); orbstack ⇒ DESTROYED no-op + note.
+
+    ``cluster_uuid`` is set by the undo of a create (DR-0073). If ``resource_ids`` then has no id, the
+    provider removes only what carries this uuid, and NEVER falls back to the slug: another cluster can
+    have had the same slug. A provider that notes its name before it makes anything (kind, tart) made
+    nothing in that case, and answers DESTROYED + note."""
 
     slug: str  # DO legacy cluster-{slug} tag fallback preserved
     resource_ids: Mapping[str, str]
+    cluster_uuid: str | None = None
     # Result: DestroyOutcome
 
 

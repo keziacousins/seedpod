@@ -12,9 +12,8 @@ structurally rather than by per-provider verb names.
 ``ctx.services.providers[self.provider_name]``. Everything else — the
 ``command()``/``output_from()`` subclass contract, the ``RESOURCE_ALLOCATED``
 note-fold, the ``undo_for()`` compensation bridge — is the same behaviour as
-``ProviderStep`` (Conflict 7), duplicated here rather than factored out
-because ``engine/provider_step.py`` is committed code this round may not edit
-(subclass it, don't touch it). ``command(self, params)`` MUST stay pure (no
+``ProviderStep`` (Conflict 7). The undo is one implementation,
+``ProviderStep._undo_with`` (DR-0073); ``execute``'s note-fold is repeated here. ``command(self, params)`` MUST stay pure (no
 ``ctx``) on every concrete subclass — the provider identity is read only at
 this dict-lookup call site, never threaded into the param -> command mapping
 itself.
@@ -44,13 +43,11 @@ from pydantic import BaseModel
 
 from seedpod.engine.provider_step import (
     RESOURCE_ALLOCATED,
-    Observed,
     Progress,
     Provider,
     ProviderStep,
     Result,
     jsonable,
-    undo_for,
 )
 from seedpod.engine.step import NotReady, Ready, StepContext
 
@@ -83,16 +80,8 @@ class LateBoundProviderStep(ProviderStep[P, O]):
         return self.output_from(value)
 
     async def undo(self, params: P, output: O | None, notes: Mapping[str, str], ctx: StepContext) -> None:
-        observed = Observed(
-            data=dict(notes),
-            value=self.result_value_from(output) if output is not None else None,
-        )
-        inverse = undo_for(self.command(params), observed)
-        if inverse is None:
-            return
         provider = ctx.services.providers[params.provider]  # type: ignore[attr-defined]
-        async for _ in provider.execute(inverse):
-            pass  # idempotent, absence-tolerant by C-10/C-23
+        await self._undo_with(provider, params, output, notes)
 
     async def poll_ready(self, params: P, provisional: O, ctx: StepContext) -> Ready[O] | NotReady:
         """Template method (Erratum E4a): the ONE dict-lookup site for a

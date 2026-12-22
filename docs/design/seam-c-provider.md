@@ -3,12 +3,13 @@ title: Seam C — Provider contract (Pillar 3)
 type: design
 status: active
 created: 2026-07-12
-updated: 2026-12-21
+updated: 2026-12-22
 amended-by: coherence-review.md   # Conflicts 5–7, 12 override where they touch this spec (incl. errors moving to core/errors.py)
 # DR-0033 adds SshPortState.detail (diagnostic-only); edited in place per DR-0001.
 # DR-0052 adds InstallK3s.k3s_version; edited in place per DR-0001.
 # DR-0061 adds the droplet size equivalents (InstanceCreated.provider_size, CreateBareInstance.equivalents, C-26); edited in place per DR-0001.
 # DR-0063 adds ReadInstanceStats (ssh-k3s plane) and ReadNodeStats (kubernetes plane) and C-27; edited in place per DR-0001.
+# DR-0073 adds DestroyInstance.cluster_uuid, and stuck_resources on tart's failed delete; edited in place per DR-0001.
 ---
 
 # Seam C — Provider contract (Decision 5): FINAL SPECIFICATION
@@ -247,7 +248,7 @@ class DestroyOutcome:
     status: DestroyStatus
     note: str | None = None                 # "VM was already absent", "OrbStack cluster preserved..."
     error: str | None = None
-    stuck_resources: tuple[str, ...] = ()
+    stuck_resources: tuple[str, ...] = ()   # what was not removed; with DESTROYING: the delete failed (DR-0073)
 
 # ── machine plane (digitalocean | kind | tart | orbstack) ──────────────────
 @dataclass(frozen=True)
@@ -289,9 +290,11 @@ class ProbeInstance:                        # ONE iteration of every v1 readines
 class DestroyInstance:
     slug: str                               # DO legacy cluster-{slug} tag fallback preserved
     resource_ids: Mapping[str, str]
+    cluster_uuid: str | None = None         # DR-0073: set by the undo of a create. With no id, the
+                                            # provider removes only what has this uuid, never by slug
 # Result: DestroyOutcome. Semantics preserved exactly: idempotent on absence (DESTROYED + note,
 # but for DO ONLY when the API call succeeded — otherwise raise Unreachable, v1 api_call_succeeded);
-# tart stop-ok-delete-failed ⇒ DESTROYING (gate retries); orbstack ⇒ DESTROYED no-op + note.
+# tart stop-ok-delete-failed ⇒ DESTROYING + stuck_resources (gate retries); orbstack ⇒ DESTROYED no-op + note.
 
 @dataclass(frozen=True)
 class ProbeDestruction:                     # ONE iteration of poll_destruction_status
@@ -530,10 +533,8 @@ def undo_for(cmd: ProviderCommand, observed: Observed) -> ProviderCommand | None
         case CreateInstance(slug=slug):
             ids = (observed.value.resource_ids if observed.value is not None
                    else observed.data.get("resource_ids"))
-            if ids:
-                return DestroyInstance(slug=slug, resource_ids=dict(ids))
-            return None      # ids never escaped ⇒ nothing was allocated OR tag-before-boot +
-                             # reconciliation (Zombie/CreateUnmanaged next cycle) is the backstop
+            # never None (DR-0073): with no id the provider looks for the uuid
+            return DestroyInstance(slug=slug, resource_ids=dict(ids or {}), cluster_uuid=cmd.cluster_uuid)
         case KubeApplyManifest(kubeconfig=kc, manifest_yaml=y):
             return KubeDeleteManifest(kubeconfig=kc, manifest_yaml=y, ignore_not_found=True)
         case _:
@@ -550,7 +551,7 @@ def undo_for(cmd: ProviderCommand, observed: Observed) -> ProviderCommand | None
 | `ApplyFirewalls` / `AssignToProject` | none | DO-only (DR-0022 ruling 7); ensure-exists / late best-effort assignment, neither owns a resource to tear down |
 | all `Probe*` / `Get*` / `List*` / `Watch*` / `Read*` / `Reconcile` / `KubeRestartDeployment` / `KubeRolloutUndo` / `KubeRun` | none | reads / already-compensating / escape hatch |
 
-**Undo laws (pinned):** every undo command is idempotent and absent-tolerant (`DESTROYED + already-absent note`, `existed=False`, `ignore_not_found` are all success); undos run in reverse completion order; `TransientError` during undo retries on the step's Schedule; `PermanentError` during undo is recorded and reconciliation inherits the leak (the backstop the plan keeps); **`InfrastructureUnreachableError` never starts compensation** (§5.1 table). v1's `retain_on_failure: true` survives as a workflow-level skip-compensation debug flag, not provider code.
+**Undo laws (pinned):** every undo command is idempotent and absent-tolerant (`DESTROYED + already-absent note`, `existed=False`, `ignore_not_found` are all success); undos run in reverse completion order; `TransientError` during undo retries on the step's Schedule; a destroy that answers `DESTROY_FAILED`, or names `stuck_resources`, is a failed undo (DR-0073); `PermanentError` during undo is recorded in `undo_incomplete` for a person to check; **`InfrastructureUnreachableError` never starts compensation** (§5.1 table). v1's `retain_on_failure: true` survives as a workflow-level skip-compensation debug flag, not provider code.
 
 ## 5.6 Shared conformance suite — `tests/conformance/`
 

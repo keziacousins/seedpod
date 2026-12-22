@@ -37,8 +37,9 @@ both verbs map to the same ``KubeApplyManifest`` Seam C command, so it is each v
 **Undo laws (pinned, §5.5):** every undo command is idempotent and absent-tolerant
 (``DESTROYED`` + already-absent note, ``existed=False``, ``ignore_not_found`` are all
 success); undos run in reverse completion order; ``TransientError`` during undo retries
-on the step's Schedule; ``PermanentError`` during undo is recorded and reconciliation
-inherits the leak (the backstop the plan keeps); ``InfrastructureUnreachableError``
+on the step's Schedule; ``PermanentError`` during undo is recorded in ``undo_incomplete``
+for a person to check, and so is a destroy that did not remove the machine (DR-0073);
+``InfrastructureUnreachableError``
 never starts compensation (§5.1 engine-behavior table — Conflict 5's park-never-
 compensate law). v1's ``retain_on_failure: true`` survives as a workflow-level
 skip-compensation debug flag, not provider code.
@@ -67,20 +68,19 @@ def undo_for(cmd: ProviderCommand, observed: Observed) -> ProviderCommand | None
     workflow-declared rollback path (Conflict 12) all fall through to the catch-all.
     """
     match cmd:
-        case CreateInstance(slug=slug):
+        case CreateInstance():
             if observed.value is not None:
                 ids = observed.value.resource_ids  # type: ignore[attr-defined]
             else:
                 # Conflict 7: notes ARE the flattened resource_ids, no wrapper key.
                 ids = observed.data
-            if ids:
-                return DestroyInstance(slug=slug, resource_ids=dict(ids))
-            # ids never escaped ⇒ nothing was allocated OR tag-before-boot +
-            # reconciliation (Zombie/CreateUnmanaged next cycle) is the backstop.
-            return None
+            # Never None (DR-0073). A create can make the machine and end before an id is noted: the provider
+            # then finds it by the uuid. Reconciliation is no safety net here: it does nothing for a machine
+            # whose cluster is `failed`, which is what a failed provision leaves.
+            return DestroyInstance(slug=cmd.slug, resource_ids=dict(ids), cluster_uuid=cmd.cluster_uuid)
 
         case CreateBareInstance(instance_id=instance_id, slug=slug):
-            # DR-0055. Never ``None``, unlike ``CreateInstance``: the VM's marker is known before any
+            # DR-0055. Never ``None``: the VM's marker is known before any
             # backend call (``spi-{slug}`` on tart, the ``instance-uuid:{id}`` tag on DigitalOcean), so
             # even a create that never recorded an id has a destroy that finds it by that marker.
             ids = observed.value.resource_ids if observed.value is not None else observed.data  # type: ignore[attr-defined]
