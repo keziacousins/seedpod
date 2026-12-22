@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Log in</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./seedpod.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;500&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<main class="{{ cls }}">
+<form onSubmit="{{ submit }}">
+<div style="display: flex; align-items: center; gap: 12px"><svg width="56" height="56" viewBox="4 4 40 40" aria-hidden="true"><g transform="translate(24 24) scale(0.6)" fill="currentColor"><g transform="matrix(0.20268 -0.17007 0.17007 0.20268 0 20)"><ellipse rx="75" ry="20"></ellipse></g><g transform="matrix(0.21673 0.15176 -0.15176 0.21673 -2.5 -18)"><ellipse rx="80" ry="22"></ellipse></g><g transform="matrix(0.26358 0.02306 -0.02306 0.26358 -10 0)"><ellipse rx="95" ry="25"></ellipse></g></g></svg><h1 style="font-size: 24px; line-height: 30px; font-weight: 600">Log in to Seedpod</h1></div>
+<div class="f"><label for="login-key">API key</label><input class="{{ fieldCls }}" id="login-key" type="password" autocomplete="off" value="{{ key }}" onInput="{{ set }}" onChange="{{ set }}"><sc-if value="{{ err }}" hint-placeholder-val="{{ false }}"><span class="hint err" role="alert">{{ err }}</span></sc-if></div>
+<button type="submit" class="btn primary" style="height: 36px; justify-content: center">Log in</button>
+<div class="f"><span class="hint">No key yet? Run this on the Seedpod host:</span><div class="sp-key" style="font-size: 13px">seedpod-bootstrap create-admin [username]</div></div>
+</form>
+</main>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"onLogin":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props){super(props);this.state={key:'',err:''};}
+  renderVals(){const s=this.state;return {cls:'sp sp-login '+(this.props.theme??'dark'),key:s.key,err:s.err,fieldCls:'field mono'+(s.err?' bad':''),set:(e)=>this.setState({key:e.target.value,err:''}),
+    submit:(e)=>{e.preventDefault();if(!s.key){this.setState({err:'Enter your API key.'});return;}if(this.props.onLogin)this.props.onLogin();else this.setState({err:'Seedpod did not accept that key. Check it and try again.'});}};}
+}
+</script>
+</body>
+</html>

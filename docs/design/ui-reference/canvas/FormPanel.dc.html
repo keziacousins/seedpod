@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Form panel component</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./seedpod.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;500&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="{{ rootClass }}" style="{{ rootStyle }}">
+<section class="{{ formClass }}" role="dialog" aria-label="{{ title }}">
+<div class="sp-head" style="padding-left: 20px"><h2>{{ title }}</h2><span class="grow"></span><button type="button" class="btn quiet icon" aria-label="Close form" onClick="{{ close }}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg></button></div>
+<div class="fields">
+<sc-if value="{{ intro }}" hint-placeholder-val="{{ false }}"><p style="color: var(--ink2)">{{ intro }}</p></sc-if>
+<sc-for list="{{ fields }}" as="f" hint-placeholder-count="5">
+<sc-if value="{{ f.isLine }}" hint-placeholder-val="{{ true }}"><div class="f"><label for="{{ f.id }}">{{ f.label }}</label><input class="{{ f.cls }}" id="{{ f.id }}" type="{{ f.type }}" placeholder="{{ f.placeholder }}" value="{{ f.value }}" onInput="{{ f.set }}" onChange="{{ f.set }}"><sc-if value="{{ f.err }}" hint-placeholder-val="{{ false }}"><span class="hint err">{{ f.err }}</span></sc-if><sc-if value="{{ f.hint }}" hint-placeholder-val="{{ false }}"><span class="hint">{{ f.hint }}</span></sc-if></div></sc-if>
+<sc-if value="{{ f.isArea }}" hint-placeholder-val="{{ false }}"><div class="f"><label for="{{ f.id }}">{{ f.label }}</label><textarea class="{{ f.cls }}" id="{{ f.id }}" rows="{{ f.rows }}" placeholder="{{ f.placeholder }}" value="{{ f.value }}" onInput="{{ f.set }}" onChange="{{ f.set }}"></textarea><sc-if value="{{ f.err }}" hint-placeholder-val="{{ false }}"><span class="hint err">{{ f.err }}</span></sc-if><sc-if value="{{ f.hint }}" hint-placeholder-val="{{ false }}"><span class="hint">{{ f.hint }}</span></sc-if></div></sc-if>
+<sc-if value="{{ f.isSelect }}" hint-placeholder-val="{{ false }}"><div class="f"><label for="{{ f.id }}">{{ f.label }}</label><select class="{{ f.cls }}" id="{{ f.id }}" value="{{ f.value }}" onChange="{{ f.set }}"><sc-for list="{{ f.options }}" as="o" hint-placeholder-count="2"><option value="{{ o.v }}">{{ o.l }}</option></sc-for></select><sc-if value="{{ f.err }}" hint-placeholder-val="{{ false }}"><span class="hint err">{{ f.err }}</span></sc-if><sc-if value="{{ f.hint }}" hint-placeholder-val="{{ false }}"><span class="hint">{{ f.hint }}</span></sc-if></div></sc-if>
+<sc-if value="{{ f.isOpts }}" hint-placeholder-val="{{ false }}"><fieldset class="f"><legend>{{ f.label }}</legend><div class="{{ f.optsCls }}"><sc-for list="{{ f.options }}" as="o" hint-placeholder-count="3"><label class="{{ o.cls }}"><input type="{{ f.type }}" name="{{ f.id }}" checked="{{ o.on }}" disabled="{{ o.off }}" onChange="{{ o.pick }}"><span class="two"><span class="{{ o.txt }}">{{ o.l }}</span><sc-if value="{{ o.sub }}" hint-placeholder-val="{{ false }}"><small>{{ o.sub }}</small></sc-if></span><span class="r num">{{ o.r }}</span></label></sc-for></div><sc-if value="{{ f.err }}" hint-placeholder-val="{{ false }}"><span class="hint err">{{ f.err }}</span></sc-if><sc-if value="{{ f.hint }}" hint-placeholder-val="{{ false }}"><span class="hint">{{ f.hint }}</span></sc-if></fieldset></sc-if>
+<sc-if value="{{ f.isTick }}" hint-placeholder-val="{{ false }}"><div class="f"><label class="sp-check" style="font-weight: 400; gap: 10px; white-space: normal"><input type="checkbox" checked="{{ f.value }}" onChange="{{ f.tick }}">{{ f.label }}</label><sc-if value="{{ f.err }}" hint-placeholder-val="{{ false }}"><span class="hint err">{{ f.err }}</span></sc-if><sc-if value="{{ f.hint }}" hint-placeholder-val="{{ false }}"><span class="hint">{{ f.hint }}</span></sc-if></div></sc-if>
+<sc-if value="{{ f.isKey }}" hint-placeholder-val="{{ false }}"><div class="f"><label>{{ f.label }}</label><div class="sp-key">{{ f.value }}</div><span class="hint">{{ f.hint }}</span></div></sc-if>
+</sc-for>
+</div>
+<div class="foot">
+<sc-if value="{{ error }}" hint-placeholder-val="{{ false }}"><p class="t-fail" role="alert">{{ error }}</p></sc-if>
+<div class="acts"><sc-if value="{{ canCancel }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn" onClick="{{ close }}">Cancel</button></sc-if><button type="button" class="btn primary" onClick="{{ submit }}">{{ submitLabel }}</button></div>
+</div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"form":{"editor":null},"onClose":{"editor":null},"onSubmit":{"editor":null},"$preview":{"width":480,"height":820}}'>
+const SAMPLE={id:'sample',title:'Form panel',submit:'Save',fields:[{k:'a',t:'text',label:'Text',hint:'Lower case letters, numbers and hyphens.',v:'build-3',mono:true},{k:'b',t:'text',label:'Text with an error',v:'build 3',e:'Remove the space.',mono:true},{k:'c',t:'select',label:'Select',options:[['dev','dev'],['staging','staging']],v:'dev'},{k:'d',t:'radio',label:'One of a few, with detail',options:[['s','Small','2 vCPU, 4 GB','$0.036/h'],['m','Medium','4 vCPU, 8 GB','$0.071/h'],['l','Large','8 vCPU, 16 GB','No price',true]],v:'m',hint:'An option you cannot choose stays visible with its reason.'},{k:'e',t:'tick',label:'One tick box',v:true,hint:'Turning this on can show more fields below it.'}]};
+class Component extends DCLogic {
+  constructor(props){super(props);this.state={};}
+  renderVals(){
+    const p=this.props,alone=!p.form,form=p.form||SAMPLE,s=this.state.id===form.id?this.state:{};
+    const v={};form.fields.forEach((f)=>{v[f.k]=f.v??(f.t==='checks'?[]:f.t==='tick'?false:'');});Object.assign(v,s.v||{});
+    const errs=s.errs||{};
+    const put=(k,x)=>{const cur=this.state.id===form.id?this.state:{};this.setState({id:form.id,v:{...(cur.v||{}),[k]:x},errs:{...(cur.errs||{}),[k]:''},error:''});};
+    const shown=form.fields.filter((f)=>!f.when||f.when(v));
+    return {rootClass:alone?'sp '+(p.theme??'dark'):'',rootStyle:alone?'position:relative;height:100vh;background:var(--surface)':'display:contents',
+      formClass:'sp-form'+(form.wide?' wide':''),title:form.title,intro:form.intro||'',submitLabel:form.submit,canCancel:!form.done,error:s.error||form.error||'',
+      close:()=>p.onClose&&p.onClose(),
+      submit:()=>{const e={};shown.forEach((f)=>{const x=v[f.k];if(f.req&&(Array.isArray(x)?!x.length:!x))e[f.k]=f.req;else if(f.check){const m=f.check(x);if(m)e[f.k]=m;}});if(Object.keys(e).length){this.setState({id:form.id,v:s.v,errs:e,error:''});return;}const m=form.server&&form.server(v);if(m){this.setState({id:form.id,v:s.v,errs:{},error:m});return;}if(p.onSubmit)p.onSubmit(form,v);},
+      fields:shown.map((f)=>{const multi=f.t==='checks',val=v[f.k],err=errs[f.k]||f.e||'';
+        return {id:'f-'+form.id+'-'+f.k,label:f.label,hint:typeof f.hint==='function'?f.hint(v):(f.hint||''),err,value:val,placeholder:f.ph||'',rows:f.rows||3,cls:'field'+(f.mono?' mono':'')+(err?' bad':''),
+          isLine:['text','number'].includes(f.t),isArea:f.t==='area',isSelect:f.t==='select',isOpts:f.t==='radio'||multi,isTick:f.t==='tick',isKey:f.t==='key',type:multi?'checkbox':f.t==='radio'?'radio':f.t,
+          optsCls:'opts'+(f.two?' two':''),set:(e)=>put(f.k,e.target.value),tick:(e)=>put(f.k,e.target.checked),
+          options:(f.options||[]).map((o)=>{const on=multi?val.includes(o[0]):val===o[0];return {v:o[0],l:o[1],sub:o[2]||'',r:o[3]||'',off:!!o[4],on,txt:f.mono?'mono':'',cls:(on&&!multi?'on':'')+(o[4]?' off':''),pick:()=>put(f.k,multi?(on?val.filter((z)=>z!==o[0]):[...val,o[0]]):o[0])};})};})
+    };
+  }
+}
+</script>
+</body>
+</html>

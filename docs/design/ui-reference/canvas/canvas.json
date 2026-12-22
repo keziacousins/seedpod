@@ -1,0 +1,375 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-22T09:40:00Z"
+ },
+ "title": "Seedpod UI refresh",
+ "launch": {
+  "view": "canvas",
+  "page": "forms"
+ },
+ "pages": [
+  {
+   "id": "proto",
+   "name": "Prototype"
+  },
+  {
+   "id": "screens",
+   "name": "Key screens"
+  },
+  {
+   "id": "forms",
+   "name": "Forms"
+  },
+  {
+   "id": "details",
+   "name": "Detail pages"
+  },
+  {
+   "id": "system",
+   "name": "Design system"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Prototype",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "proto"
+  },
+  "Cluster.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Cluster overview",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "PodList.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Pod list",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Pod.dc.html": {
+   "x": 0,
+   "y": 1020,
+   "w": 1440,
+   "h": 900,
+   "title": "Pod overview",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Logs.dc.html": {
+   "x": 1520,
+   "y": 1020,
+   "w": 1440,
+   "h": 900,
+   "title": "Logs",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Environment.dc.html": {
+   "x": 0,
+   "y": 2040,
+   "w": 1440,
+   "h": 900,
+   "title": "Environment",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "Instance.dc.html": {
+   "x": 1520,
+   "y": 2040,
+   "w": 1440,
+   "h": 900,
+   "title": "Instance overview",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "FleetLight.dc.html": {
+   "x": 0,
+   "y": 3060,
+   "w": 1440,
+   "h": 900,
+   "title": "Fleet, light theme",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "PodLight.dc.html": {
+   "x": 1520,
+   "y": 3060,
+   "w": 1440,
+   "h": 900,
+   "title": "Pod overview, light theme",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "screens"
+  },
+  "DataTable.dc.html": {
+   "x": 1520,
+   "y": 1140,
+   "w": 1160,
+   "h": 420,
+   "title": "DataTable",
+   "is_interactive": true,
+   "page": "system"
+  },
+  "Layout.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "Drilldown model",
+   "expand": "fill",
+   "page": "system"
+  },
+  "Foundations.dc.html": {
+   "x": 0,
+   "y": 1120,
+   "w": 1440,
+   "h": 1180,
+   "title": "Foundations",
+   "expand": "fill",
+   "page": "system"
+  },
+  "Components.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1020,
+   "title": "Components",
+   "expand": "fill",
+   "page": "system"
+  },
+  "CreateInstance.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Create instance",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "forms"
+  },
+  "DeployPreset.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Deploy a preset",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "forms"
+  },
+  "DestroyCluster.dc.html": {
+   "x": 0,
+   "y": 1020,
+   "w": 1440,
+   "h": 900,
+   "title": "Destroy a cluster",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "forms"
+  },
+  "ExtendTime.dc.html": {
+   "x": 1520,
+   "y": 1020,
+   "w": 1440,
+   "h": 900,
+   "title": "Extend time",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "forms"
+  },
+  "RestoreSnapshot.dc.html": {
+   "x": 0,
+   "y": 2040,
+   "w": 1440,
+   "h": 900,
+   "title": "Restore a snapshot",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "forms"
+  },
+  "CreateKey.dc.html": {
+   "x": 1520,
+   "y": 2040,
+   "w": 1440,
+   "h": 900,
+   "title": "Create API key",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "forms"
+  },
+  "KeyCreated.dc.html": {
+   "x": 0,
+   "y": 3060,
+   "w": 1440,
+   "h": 900,
+   "title": "New key, shown once",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "forms"
+  },
+  "Deployment.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Failed deployment",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "details"
+  },
+  "Run.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Workflow run steps",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "details"
+  },
+  "Step.dc.html": {
+   "x": 0,
+   "y": 1020,
+   "w": 1440,
+   "h": 900,
+   "title": "Failed step",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "details"
+  },
+  "Snapshot.dc.html": {
+   "x": 1520,
+   "y": 1020,
+   "w": 1440,
+   "h": 900,
+   "title": "Snapshot",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "details"
+  },
+  "Preset.dc.html": {
+   "x": 0,
+   "y": 2040,
+   "w": 1440,
+   "h": 900,
+   "title": "Preset",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "details"
+  },
+  "Profile.dc.html": {
+   "x": 1520,
+   "y": 2040,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile YAML",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "details"
+  },
+  "ApiKey.dc.html": {
+   "x": 0,
+   "y": 3060,
+   "w": 1440,
+   "h": 900,
+   "title": "API key",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "details"
+  },
+  "Secret.dc.html": {
+   "x": 1520,
+   "y": 3060,
+   "w": 1440,
+   "h": 900,
+   "title": "Secret",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "details"
+  },
+  "Login.dc.html": {
+   "x": 1520,
+   "y": 3060,
+   "w": 1440,
+   "h": 900,
+   "title": "Log in",
+   "expand": "fill",
+   "is_interactive": true,
+   "page": "forms"
+  },
+  "FormPanel.dc.html": {
+   "x": 1520,
+   "y": 1680,
+   "w": 480,
+   "h": 820,
+   "title": "FormPanel",
+   "is_interactive": true,
+   "page": "system"
+  },
+  "ConfirmDialog.dc.html": {
+   "x": 2080,
+   "y": 1680,
+   "w": 560,
+   "h": 400,
+   "title": "ConfirmDialog",
+   "is_interactive": true,
+   "page": "system"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Cluster.dc.html",
+  "PodList.dc.html",
+  "Pod.dc.html",
+  "Logs.dc.html",
+  "Environment.dc.html",
+  "Instance.dc.html",
+  "FleetLight.dc.html",
+  "PodLight.dc.html",
+  "DataTable.dc.html",
+  "Layout.dc.html",
+  "Foundations.dc.html",
+  "Components.dc.html",
+  "CreateInstance.dc.html",
+  "DeployPreset.dc.html",
+  "DestroyCluster.dc.html",
+  "ExtendTime.dc.html",
+  "RestoreSnapshot.dc.html",
+  "CreateKey.dc.html",
+  "KeyCreated.dc.html",
+  "Deployment.dc.html",
+  "Run.dc.html",
+  "Step.dc.html",
+  "Snapshot.dc.html",
+  "Preset.dc.html",
+  "Profile.dc.html",
+  "ApiKey.dc.html",
+  "Secret.dc.html",
+  "Login.dc.html",
+  "FormPanel.dc.html",
+  "ConfirmDialog.dc.html"
+ ],
+ "notes": {},
+ "designSystems": []
+}
