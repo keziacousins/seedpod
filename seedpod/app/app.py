@@ -266,6 +266,7 @@ class App:
         # had not elapsed. MUST precede `db.dispose()`, which is why it sits here.
         await self.services.api_keys.stop()
         await self.subprocesses.shutdown()
+        # Under `seedpod/__main__.py` the hub is closed already, at the stop signal (DR-0072).
         await self.hub.close(grace_period=0.5)
         self.db.dispose()
         if self.owns_http_transport:

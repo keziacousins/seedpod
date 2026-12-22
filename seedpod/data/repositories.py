@@ -741,9 +741,19 @@ class OutboxRepository:
         """Drain-lane ``Notify`` row written directly by the engine (Conflict 3),
         ``effect_id = "run/{run_id}@{step_path}#{ordinal}"``, ``aggregate_type='run'``,
         ``to_version=0``. Reuses ``core.effects.Notify`` + ``core.codec.canonical_json``
-        so the payload encoding matches every other outbox row's convention exactly."""
+        so the payload encoding matches every other outbox row's convention exactly.
+        The environment is that of the run's cluster or instance (DR-0072), read here so
+        that no caller can leave it out."""
         now = clock.now()
-        notify = Notify(topic=topic, payload=payload, environment=None)
+        environment = session.execute(
+            text(
+                "SELECT COALESCE(c.environment, i.environment) FROM workflow_runs r "
+                "LEFT JOIN clusters c ON c.id = r.cluster_id LEFT JOIN instances i ON i.id = r.instance_id "
+                "WHERE r.id = :run_id"
+            ),
+            {"run_id": run_id},
+        ).scalar_one_or_none()
+        notify = Notify(topic=topic, payload=payload, environment=environment)
         row = OutboxRow(
             seq=None,
             effect_id=f"run/{run_id}@{step_path}#{ordinal}",

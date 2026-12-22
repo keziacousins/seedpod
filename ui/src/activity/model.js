@@ -5,7 +5,7 @@ import { deploymentUrl } from "../deployments/routes.js";
 import { snapshotUrl } from "../snapshots/routes.js";
 import { formatDateTime, formatTime } from "../lib/time-utils.js";
 
-/** These come many at a time while a workflow runs, so the first group leaves them out. A failure stays. */
+/** These come many at a time while a workflow runs, so the first group leaves them out. A failed or cancelled run stays. */
 const NOISY = ["workflow_progress", "job_started", "job_completed"];
 const RUNS = ["workflow_progress", "job_started", "job_completed", "job_failed", "run_conflict"];
 
@@ -108,7 +108,8 @@ function describe(type, data) {
     case "job_completed":
       return { name: "Workflow succeeded", detail: data.workflow, tone: "ok" };
     case "job_failed": // the engine sends it for a cancelled run too, and no reason with it
-      return { name: "Workflow failed or cancelled", detail: data.workflow, tone: "fail" };
+      if (data.status === "cancelled") return { name: "Workflow cancelled", detail: data.workflow, tone: "idle" };
+      return { name: "Workflow failed", detail: data.workflow, tone: "fail" };
     case "run_conflict":
       return { name: "Workflow was not started", detail: `${data.workflow}: another run was still active`, tone: "warn" };
     case "snapshot_restore_completed": {
@@ -180,8 +181,6 @@ export function activityNotes({ live, paused, waiting, dropped, limit, missing =
   if (unnamed.length) notes.push(`The names of ${inWords(unnamed)} could not be read, so IDs are shown.`);
   if (live !== "denied") {
     notes.push("Live events of this tab only. A reload empties the list, and events sent while disconnected are missing.");
-    // The server sends job_* and workflow_progress with no environment, so every key gets them.
-    notes.push("A key for one environment also gets the workflow steps, starts and ends of the others.");
   }
   return notes;
 }

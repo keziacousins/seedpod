@@ -145,6 +145,8 @@ async def test_three_step_workflow_with_gate_and_emit_runs_to_succeeded(tmp_path
         assert r.to_version == 0
         assert r.lane == "drain"
         assert r.status == "pending"
+        # DR-0072: job_* and workflow_progress alike have the environment of the run's cluster.
+        assert json.loads(r.payload)["environment"] == "ephemeral"
 
     # bonus: at least one workflow_progress row was written from the gate polls
     progress_topics = [json.loads(r.payload)["topic"] for r in rows if r.kind == "notify"]

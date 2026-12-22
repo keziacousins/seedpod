@@ -19,8 +19,8 @@ inside ``EffectExecutor``").**
    by ``core/machine.py``, DR-0010) threads straight through as
    ``hub.broadcast(...)``'s ``environment`` kwarg; engine-origin notifies
    (``ctx.progress``/``job_*``, written directly by ``engine/engine.py`` via
-   ``OutboxRepository.insert_run_notify``) always carry ``environment=None`` ->
-   unscoped, matching that repository method's own comment. UI-contract
+   ``OutboxRepository.insert_run_notify``) carry the environment of the run's
+   cluster or instance (DR-0072). UI-contract
    obligation 1 (``deployment_status_changed`` carries ``deployment_id``/
    ``cluster_id``/``old_status``/``new_status``) is satisfied upstream, by
    ``core/machine.py``'s ``_deployment_result`` -- this module broadcasts
