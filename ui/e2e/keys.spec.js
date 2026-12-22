@@ -343,7 +343,10 @@ test.describe("create", () => {
     await once(page).getByRole("button", { name: "Copy", exact: true }).click();
     await expect(once(page)).toContainText("Copied.");
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(value);
-    await page.evaluate(() => (navigator.clipboard.writeText = () => Promise.reject(new Error("no"))));
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = () => Promise.reject(new Error("no"));
+      document.execCommand = () => false;
+    });
     await once(page).getByRole("button", { name: "Copy", exact: true }).click();
     await expect(once(page)).toContainText("Could not copy.");
 

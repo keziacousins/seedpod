@@ -1,7 +1,6 @@
 /** What the Fleet page shows, made from what the API sends. No requests and no clock in here. */
 import { stateOf } from "../kit/state.js";
-import { usageTone } from "../kit/UsageLine.jsx";
-import { PRESSURE_LIMITS, formatPercent, isStale, num, swapText } from "../lib/metrics.js";
+import { PRESSURE_LIMITS, formatPercent, isStale, num, swapText, toneFor } from "../lib/metrics.js";
 import { formatLeft, sentence, timeLeft } from "../lib/format.js";
 
 const MINUTE = 60000;
@@ -48,10 +47,11 @@ export function clusterState(cluster) {
   return { tone: note && tone !== "fail" ? "warn" : tone, state: label, stateNote: note };
 }
 
-const pastLimit = ({ cpu, memory, swap, pressure }) =>
-  [cpu, memory, swap].some(({ value }) => usageTone(value) !== "none") || usageTone(pressure.value, PRESSURE_LIMITS) !== "none";
+/** Close to running out of memory. A busy CPU is only a machine at work, so it does not count (S8). */
+const shortOfMemory = ({ memory, swap, pressure }) =>
+  [memory, swap].some(({ value }) => toneFor(value) === "high") || toneFor(pressure.value, PRESSURE_LIMITS) === "high";
 
-const attention = (row) => !row.gone && (["warn", "fail"].includes(row.tone) || pastLimit(row));
+const attention = (row) => !row.gone && (["warn", "fail"].includes(row.tone) || shortOfMemory(row));
 
 function clusterRow(record, entry, metrics, now) {
   const gone = GONE.includes(record.status);

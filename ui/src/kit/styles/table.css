@@ -80,21 +80,41 @@
 .sp-table th:not([aria-sort="none"]) .sp-table-sort {
   font-weight: 600;
 }
+/* Every cell starts on the same line (C6). A row with one line of text has it in the middle. */
+.sp-table tbody tr {
+  --cell-top: 12px;
+}
+.sp-table tbody tr:has(small) {
+  --cell-top: 4px;
+}
 .sp-table td {
   height: var(--row);
-  padding: 0 12px 0 0;
+  padding: var(--cell-top) 12px 3px 0;
+  background: var(--surface);
   border-bottom: 1px solid var(--line);
-  vertical-align: middle;
+  vertical-align: top;
 }
 .sp-table th:first-child,
 .sp-table td:first-child {
+  position: sticky; /* the names stay when the list scrolls sideways (C6) */
+  left: 0;
+  z-index: 1;
   padding-left: 16px;
+}
+.sp-table td:first-child {
+  padding-block: 0;
+}
+.sp-table th:first-child {
+  z-index: 2;
+}
+.sp-table-aside th:first-child,
+.sp-table-aside td:first-child {
+  box-shadow: 1px 0 0 var(--line2);
 }
 .sp-table-openable {
   cursor: pointer;
 }
 .sp-table-wrap {
-  padding-block: 4px;
   overflow-wrap: anywhere;
   white-space: normal;
 }
@@ -109,21 +129,19 @@
 .sp-table-name {
   width: calc(100% + 12px);
   min-width: 0;
-  height: 43px;
+  min-height: 43px;
   margin: 0 -6px;
-  padding: 0 6px;
+  padding: var(--cell-top) 6px 3px;
   border: 0;
   background: transparent;
   color: var(--ink);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 14px;
   text-align: left;
 }
-/* A name that wraps makes its row taller. */
-.sp-table-name:has(.sp-table-wrap) {
-  height: auto;
-  min-height: 43px;
+.sp-table-name .sp-mark {
+  margin-top: 2px;
 }
 a.sp-table-name:hover {
   text-decoration: none;
@@ -142,7 +160,6 @@ div.sp-table-name {
 }
 .sp-table-two b {
   font-weight: 600;
-  line-height: 18px;
 }
 .sp-table-two small {
   font-size: 12px;
@@ -156,11 +173,12 @@ div.sp-table-name {
   max-width: calc(100% + 8px);
   margin: 0 -4px;
   padding: 0 4px;
-  vertical-align: middle;
+  vertical-align: top;
 }
 /* A line with no room beside its figure wraps to a second line, which is cut off. So the two never overlap. */
 .sp-table-usage {
   height: 22px;
+  margin-block: -1px;
   overflow: hidden;
   display: flex;
   flex-wrap: wrap;
@@ -225,7 +243,9 @@ div.sp-table-name {
 .sp-table-embed .sp-table-scroll {
   overflow: visible;
 }
-.sp-table-embed th {
+.sp-table-embed th,
+.sp-table-embed th:first-child,
+.sp-table-embed td:first-child {
   position: static;
 }
 .sp-table-embed tbody tr:last-child td {

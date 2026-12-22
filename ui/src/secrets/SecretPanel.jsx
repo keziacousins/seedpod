@@ -72,7 +72,7 @@ export function SecretPanel({ environment, name, back, reload }) {
                 !stuck && {
                   label: "Value",
                   value: value.shown === null ? "••••••••••" : "Shown below",
-                  action: value.shown === null ? { label: value.busy ? "Reading" : "Show", onClick: () => value.show(reading.current) } : { label: "Hide", onClick: value.hide },
+                  action: value.shown === null ? { label: value.busy ? "Reading" : "Show", icon: "show", onClick: () => value.show(reading.current) } : { label: "Hide", icon: "hide", onClick: value.hide },
                 },
                 { label: "Name", value: name, mono: true, copy: true },
                 { label: "Environment", value: environment },

@@ -1,23 +1,22 @@
 import { useRef, useState } from "preact/hooks";
 import { Button, Section } from "../kit/index.js";
+import { copyText } from "../lib/clipboard.js";
 
 /** A shown value, with its line breaks. A failed copy says so and selects the text. */
 export function Value({ name, value }) {
   const box = useRef(null);
   const [copied, setCopied] = useState(null);
-  const copy = async () => {
+  const copy = async (event) => {
     setCopied(null);
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-    } catch {
+    const done = await copyText(value, event.currentTarget);
+    if (!done) {
       box.current.focus();
       box.current.select();
-      setCopied(false);
     }
+    setCopied(done);
   };
   return (
-    <Section title="Value" action={<Button onClick={copy}>Copy</Button>}>
+    <Section title="Value" action={<Button kind="quiet" icon={copied ? "done" : "copy"} label="Copy" onClick={copy} />}>
       <textarea
         ref={box}
         class="sp-key sp-mono"

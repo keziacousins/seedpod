@@ -62,9 +62,10 @@ describe("needs attention", () => {
   it("is a warning, a failure or a figure past its limit", () => {
     expect(rowsWith().filter((row) => row.attention).map(({ name }) => name)).toContain("web-preview");
     expect(rowsWith().filter((row) => row.attention).map(({ name }) => name)).toContain("scratch");
-    expect(only({}, figures({ cpu_percent: 74, pressure_percent: 9 })).attention).toBe(false);
-    expect(only({}, figures({ memory_percent: 75 })).attention).toBe(true);
-    expect(only({}, figures({ pressure_percent: 10 })).attention).toBe(true);
+    expect(only({}, figures({ cpu_percent: 100, memory_percent: 89, pressure_percent: 24 })).attention).toBe(false);
+    expect(only({}, figures({ memory_percent: 90 })).attention).toBe(true);
+    expect(only({}, figures({ swap_percent: 90 })).attention).toBe(true);
+    expect(only({}, figures({ pressure_percent: 25 })).attention).toBe(true);
   });
 
   it("is never something that is gone", () => {

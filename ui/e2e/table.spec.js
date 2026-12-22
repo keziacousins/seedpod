@@ -257,3 +257,46 @@ test("C4: the count and the action stay at the right when the bar wraps", async 
   expect(action.x + action.width).toBe(900 - 16);
   expect(count.x + count.width).toBe(action.x - 16);
 });
+
+const middle = ({ y, height }) => y + height / 2;
+/** The first line of what a cell says. */
+const firstLine = (cell) =>
+  cell.evaluate((el) => {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const text = walk.nextNode();
+    if (!text) return null;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const { y, height } = range.getClientRects()[0];
+    return { y, height };
+  });
+
+for (const screen of SCREENS.slice(0, 2)) {
+  test(`${screen}, C6: every cell starts on the line of its row's name`, async ({ page }) => {
+    await openScreen(page, screen);
+    for (const row of (await rows(page).all()).slice(0, 8)) {
+      const lines = [];
+      for (const cell of await row.locator("td").all()) {
+        const line = await firstLine(cell);
+        if (line) lines.push(middle(line));
+      }
+      expect(Math.max(...lines) - Math.min(...lines)).toBeLessThanOrEqual(1.5);
+    }
+  });
+}
+
+test("C6: the names stay while the list scrolls sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await openScreen(page, "FleetList");
+  const name = page.locator("tbody td").first();
+  const before = await box(name);
+  await expect(page.locator(".sp-table-aside")).toHaveCount(0);
+  await scroller(page).evaluate((el) => (el.scrollLeft = 200));
+  expect((await scroller(page).evaluate((el) => el.scrollLeft))).toBeGreaterThan(50);
+  expect((await box(name)).x).toBe(before.x);
+  expect((await box(page.locator("th").first())).x).toBe(before.x);
+  await expect(page.locator(".sp-table-aside")).toHaveCount(1);
+  // What is under the name does not show through, and does not take its click.
+  const top = await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest("td, th")?.cellIndex, [before.x + before.width - 20, before.y + 20]);
+  expect(top).toBe(0);
+});

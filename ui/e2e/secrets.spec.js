@@ -173,6 +173,17 @@ test.describe("the value", () => {
     }
   });
 
+  test("C7: copies on a page without https, where the browser has no clipboard", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await open(page, "/secrets/production/TLS_CERTIFICATE");
+    const read = await page.evaluateHandle(() => navigator.clipboard.readText.bind(navigator.clipboard));
+    await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+    const copy = panel(page, "TLS_CERTIFICATE").locator(".sp-facts").getByRole("button", { name: "Copy", exact: true });
+    await copy.click();
+    await expect(panel(page, "TLS_CERTIFICATE").getByRole("button", { name: "Copied" })).toBeFocused();
+    expect(await read.evaluate((get) => get())).toBe("TLS_CERTIFICATE");
+  });
+
   test("copies, and says when it cannot", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await open(page, "/secrets/production/TLS_CERTIFICATE");
@@ -182,7 +193,10 @@ test.describe("the value", () => {
     await panel(page, "TLS_CERTIFICATE").locator(".sp-section").getByRole("button", { name: "Copy", exact: true }).click();
     await expect(page.getByText("Copied.", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("not a real certificate");
-    await page.evaluate(() => (navigator.clipboard.writeText = () => Promise.reject(new Error("no"))));
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = () => Promise.reject(new Error("no"));
+      document.execCommand = () => false;
+    });
     await panel(page, "TLS_CERTIFICATE").locator(".sp-section").getByRole("button", { name: "Copy", exact: true }).click();
     await expect(page.getByText("Could not copy. The value is selected: copy it yourself.")).toBeVisible();
     expect(await box.evaluate((el) => el.selectionEnd - el.selectionStart)).toBeGreaterThan(20);

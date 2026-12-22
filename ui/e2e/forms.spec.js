@@ -186,6 +186,7 @@ test("F6: when the clipboard is refused, the key is selected", async ({ page }) 
   await openScreen(page, "KeyCreated", "light");
   await page.evaluate(() => {
     navigator.clipboard.writeText = () => Promise.reject(new Error("refused"));
+    document.execCommand = () => false;
   });
   await button(page, "Copy").click();
   await expect(page.getByText(/Could not copy/)).toBeVisible();

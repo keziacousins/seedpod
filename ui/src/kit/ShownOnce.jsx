@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from "preact/hooks";
+import { copyText } from "../lib/clipboard.js";
 import { Button } from "./Button.jsx";
 import { Sheet } from "./FormPanel.jsx";
 import { useLayer } from "./useLayer.js";
@@ -13,16 +14,14 @@ export function ShownOnce({ title, intro = "This is the only time Seedpod shows 
   const [copied, setCopied] = useState(null);
   const ref = useLayer({ dirty: true, trap: true, initialFocus: "[data-sp-copy]" });
 
-  const copy = async () => {
+  const copy = async (event) => {
     setCopied(null);
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-    } catch {
+    const done = await copyText(value, event.currentTarget);
+    if (!done) {
       box.current.focus();
       box.current.select();
-      setCopied(false);
     }
+    setCopied(done);
   };
 
   return (
@@ -43,7 +42,7 @@ export function ShownOnce({ title, intro = "This is the only time Seedpod shows 
             onClick={(event) => event.currentTarget.select()}
           />
           <div class="sp-copy">
-            <Button data-sp-copy onClick={copy}>
+            <Button data-sp-copy icon="copy" onClick={copy}>
               Copy
             </Button>
             <p role="status" class={copied === false ? "sp-hint sp-t-fail" : "sp-hint"}>

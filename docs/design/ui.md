@@ -46,6 +46,11 @@ them too, and the browser tests in `ui/e2e/` check that.
 - **C4.** A list's create button is at the right of its filter bar. An item's actions are in its panel header. *(eye)*
 - **C5.** At most one filled button in the top layer. A destructive action is outlined in red there, and filled only
   in its confirm dialog. *(auto)*
+- **C6.** Things in a row start on the same line: cells with their row's name, and a button with the first line of its
+  value. The names stay in view when a list scrolls sideways. *(auto)*
+- **C7.** Copy, show and hide are small icons beside the value. Each has its word as its label and tooltip. A copy that
+  worked shows a tick, and one that did not says so in words. The screen that shows a secret once (F6) keeps the word
+  "Copy". *(auto)*
 
 ## Forms and dialogs
 
@@ -75,6 +80,8 @@ them too, and the browser tests in `ui/e2e/` check that.
   it. *(eye)*
 - **S7.** Colours, sizes and fonts come from the design tokens. Text has a contrast of at least 4.5 to 1 in both
   themes. *(auto)*
+- **S8.** In Fleet, "Needs attention" holds what is in a bad state, and what is close to running out of memory: memory,
+  swap or memory pressure past its red limit. A busy CPU and an orange figure do not count. *(auto)*
 
 ## Loading, empty and offline
 
