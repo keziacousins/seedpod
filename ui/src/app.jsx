@@ -70,7 +70,7 @@ function useSession() {
     return () => {
       sseClient.disconnect();
       live.reset();
-      eventStore.clearEvents(); // another key may see other things
+      eventStore.reset();
     };
   }, [key]);
 

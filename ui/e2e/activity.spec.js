@@ -81,7 +81,7 @@ test("pause keeps the rows and counts what waits, and clear empties", async ({ p
   await control({ send: change(DEV, "destroying", "destroyed") });
   await expect(notes(page)).toContainText("Paused. 2 events waiting.");
   await expect(table(page)).toHaveCount(1);
-  await page.getByRole("button", { name: "Resume (2 waiting)" }).click();
+  await page.getByRole("button", { name: "Resume" }).click();
   await expect(table(page)).toHaveCount(3);
   await page.getByRole("button", { name: "Clear" }).click();
   await expect(table(page)).toHaveCount(0);

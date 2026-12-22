@@ -4,8 +4,6 @@
  * Singleton that maintains a bounded history of SSE events and notifies subscribers.
  */
 
-import { apiClient } from "./api-client.js";
-
 /** How many events are kept. The older ones are dropped and counted, so that the page can say so. */
 export const MAX_EVENTS = 500;
 
@@ -17,6 +15,8 @@ export class EventStore {
     this.dropped = 0; // dropped for the limit, since the last clear
     this.subscribers = new Set();
     this.isInitialized = false;
+    this.connected = false;
+    this.lost = false; // the connection, since it was last there
   }
 
   initialize(sseClient) {
@@ -26,7 +26,7 @@ export class EventStore {
     // every 30s on an idle connection so the client's heartbeat monitor can see it
     // (api/routers/events.py). It is deliberately unsubscribed: sse-client.js's
     // onmessage refreshes liveness before dispatching, so the heartbeat works
-    // without it, and subscribing would flood the buffer and the MiniEventHud with
+    // without it, and subscribing would flood the Activity page with
     // one entry every 30s forever.
     const types = [
       "cluster_state_changed",
@@ -47,20 +47,13 @@ export class EventStore {
 
     // "reconnected" is put in here, not taken from the client: the client says it only when it had to open a new
     // EventSource itself, and every lost connection is a gap in the list.
-    let connected = false;
-    let lost = false;
     sseClient.on("connected", () => {
-      if (lost) this.addEvent("reconnected");
-      connected = true;
-      lost = false;
+      if (this.lost) this.addEvent("reconnected");
+      this.connected = true;
+      this.lost = false;
     });
     sseClient.on("disconnected", () => {
-      // Logged out: the next key must not see the events of this one.
-      if (!apiClient.getToken()) {
-        connected = false;
-        lost = false;
-        this.clearEvents();
-      } else if (connected) lost = true;
+      if (this.connected) this.lost = true;
     });
 
     this.isInitialized = true;
@@ -110,6 +103,13 @@ export class EventStore {
 
   getEvents() {
     return this.events;
+  }
+
+  /** For another key: it must not see the events of the last one. */
+  reset() {
+    this.connected = false;
+    this.lost = false;
+    this.clearEvents();
   }
 
   clearEvents() {

@@ -1,6 +1,4 @@
-// @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
-import { apiClient } from "./api-client.js";
+import { describe, expect, it } from "vitest";
 import { EventStore, MAX_EVENTS } from "./event-store.js";
 
 function setup() {
@@ -11,8 +9,6 @@ function setup() {
   store.initialize(client);
   return { store, send, listeners };
 }
-
-afterEach(() => apiClient.setToken(null));
 
 describe("the event store", () => {
   it("keeps the newest first, with the data and the time of the message", () => {
@@ -35,7 +31,6 @@ describe("the event store", () => {
 
   it("marks each gap once, and not the first connection", () => {
     const { store, send } = setup();
-    apiClient.setToken("key");
     send("connected");
     expect(store.getEvents()).toEqual([]);
     send("disconnected");
@@ -45,14 +40,12 @@ describe("the event store", () => {
     expect(store.getEvents().map((event) => event.type)).toEqual(["reconnected"]);
   });
 
-  it("forgets the events at log out, so that the next key does not see them", () => {
+  it("forgets the events and the gap on a reset, so that the next key does not see them", () => {
     const { store, send } = setup();
-    apiClient.setToken("key");
     send("connected");
     send("job_started", { data: {} });
-    apiClient.setToken(null);
     send("disconnected");
-    apiClient.setToken("other");
+    store.reset();
     send("connected");
     expect(store.getEvents()).toEqual([]);
   });

@@ -82,7 +82,7 @@ export function ActivityPage({ route }) {
       tools={
         <>
           <Button onClick={history.paused ? history.resume : history.pause}>
-            {history.paused ? `Resume${history.waiting ? ` (${history.waiting} waiting)` : ""}` : "Pause"}
+            {history.paused ? "Resume" : "Pause"}
           </Button>
           <Button onClick={history.clear}>Clear</Button>
         </>

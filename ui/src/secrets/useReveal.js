@@ -9,24 +9,29 @@ import { HIDE_AFTER_MS } from "./model.js";
 export function useReveal(environment, name, version) {
   const [state, setState] = useState({ version: undefined, shown: null, busy: false, error: "" });
   const turn = useRef(0);
+  const latest = useRef(version);
+  latest.current = version;
   const now = state.version === version ? state : { shown: null, busy: false, error: "" };
 
   const hide = () => {
     turn.current += 1;
     setState({ version, shown: null, busy: false, error: "" });
   };
-  const show = async () => {
+  // `after` is a read of the secret that is still under way. Its new `version` would hide a value that came before it.
+  const show = async (after) => {
     if (now.busy) return;
     const mine = (turn.current += 1);
     setState({ version, shown: null, busy: true, error: "" });
     try {
+      await after;
+      if (turn.current !== mine) return;
       const answer = await apiClient.get(
         `/api/secrets/${encodeURIComponent(environment)}/${encodeURIComponent(name)}/reveal`,
       );
-      if (turn.current === mine) setState({ version, shown: answer.value, busy: false, error: "" });
+      if (turn.current === mine) setState({ version: latest.current, shown: answer.value, busy: false, error: "" });
     } catch (failure) {
       const error = failure.status === 404 ? "There is no secret with this name any more." : failure.message;
-      if (turn.current === mine) setState({ version, shown: null, busy: false, error });
+      if (turn.current === mine) setState({ version: latest.current, shown: null, busy: false, error });
     }
   };
 
