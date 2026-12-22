@@ -19,7 +19,7 @@ import { parseRoute as snapshots } from "../snapshots/routes.js";
 import { WorkflowsPage } from "../workflows/WorkflowsPage.jsx";
 import { parseRoute as workflows } from "../workflows/routes.js";
 
-/** The rebuilt pages: the item of the nav, the function that reads its URLs, and the component that gets the `route`. */
+/** The pages: the item of the nav, the function that reads its URLs, and the component that gets the `route`. */
 const PAGES = [
   { section: "fleet", parse: fleet, Page: FleetPage },
   { section: "deployments", parse: deployments, Page: DeploymentsPage },
@@ -33,7 +33,7 @@ const PAGES = [
   { section: "health", parse: health, Page: HealthPage },
 ];
 
-/** `{section, Page, route}` for a URL of a rebuilt page, or null. */
+/** `{section, Page, route}` for a URL of a page, or null. */
 export function findPage(url) {
   for (const { section, parse, Page } of PAGES) {
     const route = parse(url);

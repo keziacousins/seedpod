@@ -16,9 +16,8 @@ built this way. [ui-contract.md](ui-contract.md) says what the server sends.
 Each rule ends with how it is checked: **auto** is for a test in CI, **eye** is for a comparison with the reference
 screens. **New** marks a rule that no reference screen shows yet.
 
-The shared components in `ui/src/kit/` follow these rules, and CI checks them on made-up screens. The pages do not follow
-them yet. A page follows the rules from the moment it is rebuilt. The checks for L8, and for E2 and E5 with real data,
-come with the first page.
+The shared components in `ui/src/kit/` follow these rules, and CI checks them on made-up screens. Every page follows
+them too, and the browser tests in `ui/e2e/` check that.
 
 ## Layout
 

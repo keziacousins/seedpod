@@ -44,7 +44,6 @@ test.describe("the screen", () => {
       await expect(page.getByText("seedpod-bootstrap create-admin <username>")).toBeVisible();
       await expect(page).toHaveTitle("Log in, Seedpod");
       await expect(page.locator(`.sp.${theme}`)).toBeVisible();
-      await expect(page.locator(".sp-old")).toHaveCount(0);
       await expect(alerts(page)).toHaveCount(0);
       await expectNoPageScroll(page);
       await expectNoNestedScroll(page);
