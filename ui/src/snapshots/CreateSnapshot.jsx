@@ -78,8 +78,9 @@ export function CreateSnapshot({ cluster: fixed, clusters = NONE, reload, onCrea
       onClose();
       onCreated?.(made);
     } catch (failure) {
-      // A refusal comes with its reason. After anything else the list is the only way to know.
-      const unknown = !failure.status || failure.status >= 500;
+      // A refusal comes with its reason, and so does a cluster that cannot be reached (503): nothing was kept. After
+      // anything else the list is the only way to know.
+      const unknown = !failure.status || (failure.status >= 500 && failure.status !== 503);
       const message = unknown
         ? `${sentence(failure.message)} The server gave no reason. Look for ${name} in the list before you try again.`
         : failure.message;

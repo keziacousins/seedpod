@@ -4,10 +4,10 @@ import { apiClient } from "../lib/api-client.js";
 import { useNotify } from "../shell/context.js";
 import { Overlay } from "../shell/Shell.jsx";
 import { obstacle } from "./clusters.js";
-import { clusterOptions, defaultServices, failedText, refusedText, restorable, restoreBody, serviceOptions, targetWarning } from "./model.js";
+import { clusterOptions, defaultServices, failedText, refusedText, restoreBody, serviceOptions, targetWarning } from "./model.js";
 import { useMounted } from "../lib/useMounted.js";
 
-// What `pg_restore --clean --if-exists` and a mysql dump do, and that nothing stops the apps or other work meanwhile.
+// What `pg_restore --clean --if-exists` and a mysql dump do, and that nothing stops the apps meanwhile.
 const LOST =
   "Tables in the snapshot replace those in the cluster, and their current data is lost. Other tables stay. Take a snapshot first if you may need it.";
 const DURING =
@@ -28,10 +28,9 @@ export function RestoreSnapshot({ snapshot, source, clusters, onClose }) {
   const slow = useSlow(!clusters.data && !clusters.error);
   const cluster = clusters.data?.clusters.find((item) => item.id === target);
 
-  const none = !services.some(restorable);
-  const stop = none
-    ? { intro: services.length ? "Seedpod has no restore command for these databases." : "This snapshot has no databases, so there is nothing to restore." }
-    : obstacle(clusters, slow);
+  const stop = services.length
+    ? obstacle(clusters, slow)
+    : { intro: "This snapshot has no databases, so there is nothing to restore." };
 
   useEffect(() => {
     const at = document.activeElement;

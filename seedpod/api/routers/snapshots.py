@@ -43,9 +43,13 @@ from seedpod.api.auth import require_permission
 from seedpod.api.deps import get_app
 from seedpod.app.services.cluster_service import ClusterNotFound
 from seedpod.app.services.snapshot_service import (
+    RestoreRefused,
     SnapshotCreationFailed,
     SnapshotIncompatible,
+    SnapshotInUse,
     SnapshotNotFound,
+    SnapshotNotRestorable,
+    restore_status,
 )
 from seedpod.core.environment_scope import check_environment
 from seedpod.core.errors import InfrastructureUnreachableError
@@ -95,7 +99,7 @@ def _serialize_history(row: WorkflowRunRow) -> dict[str, Any]:
         "snapshot_name": args.get("snapshot_name"),
         "snapshot_id": args.get("snapshot_id"),
         "snapshot_branch": args.get("snapshot_branch"),
-        "status": row.status,
+        "status": restore_status(row),
         "services_completed": args.get("services_completed"),
         "services_total": args.get("services_total"),
         "initiated_by": row.initiated_by,
@@ -122,6 +126,12 @@ async def _cluster_in_scope(app: Any, api_key: ApiKeyRow, cluster_id: str) -> Cl
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     check_environment(api_key.environment, cluster.environment, subject=f"cluster {cluster.id}")
     return cluster
+
+
+def _unreachable(cluster_id: str, exc: InfrastructureUnreachableError) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=f"cluster {cluster_id} unreachable: {exc}"
+    )
 
 
 @router.get("")
@@ -178,6 +188,8 @@ async def create_snapshot(
         )
     except SnapshotCreationFailed as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except InfrastructureUnreachableError as exc:
+        raise _unreachable(body.cluster_id, exc) from exc
     return _serialize(row, detail=True)
 
 
@@ -199,7 +211,9 @@ async def restore_snapshot(
         )
     except SnapshotNotFound as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-    except SnapshotIncompatible as exc:
+    except RestoreRefused as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except (SnapshotIncompatible, SnapshotNotRestorable) as exc:
         # DR-0030 fix 2: a pre-flight incompatibility is now a RAISED
         # PermanentError, not folded into `RestoreResult.error` -- this
         # router (the OTHER caller of `SnapshotService.restore`, besides
@@ -213,10 +227,7 @@ async def restore_snapshot(
         # map it to a 503 naming the cluster rather than letting it fall
         # through to an unhandled 500 with no structured body and no
         # `snapshot_restore_completed` broadcast.
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"cluster {body.cluster_id} unreachable: {exc}",
-        ) from exc
+        raise _unreachable(body.cluster_id, exc) from exc
 
     app.hub.broadcast(
         "snapshot_restore_completed",
@@ -247,3 +258,5 @@ async def delete_snapshot(
         await app.services.snapshots.delete(snapshot_id)
     except SnapshotNotFound as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except SnapshotInUse as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc

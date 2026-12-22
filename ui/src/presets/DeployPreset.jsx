@@ -66,7 +66,7 @@ function Restore({ values, set, errors, snapshots, chosenServices, reuse, mayOve
         onChange={set("restore")}
         hint={
           values.restore
-            ? "The deployment fails if the profile lacks a database that is in the snapshot. It also fails if the profile has no database."
+            ? "The deployment fails if the profile lacks a database that is in the snapshot. It also fails if the profile has no database, or if a database that is restored has no restore command."
             : undefined
         }
       />

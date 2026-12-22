@@ -386,7 +386,7 @@ def build_app(
     # consumers, never two independently constructed copies that could drift.
     snapshot_service = SnapshotService(
         snapshots_repo, repos, repos.deployments, crypto, kubectl_provider, uow, clock, id_gen,
-        config.config_dir, config.snapshot_storage_path,
+        config.config_dir, config.snapshot_storage_path, deployment_audits_repo,
     )
     ssh_identities = _ssh_identities(config)
     instance_templates = load_instance_templates(
