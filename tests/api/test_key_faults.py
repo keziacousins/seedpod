@@ -35,7 +35,8 @@ async def test_the_last_usable_admin_key_cannot_be_revoked(app, client, auth_hea
     expired, _ = await _mint(app)
     await app.services.api_keys.update(expired, expires_at=app.clock.now() - timedelta(hours=1))
     revoked, _ = await _mint(app)
-    assert (await client.delete(f"/api/keys/{revoked}", headers=auth_headers)).status_code == 200
+    gone = await client.delete(f"/api/keys/{revoked}", headers=auth_headers)
+    assert gone.status_code == 200
 
     refused = await client.delete(f"/api/keys/{own}", headers=auth_headers)
 
@@ -47,7 +48,8 @@ async def test_the_last_usable_admin_key_cannot_be_revoked(app, client, auth_hea
 async def test_an_admin_key_can_be_revoked_when_another_is_usable(app, client, auth_headers):
     own = await _own_id(client, auth_headers)
     _, other = await _mint(app)
-    assert (await client.delete(f"/api/keys/{own}", headers=auth_headers)).status_code == 200
+    gone = await client.delete(f"/api/keys/{own}", headers=auth_headers)
+    assert gone.status_code == 200
     assert (await client.get("/api/keys", headers={"Authorization": f"Bearer {other}"})).status_code == 200
 
 
@@ -95,7 +97,8 @@ async def test_an_impossible_key_id_is_422(client, auth_headers, key_id):
     url = f"/api/keys/{key_id}"
     assert (await client.get(url, headers=auth_headers)).status_code == 422
     assert (await client.patch(url, headers=auth_headers, json={"description": "x"})).status_code == 422
-    assert (await client.delete(url, headers=auth_headers)).status_code == 422
+    gone = await client.delete(url, headers=auth_headers)
+    assert gone.status_code == 422
 
 
 @pytest.mark.parametrize(
@@ -142,7 +145,8 @@ async def test_a_secret_with_a_slash_in_its_name_can_be_shown_and_deleted(client
     revealed = await client.get(f"{url}/reveal", headers=auth_headers)
     assert revealed.status_code == 200, revealed.text
     assert revealed.json() == {"environment": "staging", "key_name": name, "value": "made-up"}
-    assert (await client.delete(url, headers=auth_headers)).status_code == 200
+    gone = await client.delete(url, headers=auth_headers)
+    assert gone.status_code == 200
     assert (await client.get("/api/secrets?environment=staging", headers=auth_headers)).json()["secrets"] == []
 
 
@@ -159,7 +163,8 @@ async def test_a_stream_ends_when_its_key_stops_working(app, client, auth_header
         app.hub.broadcast("cluster_state_changed", {"cluster_id": "before"})
         await asyncio.sleep(0.1)
         if how == "revoked":
-            assert (await client.delete(f"/api/keys/{key_id}", headers=auth_headers)).status_code == 200
+            gone = await client.delete(f"/api/keys/{key_id}", headers=auth_headers)
+            assert gone.status_code == 200
         else:
             await app.services.api_keys.update(key_id, expires_at=app.clock.now() - timedelta(seconds=1))
         app.hub.broadcast("cluster_state_changed", {"cluster_id": "after"})
