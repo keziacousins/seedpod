@@ -1,10 +1,11 @@
+import { Button } from "./Button.jsx";
 import { CopyButton } from "./CodeView.jsx";
 import { onPlainClick } from "./link.js";
 
 /**
  * A grid of label and value. An item is `{label, value, href?, onClick?, mono?, tone?, action?, copy?}`. A web address
- * (`http...`) opens in a new tab. `action` is `{label, onClick}`, such as "Show". `copy` adds a Copy button for the
- * value, or for the text given as `copy`.
+ * (`http...`) opens in a new tab. `action` is `{label, icon, onClick}`, such as "Show". `copy` adds an icon that
+ * copies the value, or the text given as `copy`.
  */
 export function Facts({ items }) {
   return (
@@ -26,12 +27,10 @@ export function Facts({ items }) {
                 value
               )}
               {action && (
-                <button type="button" class="sp-textbtn" onClick={action.onClick}>
-                  {action.label}
-                </button>
+                <Button class="sp-facts-icon" kind="quiet" icon={action.icon} label={action.label} onClick={action.onClick} />
               )}
               {copy && !missing && (
-                <CopyButton class="sp-facts-copy" kind="quiet" text={copy === true ? String(value) : copy} />
+                <CopyButton class="sp-facts-icon" kind="quiet" text={copy === true ? String(value) : copy} />
               )}
             </dd>
           </div>

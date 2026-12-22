@@ -301,15 +301,18 @@
 }
 .sp-facts dd {
   display: flex;
-  align-items: center;
+  align-items: flex-start; /* a button stays beside the first line of a long value (C6) */
   gap: 6px;
   margin: 0;
   overflow-wrap: anywhere;
 }
 /* No taller than the line of text it sits on. */
-.sp .sp-facts-copy {
+.sp .sp-facts-icon {
+  flex: none;
+  min-width: 24px;
+  width: auto;
   height: 20px;
-  padding: 0 6px;
+  padding: 0 4px;
   font-size: 12px;
 }
 .sp-gauges {

@@ -46,6 +46,11 @@ them too, and the browser tests in `ui/e2e/` check that.
 - **C4.** A list's create button is at the right of its filter bar. An item's actions are in its panel header. *(eye)*
 - **C5.** At most one filled button in the top layer. A destructive action is outlined in red there, and filled only
   in its confirm dialog. *(auto)*
+- **C6.** Things in a row start on the same line: cells with their row's name, and a button with the first line of its
+  value. The names stay in view when a list scrolls sideways. *(auto)*
+- **C7.** Copy, show and hide are small icons beside the value. Each has its word as its label and tooltip. A copy that
+  worked shows a tick, and one that did not says so in words. The screen that shows a secret once (F6) keeps the word
+  "Copy". *(auto)*
 
 ## Forms and dialogs
 

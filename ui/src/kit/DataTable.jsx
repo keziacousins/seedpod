@@ -138,7 +138,10 @@ export function DataTable({
   };
   const minWidth = cover === "none" && !embed ? { minWidth: `${total}px` } : undefined;
 
-  const classes = ["sp-table", embed && "sp-table-embed", cover !== "none" && `sp-table-${cover}`];
+  // The line beside the names shows only while columns are under them (C6).
+  const [aside, setAside] = useState(false);
+
+  const classes = ["sp-table", aside && "sp-table-aside", embed && "sp-table-embed", cover !== "none" && `sp-table-${cover}`];
 
   return (
     <div class={classes.filter(Boolean).join(" ")}>
@@ -178,7 +181,7 @@ export function DataTable({
         </div>
       )}
       {error && <LoadError error={error} hasRows={hasRows} />}
-      <div class="sp-table-scroll">
+      <div class="sp-table-scroll" onScroll={(event) => setAside(event.currentTarget.scrollLeft > 0)}>
         <table style={minWidth} aria-label={embed ? label : undefined} aria-busy={loading ? "true" : undefined}>
           <thead>
             <tr>

@@ -1,25 +1,22 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { copyText } from "../lib/clipboard.js";
 import { Button } from "./Button.jsx";
 
-/** A button that copies `text` and says what happened. */
+/** An icon that copies `text` (C7). It becomes a tick when that worked, and says so in words when it did not. */
 export function CopyButton({ text, label = "Copy", ...rest }) {
   const [result, setResult] = useState("");
   const timer = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
-  const copy = async () => {
-    let next = "Copied";
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      next = "Could not copy"; // blocked, or a page without https
-    }
-    setResult(next);
+  const copy = async (event) => {
+    setResult((await copyText(text, event.currentTarget)) ? "Copied" : "Could not copy");
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setResult(""), 3000);
   };
   return (
     <>
-      <Button {...rest} label={result || label} onClick={copy} />
+      <Button {...rest} icon={result === "Copied" ? "done" : "copy"} label={result || label} onClick={copy}>
+        {result === "Could not copy" && result}
+      </Button>
       <span class="sp-sr" role="status">
         {result}
       </span>

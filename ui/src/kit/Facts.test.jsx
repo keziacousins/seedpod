@@ -21,7 +21,7 @@ describe("Facts", () => {
           { label: "Cluster", value: "web", href: "/fleet/web" },
           { label: "ID", value: "c7e1", mono: true },
           { label: "Restarts", value: 14, tone: "warn" },
-          { label: "Value", value: "••••", action: { label: "Show", onClick } },
+          { label: "Value", value: "••••", action: { label: "Show", icon: "show", onClick } },
           { label: "Finished", value: "" },
         ]}
       />,
@@ -44,7 +44,8 @@ describe("Facts", () => {
     render(<Facts items={[{ label: "ID", value: "c7e1", copy: true }]} />);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Copy" })));
     expect(write).toHaveBeenCalledWith("c7e1");
-    expect(screen.getByRole("status").textContent).toBe(said);
+    await vi.waitFor(() => expect(screen.getByRole("status").textContent).toBe(said));
+    expect(screen.getByRole("button", { name: said })).toBeTruthy();
   });
 });
 
