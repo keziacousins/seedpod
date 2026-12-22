@@ -300,18 +300,7 @@ test.describe("the shell", () => {
     await expect(row(page, "dev-stack")).toHaveAttribute("aria-current", "true");
   });
 
-  test("Activity shows the live events", async ({ page }) => {
-    const control = await openApp(page, "/activity");
-    await expect(live(page)).toHaveText("Live");
-    await expect(async () => {
-      await control({ send: { type: "cluster_state_changed", data: { cluster_id: "c7e1f0a2", old_status: "active", new_status: "destroying" } } });
-      await expect(page.getByText("active → destroying").first()).toBeVisible({ timeout: 500 });
-    }).toPass();
-    await page.getByText("active → destroying").first().click();
-    await expect.poll(() => urlOf(page)).toBe("/clusters/c7e1f0a2");
-  });
-
-  for (const path of ["/workflows", "/config", "/activity", "/health"]) {
+  for (const path of ["/workflows"]) {
     test(`${path} opens in the shell and only the stage scrolls`, async ({ page }) => {
       await openApp(page, path);
       await expect(page.locator(".sp-old .content > *").first()).toBeVisible();

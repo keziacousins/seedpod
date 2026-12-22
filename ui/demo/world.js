@@ -1,5 +1,7 @@
 /** The state behind one key: the gallery's made-up data, moved so that its "now" is the present. */
 import * as sample from "../src/gallery/sample.js";
+import { seed as config } from "./config.js";
+import { seed as health } from "./health.js";
 import { seed as keys } from "./keys.js";
 import { seed as presets } from "./presets.js";
 import { seed as secrets } from "./secrets.js";
@@ -65,6 +67,8 @@ export function createWorld() {
       ...snapshots(),
       ...secrets(),
       ...presets(),
+      ...config(),
+      ...health(),
       ...keys(),
       podDetail: sample.podDetail,
       kubeEvents: sample.kubeEvents,
