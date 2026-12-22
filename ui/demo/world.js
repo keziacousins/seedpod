@@ -103,6 +103,7 @@ export function createWorld() {
     ...data,
     streams: new Set(),
     streamDown: false,
+    permissions: ["*"], // of this world's key
 
     /** Sample data that is asked for again and again, such as the metrics, with its times moved to this moment. */
     fresh: (value) => moved(value, Date.now() - SAMPLE_NOW),
@@ -139,12 +140,14 @@ export function createWorld() {
      * - `delay`: `{"/api/clusters": 2000}`, in ms.
      * - `stream`: "drop" closes the event stream once, and the browser opens it again by itself; "down" also refuses new
      *   ones, until "up".
+     * - `permissions`: what the key of this world holds. Only the event stream looks at them.
      * - `send`: `{type, data}`, one event on the stream.
      * - `change`: `{clusters: {"dev-stack": {...}}, instances: {...}}`, by slug, without an event.
      * - `many`: so many more instances, to make the list scroll.
      * - `stepMs`: how long provisioning and destroying take.
      */
-    control({ fail, delay, stream, send, change = {}, many = 0, stepMs: step }) {
+    control({ fail, delay, stream, send, permissions, change = {}, many = 0, stepMs: step }) {
+      if (permissions) world.permissions = permissions;
       Object.assign(faults.fail, fail);
       Object.assign(faults.delay, delay);
       if (step !== undefined) stepMs = step;

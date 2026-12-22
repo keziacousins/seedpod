@@ -63,3 +63,11 @@ it("sends the key that another tab stored", async () => {
   await apiClient.get("/api/a");
   expect(fetched.mock.calls[0][1].headers.Authorization).toBe("Bearer two");
 });
+
+it.each([
+  ["a plain text body", "Internal Server Error"],
+  ["JSON with no detail", "{}"],
+])("names the status of a failure with %s", async (_, body) => {
+  fetched.mockImplementation(async () => new Response(body, { status: 500 }));
+  await expect(apiClient.get("/api/a")).rejects.toMatchObject({ message: "HTTP 500", status: 500 });
+});

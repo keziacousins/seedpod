@@ -219,12 +219,12 @@ test.describe("create", () => {
   });
 
   test("says what to do after a 500 with no reason", async ({ page }) => {
-    await openApp(page, "/snapshots", { before: { fail: { "POST /api/snapshots": { status: 500, detail: "Unknown error" } } } });
+    await openApp(page, "/snapshots", { before: { fail: { "POST /api/snapshots": { status: 500, detail: "HTTP 500" } } } });
     await open(page);
     await choose(page, "staging");
     await form(page).getByLabel("Name").fill("x");
     await form(page).getByRole("button", { name: "Create snapshot" }).click();
-    await expect(form(page).getByRole("alert")).toContainText("Unknown error. The server gave no reason. Look for x in the list");
+    await expect(form(page).getByRole("alert")).toContainText("HTTP 500. The server gave no reason. Look for x in the list");
   });
 
   test("tells the failure even after another snapshot was opened", async ({ page }) => {

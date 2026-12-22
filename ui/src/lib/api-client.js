@@ -65,7 +65,7 @@ class ApiClient {
     }
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Unknown error' }));
+      const error = await response.json().catch(() => ({}));
       // A 422 from request validation sends `detail` as a list of {loc, msg}.
       const detail = Array.isArray(error.detail)
         ? error.detail.map((d) => `${(d.loc || []).slice(1).join('.')}: ${d.msg}`).join('; ')

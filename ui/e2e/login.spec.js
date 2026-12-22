@@ -172,6 +172,51 @@ test.describe("the end of a session", () => {
     await expect(alerts(page)).toHaveText(ENDED);
   });
 
+  test("a revoked key whose stream the server ends leads to the login", async ({ page }) => {
+    const control = await openApp(page, "/fleet");
+    await expect(page.locator("tbody tr").first()).toBeVisible();
+    // The stream ends, the browser connects again by itself, and is refused.
+    await control({ fail: { "GET /api/events/stream": REFUSED, "GET /api/environments": REFUSED }, stream: "drop" });
+    await expect(alerts(page)).toHaveText(ENDED);
+    expect(await stored(page)).toBeNull();
+  });
+
+  test("a half-filled form is lost", async ({ page }) => {
+    const control = await openApp(page, "/keys/create");
+    await page.locator(".sp-form").getByRole("textbox", { name: "Name" }).fill("half");
+    await control({ fail: { "GET /api/environments": REFUSED }, stream: "down" });
+    await expect(alerts(page)).toHaveText(ENDED);
+    await expect(page.locator(".sp-form")).toHaveCount(0);
+  });
+
+  test("a key without events:stream says so, and stops trying", async ({ page }) => {
+    const requests = watchRequests(page);
+    const control = await openApp(page, "/fleet", { before: { permissions: ["clusters:read"] } });
+    const item = page.locator(".sp-nav-live");
+    await expect(item).toHaveText("No live updates");
+    await expect(item).toHaveAttribute("title", /events:stream/);
+    await expect(item.locator(".sp-t-idle")).toBeVisible();
+    await expect(page.locator("tbody tr").first()).toBeVisible();
+    const streams = requests("GET /api/events/stream");
+    expect(streams).toBe(2); // the stream, and the question why it was refused
+    await page.waitForTimeout(2500);
+    expect(requests("GET /api/events/stream")).toBe(streams);
+    await expectAxeClean(page);
+    await control({ permissions: ["*"] });
+    await page.getByRole("button", { name: "Log out" }).click();
+    await submit(page, newKey(page).key);
+    await expect(item).toHaveText("Live");
+  });
+
+  test("a server that is down is not a key without live updates", async ({ page }) => {
+    const control = await openApp(page, "/fleet");
+    await expect(page.locator("tbody tr").first()).toBeVisible();
+    await control({ fail: { "GET /api/environments": { status: 502, detail: "Bad gateway" } }, stream: "down" });
+    await expect(page.locator(".sp-nav-live")).toHaveText("Reconnecting");
+    await control({ fail: { "GET /api/environments": null }, stream: "up" });
+    await expect(page.locator(".sp-nav-live")).toHaveText("Live", { timeout: 15000 });
+  });
+
   test("a refused stream alone does not log out", async ({ page }) => {
     const requests = watchRequests(page);
     const control = await openApp(page, "/fleet");
@@ -181,12 +226,16 @@ test.describe("the end of a session", () => {
     await expect(app(page)).toBeVisible();
   });
 
-  test("Log out has no notice", async ({ page }) => {
-    await openApp(page, "/fleet");
+  test("Log out goes to the Fleet with no filter, and has no notice", async ({ page }) => {
+    await openApp(page, "/deployments?q=api");
     await page.getByRole("button", { name: "Log out" }).click();
     await expect(field(page)).toBeFocused();
     await expect(page.getByText(ENDED)).toHaveCount(0);
     expect(await stored(page)).toBeNull();
+    expect(urlOf(page)).toBe("/fleet");
+    await submit(page, newKey(page).key);
+    await expect(page).toHaveTitle("Fleet, Seedpod");
+    await expect(page.getByRole("searchbox", { name: "Filter fleet" })).toHaveValue("");
   });
 
   test("waits while a new key is on screen", async ({ page }) => {

@@ -51,15 +51,11 @@ function useSession() {
   useEffect(() => {
     // Before the connection opens, so that it misses no event.
     eventStore.initialize(sseClient);
-    // The stream does not say why it was refused. Any request does: a 401 is handled for every request.
-    const ask = () => apiClient.getToken() && apiClient.get("/api/environments").catch(() => {});
     const stored = (event) => (event.key === "auth_token" || event.key === null) && follow();
     const stopRejected = apiClient.onRejected(follow);
-    sseClient.on("refused", ask);
     window.addEventListener("storage", stored);
     return () => {
       stopRejected();
-      sseClient.off("refused", ask);
       window.removeEventListener("storage", stored);
     };
   }, []);
@@ -78,7 +74,12 @@ function useSession() {
     apiClient.setToken(token);
     follow();
   };
-  return { key, enter, leave: () => enter(null) };
+  const leave = () => {
+    // The next person starts at the Fleet, not at the last one's page and filter. A refused key keeps the address.
+    window.history.replaceState(null, "", fleetUrl());
+    enter(null);
+  };
+  return { key, enter, leave };
 }
 
 export function App() {

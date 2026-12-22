@@ -165,12 +165,16 @@ describe("E5: a lost connection", () => {
   it("the client's own reconnect also reads again once", async () => {
     const { result } = renderHook(() => [useLive(), useResource("/api/a")]);
     await answer(0, {});
-    act(() => FakeSource.last.fail(FakeSource.CLOSED));
+    const refused = FakeSource.last;
+    act(() => refused.fail(FakeSource.CLOSED));
+    await answer(1, {}); // the client asks why: the key is good,
+    await answer(2, {}, 503); // and the stream is not there yet
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(result.current[0]).toBe("reconnecting");
+    expect(FakeSource.last).not.toBe(refused);
     act(() => FakeSource.last.open());
     expect(result.current[0]).toBe("on");
-    expect(requests).toHaveLength(2);
+    expect(requests.filter(({ url }) => url === "/api/a")).toHaveLength(2);
   });
 
   it("the first connection is not a return", async () => {
