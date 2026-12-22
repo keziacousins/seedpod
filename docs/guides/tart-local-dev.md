@@ -3,7 +3,7 @@ title: Running seedpod against tart on macOS — setup and the Local Network tra
 type: guide
 status: active
 created: 2026-08-09
-updated: 2026-10-06
+updated: 2026-12-22
 ---
 
 # Running seedpod against `tart` on macOS
@@ -107,8 +107,9 @@ reading is that the rule belongs to the build that was approved. This is not pro
    grant ends with the session. It is the only fix here that covers `kubectl`.
 2. **Run seedpod on an interpreter that passes the detached test.** On this host that is Homebrew
    `python3.13`: `uv sync --locked --python /opt/homebrew/bin/python3.13`. Release
-   `2.0.0a0+94257164` ran on it. **Seedpod now needs 3.15** (DR-0041 erratum E5), and no build of 3.15 has had the
-   detached test yet: do it before the next release on this host. This is half a fix: the server's own
+   `2.0.0a0+94257164` ran on it. **Seedpod now needs 3.15** (DR-0041 erratum E5), and Homebrew
+   3.15.3 fails the detached test (2026-12-22: errno 65 to three VMs, while 3.13.12 connects). So start seedpod from
+   Terminal.app on the console, whose grant covers it and its `kubectl`. This is half a fix: the server's own
    connections pass, and its `kubectl` does not. The grant belongs to the build, so do the detached
    test again after Homebrew upgrades that Python.
 3. **System Settings → Privacy & Security → Local Network.** Do not expect this to help. The

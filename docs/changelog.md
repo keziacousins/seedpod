@@ -45,14 +45,17 @@ A new UI, and stricter checks of the rules file, keys and presets. It is a major
 
 ### Fixed
 - A stop took 30 seconds while a browser tab was open.
+- The undo of a failed run could be recorded as done while a machine or a DNS record was left (DR-0073). It is now
+  recorded as failed if something may be left. On DigitalOcean, the undo of a create that ended before its ID was
+  noted finds the droplet by its `cluster-uuid` tag and deletes it.
 - A held image tag in a preset lost the name of the organisation, so the image was not found.
 - An error of `kubectl apply` could store parts of a manifest. Errors stored before this release do not change.
 - Several bad values gave a 500. They give a 422 or a 400 with the reason.
 - `vite` and `opentelemetry-api` are updated for security.
 
 ### Config changes
-- **Install Python 3.15 on the host first.** On a Mac that runs tart VMs, also do the detached Local Network test in
-  `docs/guides/tart-local-dev.md` with that Python.
+- **Install Python 3.15 on the host first.** On a Mac that runs tart VMs, start seedpod from
+  Terminal.app on the console: macOS keeps a detached Python 3.15 from the VMs (`docs/guides/tart-local-dev.md`).
 - **`config/deployment-rules.yml`: remove `require_approval: true`.** No version read it, so it gave no approval step.
   3.0.0 does not start with it. 2.4.2 starts without it, so this can be done before the upgrade.
 - 3.0.0 also does not start if two rules have one name, a pattern is not text (write `"1.0"`, not `1.0`), or
