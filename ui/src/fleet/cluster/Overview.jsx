@@ -1,7 +1,8 @@
 import { Banner, Button, DataTable, Facts, Gauges, Section, useSlow } from "../../kit/index.js";
 import { useMetrics } from "../../hooks/useMetrics.js";
 import { PRESSURE_LIMITS, hasFigures, metricsUrl } from "../../lib/metrics.js";
-import { formatWhen, machineUsage, metricsNotes, staleNote, timeLeft } from "../data.js";
+import { formatWhen, timeLeft } from "../../lib/format.js";
+import { machineUsage, metricsNotes, staleNote } from "../data.js";
 import { costText, currentDeployment, needsAttention, podRows, usageDetails } from "./rows.js";
 
 const USAGE = [

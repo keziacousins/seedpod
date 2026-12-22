@@ -6,6 +6,8 @@
  * The query of the list (`show`, `q`, `sort`, `dir`) stays in the URL while panels are open. The logs of a pod add their
  * own: `container`, `previous`, `tail`.
  */
+import { decode, path, readList, withList } from "../lib/list-query.js";
+
 export const CLUSTER_TABS = ["overview", "pods", "deployments", "events", "history"];
 export const POD_TABS = ["overview", "logs", "environment", "events"];
 export const INSTANCE_TABS = ["overview", "history"];
@@ -13,22 +15,15 @@ export const INSTANCE_TABS = ["overview", "history"];
 /** The groups of the list, as `show` names them. The first is the one with no `show` in the URL. */
 export const GROUPS = ["all", "clusters", "instances", "attention", "destroyed"];
 
-const path = (...parts) => `/${parts.map(encodeURIComponent).join("/")}`;
 const tabPart = (tab) => (tab && tab !== "overview" ? [tab] : []);
 
-/** `list` is `{show, q, sort, dir}`; what has its usual value is left out. */
-function withQuery(address, { show, q, sort, dir } = {}, more = {}) {
-  const query = new URLSearchParams();
-  const set = (key, value) => value && query.set(key, value);
-  set("show", show !== GROUPS[0] && show);
-  set("q", q);
-  set("sort", sort);
-  set("dir", sort && dir === "desc" && dir);
-  set("container", more.container);
-  set("previous", more.previous && "1");
-  set("tail", more.tail && String(more.tail));
-  const text = query.toString();
-  return text ? `${address}?${text}` : address;
+/** `list` is `{show, q, sort, dir}`; `more` is the logs of a pod. */
+function withQuery(address, list, more = {}) {
+  return withList(address, list, GROUPS, [
+    ["container", more.container],
+    ["previous", more.previous && "1"],
+    ["tail", more.tail && String(more.tail)],
+  ]);
 }
 
 export const fleetUrl = (list) => withQuery("/fleet", list);
@@ -54,25 +49,6 @@ export function urlOf({ list, cluster, pod, instance }) {
   return fleetUrl(list);
 }
 
-function decode(part) {
-  try {
-    return decodeURIComponent(part);
-  } catch {
-    return part;
-  }
-}
-
-function listOf(query) {
-  const show = query.get("show");
-  const sort = query.get("sort") || "";
-  return {
-    show: GROUPS.includes(show) ? show : GROUPS[0],
-    q: query.get("q") || "",
-    sort,
-    dir: sort && query.get("dir") === "desc" ? "desc" : "asc",
-  };
-}
-
 const logsOf = (query) => ({
   container: query.get("container") || "",
   previous: query.get("previous") === "1",
@@ -92,7 +68,7 @@ export function parseRoute(url) {
   const [address, search = ""] = url.split("#")[0].split("?");
   const query = new URLSearchParams(search);
   const [page, id, ...rest] = address.split("/").filter(Boolean).map(decode);
-  const list = listOf(query);
+  const list = readList(query, GROUPS);
   const links = createLinks(list);
   const to = (redirect) => ({ redirect });
   const shown = (part) => ({ list, cluster: null, pod: null, instance: null, ...part });

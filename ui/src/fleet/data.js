@@ -2,50 +2,13 @@
 import { stateOf } from "../kit/state.js";
 import { usageTone } from "../kit/UsageLine.jsx";
 import { PRESSURE_LIMITS, formatPercent, isStale, num, swapText } from "../lib/metrics.js";
-import { formatDuration, parseUTC } from "../lib/time-utils.js";
+import { formatLeft, sentence, timeLeft } from "../lib/format.js";
 
 const MINUTE = 60000;
 const SOON = 60; // minutes: less time left than this is a warning
 
 /** Clusters the API leaves out unless it is asked for destroyed ones. */
 const GONE = ["destroyed", "zombie", "unmanaged"];
-
-/** The minutes until a time, or null when there is none. */
-export function minutesLeft(iso, now) {
-  const date = parseUTC(iso);
-  return date ? (date.getTime() - now) / MINUTE : null;
-}
-
-/** 402.9 -> "6h 42m", 42 -> "42m", and "Expired" once it has passed. Seconds never show (W2). */
-export function formatLeft(minutes) {
-  if (minutes <= 0) return "Expired";
-  const whole = Math.floor(minutes);
-  if (whole < 1) return "Under 1m";
-  if (whole < 60) return `${whole}m`;
-  return `${Math.floor(whole / 60)}h ${String(whole % 60).padStart(2, "0")}m`;
-}
-
-/** `{left, leftMinutes, leftTone}` for a row, or for a fact in a panel. `never` is the text when there is no end. */
-export function timeLeft(iso, now, never = "Never") {
-  const minutes = minutesLeft(iso, now);
-  if (minutes === null) return { left: never, leftMinutes: never ? Infinity : null };
-  return { left: formatLeft(minutes), leftMinutes: minutes, leftTone: minutes < SOON ? "warn" : undefined };
-}
-
-/** "20 Dec 2026, 09:25", in the time of the browser. */
-export function formatWhen(iso) {
-  const date = parseUTC(iso);
-  if (!date) return "";
-  const day = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-  return `${day}, ${date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
-}
-
-/** How long ago, in its largest unit: "5h ago". */
-export function formatAgo(iso, now) {
-  const minutes = minutesLeft(iso, now);
-  if (minutes === null) return "Never";
-  return minutes > -1 ? "Just now" : `${formatDuration(-minutes * 60).split(" ")[0]} ago`;
-}
 
 /**
  * The four usage figures of a machine: a cluster, a node or an instance. `entry` is its part of `/api/metrics` and
@@ -166,9 +129,6 @@ export function findRow(rows, kind, idOrSlug) {
 /** What to put in the URL: the name people know, or the id where the name may mean another cluster. */
 export const urlId = (row) => (row.slugShared || (row.kind === "cluster" && row.gone) ? row.id : row.slug);
 
-/** A sentence from the API as the end of ours, with one full stop. */
-export const sentence = (text) => `${String(text).replace(/[.\s]+$/, "")}.`;
-
 /** What to say under the list about figures that are missing or old. */
 export function metricsNotes({ data, error, lastOkAt, intervalSeconds }, now) {
   if (!data) return error ? [`No usage figures: ${sentence(error)}`] : [];
@@ -180,30 +140,4 @@ export function metricsNotes({ data, error, lastOkAt, intervalSeconds }, now) {
   }
   if (data.collecting === false) notes.push("No usage figures are being collected. Collection is off, or Seedpod has just started.");
   return notes;
-}
-
-/**
- * The failures of the lists, as one error for the table and the notes under it. `parts` is `[{label, resource}]`.
- * A key may be allowed to see one kind and not the other: that is a note, not a failure, while there is another part.
- */
-export function listProblems(parts) {
-  const denied = parts.filter(({ resource }) => resource.error?.status === 403 && !resource.data);
-  const allDenied = denied.length === parts.length;
-  const failed = parts.filter((part) => part.resource.error && (allDenied || !denied.includes(part)));
-  const notes = allDenied ? [] : denied.map(({ label, resource }) => `The ${label} are not shown: ${sentence(resource.error.message)}`);
-  if (!failed.length) return { error: null, notes };
-
-  const texts = new Map(); // one sentence for parts that failed in the same way
-  for (const { label, resource } of failed) {
-    const message = sentence(resource.error.message);
-    texts.set(message, [...(texts.get(message) || []), label]);
-  }
-  const ages = failed.map(({ resource }) => resource.asOf).filter(Boolean);
-  return {
-    error: {
-      message: [...texts].map(([message, labels]) => `Could not load the ${labels.join(" and ")}: ${message}`).join(" "),
-      asOf: ages.length ? Math.min(...ages) : undefined,
-    },
-    notes,
-  };
 }

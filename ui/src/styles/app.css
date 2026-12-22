@@ -471,10 +471,6 @@
     font-size: var(--text-sm);
 }
 
-.warning-text {
-    color: var(--yellow);
-}
-
 /* Guid Component */
 .guid-container {
     display: inline-flex;

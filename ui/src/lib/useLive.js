@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { sseClient } from "../lib/sse-client.js";
+import { sseClient } from "./sse-client.js";
 
 /**
  * Whether live updates arrive (E5). After a lost connection the client says "connected", and "reconnected" as well only

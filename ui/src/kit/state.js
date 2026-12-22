@@ -25,9 +25,9 @@ const TONES = {
     deploying: "busy",
     active: "ok",
     failed: "fail",
-    cancelled: "fail",
+    cancelled: "idle", // somebody chose this
     superseded: "idle",
-    rejected: "idle",
+    rejected: "fail",
     destroyed: "idle",
   },
   workflow: {
@@ -37,7 +37,7 @@ const TONES = {
     compensating: "warn",
     succeeded: "ok",
     failed: "fail",
-    cancelled: "fail",
+    cancelled: "idle",
   },
   // A snapshot has no status in the API: one in the list is ready. The others are for the run that makes it.
   snapshot: { ready: "ok", "in-progress": "busy", failed: "fail" },

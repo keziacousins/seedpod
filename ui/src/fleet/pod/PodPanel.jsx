@@ -3,7 +3,7 @@ import { useState } from "preact/hooks";
 import { Button, Panel } from "../../kit/index.js";
 import { splitPodName } from "../pod-name.js";
 import { POD_TABS } from "../routes.js";
-import { useResource } from "../useResource.js";
+import { useResource } from "../../lib/useResource.js";
 import { Environment } from "./Environment.jsx";
 import { Events } from "./Events.jsx";
 import { Logs } from "./Logs.jsx";

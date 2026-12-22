@@ -2,7 +2,7 @@
 import { stateOf } from "../../kit/state.js";
 import { formatBytes, formatMillicores, formatUsedOfTotal, num } from "../../lib/metrics.js";
 import { parseUTC } from "../../lib/time-utils.js";
-import { formatAgo, formatLeft, formatWhen, minutesLeft } from "../data.js";
+import { formatAgo, formatLeft, formatWhen, minutesLeft } from "../../lib/format.js";
 import { splitPodName } from "../pod-name.js";
 
 const when = (iso) => ({ when: formatWhen(iso), whenAt: parseUTC(iso)?.getTime() ?? null });

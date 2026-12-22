@@ -3,8 +3,6 @@ import { ApiKeyDetail } from "../pages/ApiKeyDetail";
 import { ApiKeyList } from "../pages/ApiKeyList";
 import { Config } from "../pages/Config";
 import { CreateApiKey } from "../pages/CreateApiKey";
-import { DeploymentDetail } from "../pages/DeploymentDetail";
-import { DeploymentList } from "../pages/DeploymentList";
 import { Health } from "../pages/Health";
 import { PresetDetail } from "../pages/PresetDetail";
 import { PresetList } from "../pages/PresetList";
@@ -29,8 +27,6 @@ export function OldPages({ url, crumbs }) {
     <div class="sp-old" key={url.split(/[?#]/)[0]}>
       <div class="content">
         <Router>
-          <DeploymentList path="/deployments" />
-          <DeploymentDetail path="/deployments/:deploymentId" />
           <PresetList path="/presets" />
           <PresetDetail path="/presets/:presetId" />
           <SnapshotList path="/snapshots" />

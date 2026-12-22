@@ -1,7 +1,7 @@
 import { route as go } from "preact-router";
 import { LogView } from "../../kit/index.js";
-import { sentence } from "../data.js";
-import { useResource } from "../useResource.js";
+import { sentence } from "../../lib/format.js";
+import { useResource } from "../../lib/useResource.js";
 import { DEFAULT_TAIL, TAILS, containersOf, logsPath } from "./pod.js";
 
 /** The log of one container. What is shown is in the URL, and a change replaces it (L8). */

@@ -1,6 +1,6 @@
 import { DataTable } from "../../kit/index.js";
-import { formatAgo } from "../data.js";
-import { useMinute } from "../useMinute.js";
+import { formatAgo } from "../../lib/format.js";
+import { useMinute } from "../../lib/useMinute.js";
 
 const COLUMNS = [
   { key: "name", label: "Reason", kind: "name", width: 200 },

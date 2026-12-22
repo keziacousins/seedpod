@@ -279,7 +279,7 @@ test.describe("loading and live updates", () => {
 
 test.describe("the shell", () => {
   test("remembers the theme and the collapsed nav, and old pages follow the theme", async ({ page }) => {
-    await openApp(page, "/deployments");
+    await openApp(page, "/snapshots");
     const ground = () => page.locator(".sp-old").evaluate((el) => getComputedStyle(el).backgroundColor);
     const dark = await ground();
     await page.getByRole("button", { name: "Light theme" }).click();
@@ -290,11 +290,11 @@ test.describe("the shell", () => {
     await expect(page.getByRole("button", { name: "Dark theme" })).toBeVisible();
   });
 
-  test("the nav and the links of old pages lead to the Fleet page and back", async ({ page }) => {
+  test("the nav and the links of other pages lead to the Fleet page and back", async ({ page }) => {
     await openApp(page, "/fleet");
     await page.getByRole("link", { name: "Deployments" }).click();
     await expect(page).toHaveTitle("Deployments, Seedpod");
-    await page.locator('.sp-old a[href="/clusters/c7e1f0a2"], .sp-old :text("c7e1f0a2")').first().click();
+    await page.getByRole("link", { name: "dev-stack" }).first().click();
     await expect.poll(() => urlOf(page)).toBe("/clusters/c7e1f0a2");
     await expect(page).toHaveTitle("dev-stack, Seedpod");
     await expect(row(page, "dev-stack")).toHaveAttribute("aria-current", "true");
@@ -311,7 +311,7 @@ test.describe("the shell", () => {
     await expect.poll(() => urlOf(page)).toBe("/clusters/c7e1f0a2");
   });
 
-  for (const path of ["/deployments", "/workflows", "/snapshots", "/secrets", "/presets", "/config", "/keys", "/keys/create", "/activity", "/health"]) {
+  for (const path of ["/workflows", "/snapshots", "/secrets", "/presets", "/config", "/keys", "/keys/create", "/activity", "/health"]) {
     test(`${path} opens in the shell and only the stage scrolls`, async ({ page }) => {
       await openApp(page, path);
       await expect(page.locator(".sp-old .content > *").first()).toBeVisible();
