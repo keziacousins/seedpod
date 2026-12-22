@@ -214,7 +214,7 @@ export function stuckNote(deployment, { cluster, runs, busy, now }) {
 }
 
 /**
- * The facts of the overview. `links` are `{cluster, profile, strategy, deployment}` hrefs; a missing one is plain text.
+ * The facts of the overview. `links` are `{cluster, profile, strategy, deployment, run}` hrefs; a missing one is plain text.
  * `runs` is null when the runs cannot be read, and undefined while they are read.
  */
 export function factsOf(deployment, { name, links, runs }) {
@@ -224,7 +224,7 @@ export function factsOf(deployment, { name, links, runs }) {
   const strategy = audit?.resolution_strategy;
   const changed = changedLabel(deployment.status);
   const run = (label, value) =>
-    value && { label, value: runText(value), tone: value.status === "failed" ? "fail" : undefined };
+    value && { label, value: runText(value), href: links.run?.(value.id), tone: value.status === "failed" ? "fail" : undefined };
   return [
     { label: "Cluster", value: name, href: links.cluster },
     { label: "Environment", value: deployment.environment },

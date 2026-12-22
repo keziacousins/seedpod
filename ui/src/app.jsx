@@ -9,32 +9,24 @@ import { apiClient } from "./lib/api-client";
 import { eventStore } from "./lib/event-store";
 import { sseClient } from "./lib/sse-client";
 import { Login } from "./login/Login.jsx";
-import { OldPages } from "./shell/OldPages.jsx";
 import { Shell } from "./shell/Shell.jsx";
 import { findPage } from "./shell/pages.js";
-import { describePage } from "./shell/sections.js";
-import "./styles/app.css";
 
 /**
  * The one child of the router, for every URL. preact-router unmounts a page when the next URL matches another pattern,
- * so the rebuilt pages, whose lists must survive that, read the URL themselves (`shell/pages.js`).
+ * so the pages, whose lists must survive that, read the URL themselves (`shell/pages.js`).
  */
 function Main({ url, ...shell }) {
-  const rebuilt = findPage(url);
-  const old = rebuilt ? null : describePage(url);
-  const redirect = rebuilt ? rebuilt.route.redirect : !old && fleetUrl();
+  const found = findPage(url);
+  const redirect = found ? found.route.redirect : fleetUrl();
   // Not a layout effect: on the first load that runs before the router listens, and the router then ignores it.
   useEffect(() => {
     if (redirect) go(redirect, true);
   }, [redirect]);
 
-  let page = null;
-  if (rebuilt) page = <rebuilt.Page key={rebuilt.section} route={rebuilt.route} />;
-  else if (old) page = <OldPages url={url} crumbs={old.crumbs} />;
-
   return (
-    <Shell section={(rebuilt || old)?.section || "fleet"} {...shell}>
-      {!redirect && page}
+    <Shell section={found?.section || "fleet"} {...shell}>
+      {!redirect && <found.Page key={found.section} route={found.route} />}
     </Shell>
   );
 }
