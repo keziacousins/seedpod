@@ -39,8 +39,44 @@ function podOf(world, { id, ns, pod: name }) {
   return pod;
 }
 
+const POD_EXTRAS = {
+  annotations: { "seedpod.io/deployment": "4c1e9a77" },
+  volumes: [
+    { name: "config", configMap: { name: "app-config" } },
+    { name: "tls", secret: { secretName: "api-tls" } },
+    { name: "cache", emptyDir: {} },
+  ],
+};
+
+// The crashing pod, as the server would send it: the phase is "Running", and the container says what is wrong.
+function crashingPod(world, pod) {
+  const app = { ...world.podDetail.containers[0], name: "worker", image: "ghcr.io/exampleco/worker:2.14.0", ports: [] };
+  return {
+    ...world.podDetail,
+    ...POD_EXTRAS,
+    ...{ name: pod.name, namespace: pod.namespace, status: "Running", node: pod.node, ip: pod.ip, labels: { app: "worker" } },
+    conditions: [
+      { type: "Initialized", status: "True" },
+      { type: "Ready", status: "False", reason: "ContainersNotReady", message: "containers with unready status: [worker]" },
+    ],
+    initContainers: [
+      {
+        ...{ name: "migrate", image: "ghcr.io/exampleco/worker:2.14.0", ready: true, restarts: 0, ports: [], env: [] },
+        state: { terminated: { reason: "Completed", exitCode: 0 } },
+      },
+    ],
+    containers: [
+      {
+        ...{ ...app, ready: false, restarts: pod.restarts },
+        state: { waiting: { reason: "CrashLoopBackOff", message: "back-off 5m0s restarting failed container=worker" } },
+      },
+    ],
+  };
+}
+
 function podDetail(world, pod) {
-  if (pod.name === world.podDetail.name) return world.podDetail;
+  if (pod.name === world.podDetail.name) return { ...world.podDetail, ...POD_EXTRAS };
+  if (pod.status === "CrashLoopBackOff") return crashingPod(world, pod);
   const crashed = pod.status !== "Running";
   const name = pod.name.split("-")[0];
   return {
@@ -60,10 +96,10 @@ function podDetail(world, pod) {
 function logsOf(world, params, query) {
   const detail = podDetail(world, podOf(world, params));
   const container = query.get("container") || detail.containers[0].name;
-  const found = detail.containers.find((row) => row.name === container);
+  const found = [...detail.initContainers, ...detail.containers].find((row) => row.name === container);
   if (!found) throw new ApiError(400, `container ${container} is not valid for pod ${detail.name}`);
   if (query.get("previous") === "true" && !found.restarts) {
-    throw new ApiError(400, `previous terminated container "${container}" in pod "${detail.name}" not found`);
+    throw new ApiError(400, "kubectl.get_pod_logs: exited 1"); // the server keeps kubectl's own words to itself
   }
   const tail = Number(query.get("tail_lines")) || 100;
   const lines = Array.from({ length: Math.max(1, Math.ceil(tail / 100)) }, () => sample.logs.split("\n")).flat();
@@ -302,7 +338,10 @@ const ROUTES = {
   },
   "GET /api/clusters/:id/deployments": (world, { id }) => {
     const cluster = clusterOf(world, id);
-    return ok({ deployments: world.deployments.filter((row) => row.cluster_id === cluster.id).map(forCluster) });
+    // As the server does it, `manifest_version` is the name of the deployment profile.
+    const profile = (row) => row.audit_history?.[0]?.deployment_profile_name ?? row.manifest_version;
+    const rows = world.deployments.filter((row) => row.cluster_id === cluster.id);
+    return ok({ deployments: rows.map((row) => ({ ...forCluster(row), manifest_version: profile(row) })) });
   },
   "GET /api/clusters/:id/audit": (world, { id }) => ok({ audit: world.auditOf(clusterOf(world, id).id) }),
 
