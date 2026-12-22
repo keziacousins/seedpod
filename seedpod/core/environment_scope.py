@@ -35,8 +35,9 @@ class EnvironmentNotAdmitted(Exception):
         self.subject = subject
 
 
-def environment_admits(key_environment: str, resource_environment: str) -> bool:
-    """``True`` iff the key is ``'all'``-scoped, or the two environments are equal."""
+def environment_admits(key_environment: str, resource_environment: str | None) -> bool:
+    """``True`` iff the key is ``'all'``-scoped, or the two environments are equal. ``None`` is a
+    resource whose environment is not known: only an ``'all'`` key may see it."""
     return key_environment == ALL_ENVIRONMENTS or key_environment == resource_environment
 
 
