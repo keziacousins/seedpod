@@ -16,7 +16,7 @@ export function DeleteDialog({ preset, links, onClose, onDone }) {
   return (
     <ConfirmDialog
       title={`Delete ${preset.name}?`}
-      text={deleteText(preset)}
+      text={deleteText()}
       confirmLabel="Delete preset"
       busyLabel="Deleting"
       destructive

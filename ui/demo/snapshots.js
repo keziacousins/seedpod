@@ -1,6 +1,6 @@
 /** The snapshots of the demo API. `seed` is their data at the start of a world, with the times of the sample data. */
 import * as sample from "../src/gallery/sample.js";
-import { HIDDEN, clusterOf } from "./clusters.js";
+import { clusterOf } from "./clusters.js";
 import { ApiError, found, ok } from "./respond.js";
 import { iso } from "./world.js";
 
