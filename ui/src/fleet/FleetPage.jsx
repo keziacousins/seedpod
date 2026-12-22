@@ -1,4 +1,4 @@
-import { useCallback, useState } from "preact/hooks";
+import { useCallback, useRef, useState } from "preact/hooks";
 import { DrillDown } from "../kit/index.js";
 import { usePage } from "../shell/context.js";
 import { Overlay } from "../shell/Shell.jsx";
@@ -44,6 +44,9 @@ export function FleetPage({ route }) {
   const row = open && findRow(fleet.rows, kind, open.id);
   usePage(describe(route, links, row?.name || (told.id === open?.id && told.name) || open?.id));
 
+  const podsRef = useRef(null); // reads the pod list of the open cluster again
+  const onGone = useCallback(() => podsRef.current?.(), []);
+
   const shared = { row, links, reload: fleet.reload };
   return (
     <>
@@ -54,7 +57,7 @@ export function FleetPage({ route }) {
         panels={[
           cluster &&
             ((covered) => (
-              <ClusterPanel key={cluster.id} id={cluster.id} tab={cluster.tab} pod={pod} covered={covered} onName={onName} {...shared} />
+              <ClusterPanel key={cluster.id} id={cluster.id} tab={cluster.tab} pod={pod} covered={covered} onName={onName} podsRef={podsRef} {...shared} />
             )),
           instance && (() => <InstancePanel key={instance.id} id={instance.id} tab={instance.tab} onName={onName} {...shared} />),
           pod &&
@@ -66,6 +69,7 @@ export function FleetPage({ route }) {
                 name={pod.name}
                 tab={pod.tab}
                 logs={pod.logs}
+                onGone={onGone}
                 {...shared}
               />
             )),

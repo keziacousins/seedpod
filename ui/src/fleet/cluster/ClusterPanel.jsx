@@ -15,9 +15,10 @@ import { DeploymentsTab, EventsTab, HistoryTab, PodsTab } from "./tabs.jsx";
 
 const LABELS = { overview: "Overview", pods: "Pods", deployments: "Deployments", events: "Events", history: "State history" };
 const EVENT_LIMIT = 200;
+const READ_AGAIN = 15; // seconds: pods and their events also change with no word from Seedpod
 const AUDIT_LIMIT = 50; // the server's own
 
-export function ClusterPanel({ id, tab, pod, covered, row, links, onName, reload: reloadList }) {
+export function ClusterPanel({ id, tab, pod, covered, row, links, onName, podsRef, reload: reloadList }) {
   const url = `/api/clusters/${encodeURIComponent(id)}`;
   const known = useRef(row?.record?.id);
   // Events carry the record's id, and `id` may be a slug.
@@ -37,11 +38,12 @@ export function ClusterPanel({ id, tab, pod, covered, row, links, onName, reload
   // Pods and events are read from the cluster itself; the others are cheap, and give the tabs their counts.
   const pods = useResource(
     active && open("overview", "pods") ? `${url}/pods` : null,
-    events("cluster_state_changed", "deployment_status_changed", "workflow_progress"),
+    { ...events("cluster_state_changed", "deployment_status_changed", "workflow_progress"), every: READ_AGAIN },
   );
+  podsRef.current = pods.reload;
   const kubeEvents = useResource(
     active && open("events") ? `${url}/events?limit=${EVENT_LIMIT}` : null,
-    events("cluster_state_changed", "deployment_status_changed"),
+    { ...events("cluster_state_changed", "deployment_status_changed"), every: READ_AGAIN },
   );
   const deployments = useResource(cluster ? `${url}/deployments` : null, events("cluster_state_changed", "deployment_status_changed"));
   const audit = useResource(cluster ? `${url}/audit` : null, events("cluster_state_changed", "deployment_status_changed"));
