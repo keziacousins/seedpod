@@ -369,7 +369,12 @@ class KindProvider:
             yield Result(InstanceState(phase="stopped", address=None, detail="container not running"))
 
     async def _destroy_instance(self, cmd: DestroyInstance) -> AsyncIterator[ProviderEvent]:
-        name = cmd.resource_ids.get("kind_cluster_name") or _cluster_name(cmd.slug)
+        name = cmd.resource_ids.get("kind_cluster_name")
+        if not name and cmd.cluster_uuid is not None:
+            # The name is noted before `kind create cluster`, so this create made nothing (DR-0073).
+            yield Result(DestroyOutcome(status=DestroyStatus.DESTROYED, note="no cluster name was noted, so none was made"))
+            return
+        name = name or _cluster_name(cmd.slug)
         existing = await self._docker_inspect(f"{name}-control-plane", "{{.State.Running}}", command_name="destroy_instance.check")
         if existing is None:
             yield Result(DestroyOutcome(status=DestroyStatus.DESTROYED, note="kind cluster already absent"))

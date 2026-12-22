@@ -138,6 +138,13 @@ class DnsService:
         record = self._unwrap_result(body, command="upsert_record")
         return DnsRecordUpserted(record_id=str(record["id"]), fqdn=str(record["name"]), zone=zone, created=True)
 
+    async def address_of(self, *, zone: str, cluster_slug: str, subdomain_pattern: str = "{cluster_slug}") -> str | None:
+        """The address in the A record of this cluster's name, or None if there is no record."""
+        zone_id = await self._zone_id(zone, command="address_of")
+        full_name = _full_name(subdomain_pattern.format(cluster_slug=cluster_slug), zone)
+        record = await self._find_record(zone_id, full_name, command="address_of")
+        return None if record is None else str(record.get("content"))
+
     async def delete_record(self, *, zone: str, record_id: str) -> DnsDeleted:
         """Row 38: 404 -> ``DnsDeleted(existed=False)`` (idempotent, never an
         exception). Salvaged from ``CloudflareDNSProvider.delete_record``

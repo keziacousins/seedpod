@@ -519,28 +519,35 @@ class DigitalOceanProvider:
             yield Result(DestroyOutcome(status=DestroyStatus.DESTROYING))
             return
 
-        # Legacy cluster-{slug} tag fallback (v1 reference-code .../digitalocean.py:909-913),
+        # No id. The undo of a create gives the uuid, and only the droplet with that tag is its own (DR-0073).
+        # Otherwise the legacy cluster-{slug} tag fallback (v1 reference-code .../digitalocean.py:909-913),
         # preserved for records whose resource_ids predate the droplet_id convention.
-        tag = f"cluster-{cmd.slug}"
+        if cmd.cluster_uuid is not None:
+            tag, kind, step = f"cluster-uuid:{cmd.cluster_uuid}", "tag", "destroy_instance.lookup"
+        else:
+            tag, kind, step = f"cluster-{cmd.slug}", "legacy tag", "destroy_instance.legacy_lookup"
         response, body = await self._request_json(
-            "GET", f"/droplets?tag_name={tag}", timeout=self.config.list_timeout_s, command="destroy_instance.legacy_lookup"
+            "GET", f"/droplets?tag_name={tag}", timeout=self.config.list_timeout_s, command=step
         )
         if response.status_code != 200:
-            self._raise_for_status(response, "destroy_instance.legacy_lookup")
+            self._raise_for_status(response, step)
         droplets = body.get("droplets") or []
         if not droplets:
             yield Result(DestroyOutcome(status=DestroyStatus.DESTROYED, note="no resources found"))
             return
         for droplet in droplets:
+            if tag not in (droplet.get("tags") or ()):
+                raise PermanentError(
+                    f"digitalocean.{step}: refusing droplet {droplet['id']}: it does not carry {tag!r}",
+                    code=ErrorCode.INVALID_INPUT, provider=self.name, command=step,
+                    detail={"droplet_id": str(droplet["id"])},
+                )
             del_response, _ = await self._request_json(
-                "DELETE",
-                f"/droplets/{droplet['id']}",
-                timeout=self.config.delete_timeout_s,
-                command="destroy_instance.legacy_lookup",
+                "DELETE", f"/droplets/{droplet['id']}", timeout=self.config.delete_timeout_s, command=step
             )
             if del_response.status_code not in (204, 404):
-                self._raise_for_status(del_response, "destroy_instance.legacy_lookup")
-        yield Result(DestroyOutcome(status=DestroyStatus.DESTROYING, note=f"destroying via legacy tag {tag}"))
+                self._raise_for_status(del_response, step)
+        yield Result(DestroyOutcome(status=DestroyStatus.DESTROYING, note=f"destroying via {kind} {tag}"))
 
     async def _probe_destruction(self, cmd: ProbeDestruction) -> AsyncIterator[ProviderEvent]:
         droplet_id = cmd.resource_ids.get("droplet_id")

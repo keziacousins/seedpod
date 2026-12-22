@@ -1394,6 +1394,7 @@ class WorkflowEngine:
                     retry_after = getattr(exc, "retry_after", None)
                     await self._cancel_aware_wait(delay_seconds(schedule, attempt, retry_after=retry_after), fresh_token)
                     continue
+                _log.warning("workflow run %s: the undo of step %s failed: %s", state.run_id, row.step_path, exc)
                 await self._mark_undo(state, row.step_path, "failed")
                 return False
             else:

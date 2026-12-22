@@ -331,9 +331,20 @@ async def test_undo_never_deletes_a_record_the_run_only_repointed():
     assert pre_existing in backend.dns_records
 
 
-async def test_undo_with_no_output_does_nothing():
-    """execute never returned, so v2 cannot know whether the POST landed -- and
-    guessing is what `created` exists to avoid (DR-0034 decision 6)."""
+async def test_undo_of_a_created_record_without_a_dns_service_fails():
+    """The process was started again without a token: the record is still there, so this is not a done undo."""
+    backend = FakeCloudflareBackend()
+    backend.add_zone(_ZONE)
+    params = CreateRecordParams(intent=DnsIntent(zone=_ZONE), slug="c-1", address="1.2.3.4")
+    output = await DnsCreateRecord(dns=_service(backend)).execute(params, _ctx())
+
+    with pytest.raises(PermanentError, match="no DNS service"):
+        await DnsCreateRecord(dns=None).undo(params, output, {}, _ctx())
+
+
+async def test_undo_with_no_output_leaves_a_record_with_another_address():
+    """execute never returned. A record that points somewhere else is not what this run wrote. One that points at
+    this run's address fails the undo: tests/engine/test_undo_result.py (DR-0073)."""
     backend = FakeCloudflareBackend()
     zone_id = backend.add_zone(_ZONE)
     record_id = backend.add_record(zone_id=zone_id, name=f"c-1.{_ZONE}", content="9.9.9.9")

@@ -52,7 +52,7 @@ test.describe("the list", () => {
     await expect(runRow(page, 1178)).toContainText("Blocked");
     await expect(runRow(page, 1177)).toContainText("Unknown");
     await expect(runRow(page, 1177)).toContainText("cannot tell whether the restore");
-    await expect(runRow(page, 1174)).toContainText("May have left things");
+    await expect(runRow(page, 1174)).toContainText("Undo incomplete");
     await expect(runRow(page, 1173)).toContainText("May have left things");
     // Its cluster was destroyed later.
     await expect(runRow(page, 1175)).not.toContainText("Undo incomplete");
@@ -172,13 +172,13 @@ test.describe("a run", () => {
     await expect(run.getByRole("button", { name: /cancel/i })).toHaveCount(0);
   });
 
-  test("warns when the undo of a create may have had no ID, also on the step", async ({ page }) => {
+  test("warns when the undo of a create did not finish, also on the step", async ({ page }) => {
     await open(page, at(1174));
     const run = runPanel(page, "provision-digitalocean", 1174);
     await expect(run).toContainText("Something may be left behind");
-    await expect(run).toContainText("The undo may have had no ID to remove. A machine may still be there.");
+    await expect(run).toContainText("The undo did not finish for create. What was made there may still be there and cost money.");
     await run.getByRole("link", { name: "Open step" }).click();
-    await expect(fact(panel(page, "create"), "Undo")).toContainText("no ID to remove");
+    await expect(fact(panel(page, "create"), "Undo")).toContainText("The undo failed. What this step made may still be there and cost money.");
   });
 
   test("warns when a provision ended on an internal error", async ({ page }) => {

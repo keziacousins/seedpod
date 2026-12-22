@@ -301,6 +301,8 @@ class ProviderStep(Step[P, O]):
             pass                                                  # idempotent, absence-tolerant by C-10/C-23
 ```
 
+*Amended by DR-0073: the undo reads the `DestroyOutcome` instead of dropping it, and raises if something was not removed or if there is no inverse.*
+
 `Observed.data` is therefore normatively "the persisted `workflow_steps.notes`", not an in-memory fold — Seam C's §5.2 docstring is amended to say so. Domain steps (non-provider) keep hand-written `undo` where needed. **Seams changed: B (adapter added), C (Observed provenance).**
 
 ### Conflict 8 — Workflow outcome/emit events that don't exist in Seam A's union (`InfraAllocated`, `DropletReady`, `DestroyCompleted`, `DestroyStalled`, `ProvisionCancelled`, `DeployCancelled`)

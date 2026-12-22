@@ -30,13 +30,16 @@ const provision = (run) => run.workflow.startsWith("provision");
 /** Only DigitalOcean bills for a machine. A record that is not known may be one. */
 const bills = (record) => !record?.provider || record.provider === "digitalocean";
 const mayBeThere = (record) => `may still be there${bills(record) ? " and cost money" : ""}`;
-const NO_ID = "The undo may have had no ID to remove. A machine may still be there. Check at the provider.";
 
 /** Why something of this run may be left behind, or "". `record` is its cluster or instance, if known. */
 function leftText(run, record) {
   const check = `${mayBeThere(record)}. Check at the provider.`;
-  if (run.undo_incomplete?.length) {
-    return `The undo did not finish for ${run.undo_incomplete.join(", ")}. What was made there ${check}`;
+  const kept = run.undo_incomplete;
+  if (kept?.length) {
+    // Only a machine costs money. The list has no step rows, so there any step may have made one.
+    const machine = !run.steps || run.steps.some((step) => kept.includes(step.path) && CREATE_VERBS.includes(step.verb));
+    const there = machine ? check : "may still be there. Check at the provider.";
+    return `The undo did not finish for ${kept.join(", ")}. What was made there ${there}`;
   }
   if (provision(run) && run.status === "failed") {
     // A provision that gives up on an unreachable provider undoes nothing, and does not set `undo_incomplete`.
@@ -50,10 +53,6 @@ function leftText(run, record) {
       return `Seedpod ended this run on an internal error and undid nothing. What it made ${check}`;
     }
   }
-  // `infra.create_instance` undoes by the ID of the machine. A try that ended early may have recorded none, and the
-  // undo then does nothing and still counts as done. `instance.create` finds its VM by name, so it is not meant.
-  const ended = run.status === "failed" || run.status === "cancelled";
-  if (ended && run.cluster_id && provision(run) && run.failed_step === "create") return NO_ID;
   if (run.status === "failed" && run.workflow.startsWith("destroy")) {
     const again = run.instance_id ? " Seedpod tries again by itself, see Timers." : "";
     return `The destroy failed. The machine ${check}${again}`;
@@ -190,11 +189,12 @@ export const STEP_GROUPS = [
 export function undoText(step, run, names) {
   const { record, type } = targetOf(names, run);
   const after = record?.status === "destroyed" ? `The ${type} was destroyed later.` : "";
-  if (step.verb === "infra.create_instance" && step.undo_status === "done" && !step.output) {
-    if (step.status === "failed" || step.status === "cancelled") return after ? `Undone. ${after}` : NO_ID;
-  }
+  // Done means that nothing of the step is left, also after a try that noted no ID (DR-0073).
   if (step.undo_status === "done") return "Undone";
-  if (step.undo_status === "failed") return `The undo failed. ${after || `What this step made ${mayBeThere(record)}.`}`;
+  if (step.undo_status === "failed") {
+    const there = CREATE_VERBS.includes(step.verb) ? mayBeThere(record) : "may still be there";
+    return `The undo failed. ${after || `What this step made ${there}.`}`;
+  }
   if (step.undoable === false) return "This step has no undo";
   if (step.undo_status === "skipped") {
     if (step.status === "failed_continued") return "Not undone: the run went on after this step failed";
