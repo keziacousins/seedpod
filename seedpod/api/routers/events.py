@@ -16,7 +16,7 @@ normalizes an unset environment to the ``'all'`` sentinel at key-creation time) 
 passed through as-is; ``SSEHub``'s own filter already treats ``'all'`` as unscoped
 (``seedpod/runtime/sse.py``'s docstring).
 
-**A browser that is too slow (DR-0071).** The hub ends the stream of a subscriber that is
+**A browser that is too slow (DR-0072).** The hub ends the stream of a subscriber that is
 too far behind: after the events it has queued comes ``None``, and this generator returns.
 The browser connects again by itself, and the pages read their data again.
 

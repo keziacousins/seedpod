@@ -4,7 +4,7 @@ type: decision
 status: active
 created: 2026-10-25
 updated: 2026-12-22
-amended-by: DR-0055, DR-0068, DR-0071
+amended-by: DR-0055, DR-0068, DR-0072
 ---
 
 # DR-0054: a scoped key acts only on its environment

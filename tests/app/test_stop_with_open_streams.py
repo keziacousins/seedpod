@@ -1,4 +1,4 @@
-"""The event stream over a real uvicorn server and a real socket (DR-0071): a stop while a browser is
+"""The event stream over a real uvicorn server and a real socket (DR-0072): a stop while a browser is
 connected, and a browser that does not read. ``httpx.ASGITransport`` cannot show either one, because it has no
 connection for uvicorn to wait for and no socket buffer to fill."""
 

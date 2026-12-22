@@ -536,7 +536,7 @@ class App:
             await self.engine.stop()              # cooperative; cursors persisted, resume next boot
         await self.executor.stop()
         await self.subprocesses.shutdown()
-        await self.hub.close(grace_period=0.5)    # salvaged put_nowait shutdown dance (uvicorn/SSE deadlock); under __main__ already closed at the stop signal (DR-0071)
+        await self.hub.close(grace_period=0.5)    # salvaged put_nowait shutdown dance (uvicorn/SSE deadlock); under __main__ already closed at the stop signal (DR-0072)
         self.db.dispose()
 
     @asynccontextmanager
@@ -580,7 +580,7 @@ def main() -> None:
     setup_logging()                               # once (v1 called it twice)
     app = build_app(AppConfig.from_env())
     build_http_server(app).run()                  # uvicorn, timeout_graceful_shutdown=30; a stop closes
-                                                  # app.hub before uvicorn waits for connections (DR-0071)
+                                                  # app.hub before uvicorn waits for connections (DR-0072)
 # start.py keeps only what's orthogonal to wiring: load_dotenv, PID-file singleton check,
 # log rotation — then calls main(). Both salvaged verbatim.
 ```

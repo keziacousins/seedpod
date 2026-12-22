@@ -13,11 +13,11 @@ are salvaged at different fidelities:
 fed by ``await queue.put(...)`` (sse_manager.py:29) -- a slow/dead consumer lets the
 queue, and therefore process memory, grow without bound. This module bounds every
 per-subscriber queue. A subscriber that is ``queue_size`` events behind is dropped: it
-gets what is queued, then ``None``, which ends its stream (DR-0071). The browser connects
+gets what is queued, then ``None``, which ends its stream (DR-0072). The browser connects
 again and the pages read their data again. Skipping events instead would leave a page
 wrong with nothing to say so. ``broadcast()`` never blocks and never raises.
 
-**Per-connection environment scoping (DR-0010, amended by DR-0071).**
+**Per-connection environment scoping (DR-0010, amended by DR-0072).**
 ``subscribe(environment=...)`` records the authenticated key's scope (``None`` and
 ``"all"`` = unscoped) and ``broadcast(type, data, environment=...)`` accepts the event's
 origin environment (``Notify.environment``, threaded through by the drain-side effect
@@ -43,7 +43,7 @@ UI-contract §2/obligation 2 depends on the client actually receiving this messa
 switches the client's reconnect backoff to a fixed 15s delay), so it is queued even for
 a subscriber that is at its bound. ``seedpod/__main__.py`` calls ``close()`` when the stop
 signal arrives, before uvicorn waits for open connections; ``App.stop()`` calls it again,
-which does nothing (DR-0071). A stream that opens after that gets the message at once.
+which does nothing (DR-0072). A stream that opens after that gets the message at once.
 
 **Envelope (obligation 4).** ``broadcast()`` wraps every event in
 ``{type, data: {...}, timestamp}``, timestamp via the injected ``Clock`` (never

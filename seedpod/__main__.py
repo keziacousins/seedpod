@@ -119,7 +119,7 @@ def build_server(
 
 
 class _Server(uvicorn.Server):
-    """uvicorn, but a stop ends the event streams first (DR-0071).
+    """uvicorn, but a stop ends the event streams first (DR-0072).
 
     uvicorn waits for open connections before it runs the lifespan's shutdown, and
     ``App.stop()``, which closes the hub, is in that shutdown. So one open browser tab

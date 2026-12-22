@@ -1,12 +1,12 @@
 ---
-title: DR-0071 — an event stream carries only what its key may see, and ends when it cannot go on
+title: DR-0072 — an event stream carries only what its key may see, and ends when it cannot go on
 type: decision
 status: active
 created: 2026-12-22
 updated: 2026-12-22
 ---
 
-# DR-0071: an event stream carries only what its key may see, and ends when it cannot go on
+# DR-0072: an event stream carries only what its key may see, and ends when it cannot go on
 
 **Status: ACTIVE.** Amends DR-0010 (points 2 and 3, and the alternative "strict scoping") and DR-0054 ("SSE progress
 events" under "Not decided here").

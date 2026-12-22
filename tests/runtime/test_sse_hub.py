@@ -6,11 +6,11 @@ Covers: subscribe/broadcast/unsubscribe basics; the obligation-4 envelope shape 
 a clock-driven timestamp (advancing the ``FrozenClock`` between broadcasts changes
 the emitted timestamp, proving it is read at broadcast time, not construction time);
 a slow consumer's stream ends at the bound instead of growing unbounded or skipping
-events, while a healthy sibling subscriber still receives everything (DR-0071);
+events, while a healthy sibling subscriber still receives everything (DR-0072);
 ``close()`` queues ``server_shutdown`` to every subscriber (waking a consumer
 blocked on ``queue.get()``) before the grace period elapses, then drains every
 subscriber by the time it returns; and the per-connection environment filter of
-DR-0010 as DR-0071 changed it (scope match delivered, scope mismatch skipped, ``"all"``
+DR-0010 as DR-0072 changed it (scope match delivered, scope mismatch skipped, ``"all"``
 scope receives everything, an event with no environment reaches only ``"all"``).
 """
 
@@ -269,7 +269,7 @@ async def test_close_delivers_server_shutdown_to_environment_scoped_subscribers(
     # DR-0010 "Alternatives considered" pins server_shutdown delivery to SCOPED
     # connections as load-bearing (strict scoping was rejected specifically because
     # it would break server_shutdown for scoped connections -- v1 delivered it to
-    # everyone and the SPA's reconnect logic depends on it). DR-0071 made the filter
+    # everyone and the SPA's reconnect logic depends on it). DR-0072 made the filter
     # strict, so close() must go past it.
     hub = SSEHub(FrozenClock(NOW))
     _, staging_queue = hub.subscribe(environment="staging")
@@ -281,7 +281,7 @@ async def test_close_delivers_server_shutdown_to_environment_scoped_subscribers(
 
 
 # ---------------------------------------------------------------------------
-# DR-0010: per-connection environment scoping, with DR-0071's rule for an event
+# DR-0010: per-connection environment scoping, with DR-0072's rule for an event
 # that has no environment.
 # ---------------------------------------------------------------------------
 

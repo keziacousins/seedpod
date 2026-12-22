@@ -460,7 +460,7 @@ async def test_the_runs_own_notifications_name_the_instance_not_a_cluster(tmp_pa
     (run,) = await runs(stack)
     job = [c for c in stack.hub.calls if c[0] in ("job_started", "job_completed")]
     about = {"run_id": run.id, "workflow": "provision-instance-fake", "instance_id": "i1"}
-    assert job == [  # DR-0071: with the environment of the instance
+    assert job == [  # DR-0072: with the environment of the instance
         ("job_started", about, "ephemeral"),
         ("job_completed", {**about, "status": "succeeded"}, "ephemeral"),
     ]

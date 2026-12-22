@@ -742,7 +742,7 @@ class OutboxRepository:
         ``effect_id = "run/{run_id}@{step_path}#{ordinal}"``, ``aggregate_type='run'``,
         ``to_version=0``. Reuses ``core.effects.Notify`` + ``core.codec.canonical_json``
         so the payload encoding matches every other outbox row's convention exactly.
-        The environment is that of the run's cluster or instance (DR-0071), read here so
+        The environment is that of the run's cluster or instance (DR-0072), read here so
         that no caller can leave it out."""
         now = clock.now()
         environment = session.execute(

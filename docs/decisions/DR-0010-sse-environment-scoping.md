@@ -4,7 +4,7 @@ type: decision
 status: active
 created: 2026-07-16
 updated: 2026-12-22
-amended-by: DR-0071
+amended-by: DR-0072
 ---
 
 # DR-0010: SSE per-connection environment scoping survives (v1 parity)
