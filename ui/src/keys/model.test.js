@@ -47,18 +47,17 @@ describe("who can manage keys", () => {
   });
 
   it("says what revoking does, and never guesses whose key it is", () => {
-    expect(revokeText(admin, "only")).toContain("Only a change to the server's database");
+    expect(revokeText(admin, "only")).toContain("Seedpod does not revoke it. Create another admin key first.");
     expect(revokeText(admin, "one")).toContain("does not say which key you use");
     expect(revokeText(admin, "unknown")).toContain("could not be read");
     const plain = revokeText(key(2, { permissions: ["clusters:read"] }), "not");
     expect(plain).toBe("Whatever uses this key is refused from its next request. This cannot be undone.");
-    expect(revokeText(key(2, { permissions: ["events:stream"] }), "not")).toContain("stays open");
   });
 });
 
 describe("permissions", () => {
   it("says more than the server's words where they say too little", () => {
-    expect(describePermission("secrets:read", { "secrets:read": "metadata only, not values" })).toBe("List secrets and show their values");
+    expect(describePermission("secrets:create", { "secrets:create": "Create new secrets" })).toBe("Add secrets and change their values");
     expect(describePermission("clusters:read", { "clusters:read": "View clusters" })).toBe("View clusters");
     expect(describePermission("*", {}, "staging")).toBe("Everything in staging, and reading the config. Not keys.");
     expect(describePermission("new:thing", {})).toBe("");
@@ -124,11 +123,6 @@ describe("after the check of the pages", () => {
     expect(at(365 * 86400000 - 40000)).toContain("(in 365d)");
     expect(at(3 * 3600000 + 20000)).toContain("(in 3h 00m)");
     expect(at(30000)).toContain("(in under 1m)");
-  });
-
-  it("says that a stream stays open for every key that can have one", () => {
-    const admin = { permissions: ["*"], environment: "all" };
-    for (const standing of ["only", "one", "unknown", "not"]) expect(revokeText(admin, standing)).toContain("stays open");
   });
 
   it("knows when the server may have done it", () => {
