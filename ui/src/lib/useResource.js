@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { apiClient } from "../lib/api-client.js";
-import { sseClient } from "../lib/sse-client.js";
+import { apiClient } from "./api-client.js";
+import { sseClient } from "./sse-client.js";
 import { live } from "./useLive.js";
 
 const EMPTY = { url: null, data: null, error: null, asOf: null };

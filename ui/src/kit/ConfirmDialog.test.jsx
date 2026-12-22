@@ -28,6 +28,12 @@ describe("ConfirmDialog", () => {
     expect(button("Destroy cluster").className).toContain("sp-btn-fill");
   });
 
+  it("cancelLabel names the way out, and focus still starts there when destructive", async () => {
+    await show({ destructive: true, confirmLabel: "Cancel deployment", cancelLabel: "Keep deployment" });
+    expect(document.activeElement).toBe(button("Keep deployment"));
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
   it("K3: otherwise focus starts on the confirm button, which is primary", async () => {
     await show({});
     expect(document.activeElement).toBe(button("Destroy cluster"));

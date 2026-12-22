@@ -1,6 +1,6 @@
 /** What the instance panel and the create form work out. No requests and no clock in here. */
 import { formatDuration, parseUTC } from "../../lib/time-utils.js";
-import { formatWhen } from "../data.js";
+import { formatWhen } from "../../lib/format.js";
 
 const HOUR = 3600;
 

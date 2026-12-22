@@ -1,27 +1,9 @@
 import { useState } from "preact/hooks";
 import { ConfirmDialog, FormPanel, TextArea, TextField } from "../../kit/index.js";
 import { apiClient } from "../../lib/api-client.js";
+import { useSend } from "../../lib/useSend.js";
 import { Overlay } from "../../shell/Shell.jsx";
 import { EXTEND_HOURS, destroyBlocked, destroyQuery, destroyText, extendNote, rehabilitateBlocked, rehabilitateText } from "./rows.js";
-
-/** Sends one change. `error` is the API's own text; the dialog stays open with it. */
-function useSend(done) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const send = async (request) => {
-    setBusy(true);
-    setError("");
-    try {
-      await request();
-    } catch (failure) {
-      setError(failure.message);
-      setBusy(false);
-      return;
-    }
-    done();
-  };
-  return { busy, error, send };
-}
 
 const path = (cluster) => `/api/clusters/${encodeURIComponent(cluster.id)}`;
 

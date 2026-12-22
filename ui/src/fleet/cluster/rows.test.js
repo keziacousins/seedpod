@@ -17,7 +17,7 @@ import {
   restoreRows,
   usageDetails,
 } from "./rows.js";
-import { formatWhen } from "../data.js";
+import { formatWhen } from "../../lib/format.js";
 
 const NOW = Date.parse("2026-12-22T09:00:00+00:00");
 const at = (minutes) => new Date(NOW + minutes * 60000).toISOString().replace("Z", "+00:00");

@@ -1,11 +1,12 @@
 import { route as go } from "preact-router";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useMetrics } from "../../hooks/useMetrics.js";
 import { Banner, Button, DataTable, Facts, Gauges, Section, Segments, Tag, useSlow } from "../../kit/index.js";
 import { age } from "../../kit/table-data.js";
 import { formatBytes, formatMillicores, metricsUrl, num } from "../../lib/metrics.js";
-import { formatAgo, metricsNotes, sentence } from "../data.js";
-import { useMinute } from "../useMinute.js";
+import { formatAgo, sentence } from "../../lib/format.js";
+import { metricsNotes } from "../data.js";
+import { useMinute } from "../../lib/useMinute.js";
 import { containerStatus, containersOf, failures, isGone, portsText, splitImage, volumeRows } from "./pod.js";
 
 const FIGURES = [

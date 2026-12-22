@@ -9,7 +9,7 @@ export const NAV = [
 ];
 
 // What one item of a section is called, for the pages that do not say it themselves yet.
-const ONE = { deployments: "Deployment", snapshots: "Snapshot", presets: "Preset", keys: "API key" };
+const ONE = { snapshots: "Snapshot", presets: "Preset", keys: "API key" };
 
 function decode(part) {
   try {

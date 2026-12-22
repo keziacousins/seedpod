@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sseClient } from "../lib/sse-client.js";
+import { sseClient } from "./sse-client.js";
 import { live, useLive } from "./useLive.js";
 import { useResource } from "./useResource.js";
 

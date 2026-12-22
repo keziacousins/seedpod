@@ -1,6 +1,6 @@
 import { createPortal } from "preact/compat";
 import { useContext, useEffect, useMemo, useState } from "preact/hooks";
-import { useLive } from "../fleet/useLive.js";
+import { useLive } from "../lib/useLive.js";
 import { AppShell, Notice } from "../kit/index.js";
 import { ShellContext } from "./context.js";
 import { NAV } from "./sections.js";

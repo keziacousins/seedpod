@@ -1,8 +1,10 @@
 import Router, { route as go } from "preact-router";
 import { useEffect, useState } from "preact/hooks";
+import { DeploymentsPage } from "./deployments/DeploymentsPage.jsx";
+import { parseRoute as parseDeployments } from "./deployments/routes.js";
 import { FleetPage } from "./fleet/FleetPage.jsx";
 import { fleetUrl, parseRoute } from "./fleet/routes.js";
-import { live } from "./fleet/useLive.js";
+import { live } from "./lib/useLive.js";
 import { useTheme } from "./kit/index.js";
 import { apiClient } from "./lib/api-client";
 import { eventStore } from "./lib/event-store";
@@ -15,20 +17,27 @@ import "./styles/app.css";
 
 /**
  * The one child of the router, for every URL. preact-router unmounts a page when the next URL matches another pattern,
- * so the Fleet page, whose list must survive that, reads the URL itself (`fleet/routes.js`).
+ * so the Fleet and Deployments pages, whose lists must survive that, read the URL themselves (their `routes.js`).
  */
 function Main({ url, ...shell }) {
   const fleet = parseRoute(url);
-  const old = fleet ? null : describePage(url);
-  const redirect = fleet ? fleet.redirect : !old && fleetUrl();
+  const deployments = fleet ? null : parseDeployments(url);
+  const old = fleet || deployments ? null : describePage(url);
+  const rebuilt = fleet || deployments;
+  const redirect = rebuilt ? rebuilt.redirect : !old && fleetUrl();
   // Not a layout effect: on the first load that runs before the router listens, and the router then ignores it.
   useEffect(() => {
     if (redirect) go(redirect, true);
   }, [redirect]);
 
+  let page = null;
+  if (fleet) page = <FleetPage route={fleet} />;
+  else if (deployments) page = <DeploymentsPage route={deployments} />;
+  else if (old) page = <OldPages url={url} crumbs={old.crumbs} />;
+
   return (
-    <Shell section={old ? old.section : "fleet"} {...shell}>
-      {!redirect && (fleet ? <FleetPage route={fleet} /> : <OldPages url={url} crumbs={old.crumbs} />)}
+    <Shell section={old ? old.section : deployments ? "deployments" : "fleet"} {...shell}>
+      {!redirect && page}
     </Shell>
   );
 }

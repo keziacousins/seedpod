@@ -21,6 +21,30 @@ export function moved(value, ms) {
   );
 }
 
+/**
+ * States the gallery's data does not have. They are only here, so that the counts of the Fleet tests stay as they are.
+ */
+function moreDeployments(deployments) {
+  const like = (id, from, status, minutes, more) => {
+    const base = deployments.find((row) => row.deployment_id === from);
+    const when = iso(SAMPLE_NOW - minutes * 60000);
+    return { ...base, deployment_id: id, status, spec_ref: `spec-${id}`, deployed_at: when, updated_at: when, ...more };
+  };
+  const rejected = "manifest resolution failed: no image found for service worker";
+  return [
+    like("a8d41f07-5c2e-4b8a-9f31-0c6e2d7a9b15", "90cc12de", "deploying", 2),
+    like("c3b7e920", "90cc12de", "failed", 300, {
+      failure_reason: "deploy.await_wave: deployment api was not ready after 300 seconds",
+    }),
+    like("e91a5c3d", "61ab30c4", "rejected", 500, { spec_ref: null, resolved_images: {}, audit_history: [], failure_reason: rejected }),
+    like("b05f7d18", "61ab30c4", "cancelled", 700),
+    like("d4e8a612", "2f60d1b8", "destroyed", 3000, {
+      ...{ cluster_id: "0ab7741e", failure_reason: null, deployed_by: "api:demo" },
+      audit_history: [{ ...deployments.find((row) => row.deployment_id === "2f60d1b8").audit_history[0], triggering_repo: "preset:nightly" }],
+    }),
+  ];
+}
+
 const matches = (pattern, method, path) => {
   const [verb, route] = pattern.includes(" ") ? pattern.split(" ") : [method, pattern];
   return verb === method && (route.endsWith("*") ? path.startsWith(route.slice(0, -1)) : path === route);
@@ -32,8 +56,8 @@ export function createWorld() {
     {
       clusters: sample.clusters,
       instances: sample.instances,
-      deployments: sample.deployments,
-      workflows: sample.workflows,
+      deployments: [...sample.deployments, ...moreDeployments(sample.deployments)],
+      workflows: [{ ...sample.workflows[1], id: "1183", status: "running", cluster_id: "3b9d2c44", deployment_id: "a8d41f07-5c2e-4b8a-9f31-0c6e2d7a9b15", finished_at: null }, ...sample.workflows],
       snapshots: sample.snapshots,
       secrets: sample.secrets,
       presets: sample.presets,

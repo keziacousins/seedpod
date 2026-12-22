@@ -11,6 +11,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
  *   in the document is on top, as it is on the screen.
  * - `initialFocus` is a ref or a selector inside the layer. The default is the layer itself, so give it a label.
  * - On close, focus goes back to what opened it. If that is gone, to what opened the layer before, and so on.
+ * - When the element with focus in a layer is removed, at once or later, the layer takes the focus.
  *
  * Mount the component to open the layer and unmount it to close it. A component inside a layer that uses Escape for
  * itself calls `preventDefault()` on the event.
@@ -23,6 +24,12 @@ export function useLayer({ onEscape, dirty = false, trap = false, initialFocus }
     return { el: null, opener, parent: opener ? layerAround(opener) : closing || topLayer() };
   });
   Object.assign(layer, { onEscape, dirty, trap });
+
+  // A button can go away after it got the focus back, for example when the answer to its own action is read.
+  useLayoutEffect(() => {
+    // Not while a layer is closing: what opened it gets the focus first.
+    if (!closing && layer.held && !layer.held.isConnected && !focused() && topLayer() === layer) tryFocus(layer.el);
+  });
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -143,6 +150,7 @@ function keepInside(event, el) {
 }
 
 function onFocusIn(event) {
+  for (const layer of layers) if (layer.el.contains(event.target)) layer.held = event.target;
   const top = topLayer();
   if (top.trap && !top.el.contains(event.target)) tryFocus(tabbable(top.el)[0]) || tryFocus(top.el);
 }

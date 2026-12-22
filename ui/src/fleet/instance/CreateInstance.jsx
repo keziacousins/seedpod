@@ -3,7 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { FormPanel, RadioField, SelectField, TextArea, TextField, useSlow } from "../../kit/index.js";
 import { apiClient } from "../../lib/api-client.js";
 import { useNotify } from "../../shell/context.js";
-import { useResource } from "../useResource.js";
+import { useResource } from "../../lib/useResource.js";
 import { checkForm, createBody, formValues, gib, hoursText, isDirty, price, templateProblem } from "./model.js";
 
 const UNCHANGED = { template: null, size: null, environment: null, lease: null, name: "", key: "" };

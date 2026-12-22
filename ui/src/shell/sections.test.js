@@ -3,8 +3,8 @@ import { NAV, describePage } from "./sections.js";
 
 describe("describePage", () => {
   it.each([
-    ["/deployments", "deployments", "Deployments"],
-    ["/deployments/4c1e9a77?x=1", "deployments", "Deployments / Deployment 4c1e9a77"],
+    ["/snapshots", "snapshots", "Snapshots"],
+    ["/snapshots/s1?x=1", "snapshots", "Snapshots / Snapshot s1"],
     ["/keys/create", "keys", "API keys / Create API key"],
     ["/keys/12", "keys", "API keys / API key 12"],
     ["/config?tab=rules", "config", "Config"],
