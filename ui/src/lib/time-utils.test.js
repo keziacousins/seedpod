@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { formatDate, formatDateTime, formatTime, parseUTC } from "./time-utils";
+import { formatDateTime, formatDuration, formatRemaining, formatTime, parseUTC } from "./time-utils";
 
 describe("parseUTC", () => {
   it("parses the +00:00 offset v2 actually sends", () => {
@@ -51,7 +51,7 @@ describe("formatters", () => {
   it("render a placeholder instead of NaN for missing input", () => {
     // "NaNh NaNm" reaching the UI is the symptom smoke 6 found; every formatter
     // must degrade to a dash.
-    for (const fn of [formatDateTime, formatTime, formatDate]) {
+    for (const fn of [formatDateTime, formatTime]) {
       expect(fn(null)).toBe("-");
       expect(fn("")).toBe("-");
     }
@@ -59,10 +59,33 @@ describe("formatters", () => {
 
   it("render something non-empty for a real v2 timestamp", () => {
     const ts = "2026-08-10T17:53:33.754426+00:00";
-    for (const fn of [formatDateTime, formatTime, formatDate]) {
+    for (const fn of [formatDateTime, formatTime]) {
       const out = fn(ts);
       expect(out).not.toBe("-");
       expect(out).not.toMatch(/NaN/);
     }
+  });
+});
+
+describe("formatDuration", () => {
+  it("shows the units that are not zero", () => {
+    expect(formatDuration(5430)).toBe("1h 30m 30s");
+    expect(formatDuration(90000)).toBe("1d 1h");
+    expect(formatDuration(0)).toBe("0s");
+  });
+
+  it("refuses a negative or missing length", () => {
+    expect(formatDuration(-1)).toBe("-");
+    expect(formatDuration(undefined)).toBe("-");
+  });
+});
+
+describe("formatRemaining", () => {
+  const now = Date.parse("2026-08-10T12:00:00Z");
+
+  it("counts down to a +00:00 timestamp, and says Expired after it", () => {
+    expect(formatRemaining("2026-08-10T13:00:05+00:00", now)).toBe("1h 5s");
+    expect(formatRemaining("2026-08-10T12:00:00+00:00", now)).toBe("Expired");
+    expect(formatRemaining(null, now)).toBe("-");
   });
 });

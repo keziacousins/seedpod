@@ -73,6 +73,9 @@ def test_shipped_files_present():
         "destroy-cloud.yml",
         "destroy-shared.yml",
         "deploy-rollback.yml",
+        "provision-instance-tart.yml",  # DR-0055: a bare VM, not a cluster
+        "provision-instance-digitalocean.yml",
+        "destroy-instance.yml",
     }
 
 
@@ -162,7 +165,7 @@ def test_provision_digitalocean_head_shrinks_to_cluster_id_per_conflict_10():
     assert create_step.id == "create"
     assert create_step.uses == "infra.create_instance"
     assert create_step.emit.event == "InfraAllocated"
-    assert set(create_step.emit.payload) == {"resource_ids"}
+    assert set(create_step.emit.payload) == {"resource_ids", "provider_size"}  # DR-0061: and the size used
 
 
 def test_provision_digitalocean_known_hosts_threaded_per_conflict_14():
@@ -325,3 +328,80 @@ def test_vendor_prefixed_verbs_appear_only_in_their_own_providers_workflow(path:
                 f"{path.name}:{step.id} uses vendor-prefixed verb {step.uses!r}, "
                 f"which P7 permits only in {expected_file!r}"
             )
+
+
+# ---------------------------------------------------------------------------
+# DR-0061: an instance workflow file from before the release is refused at startup, not silently ignored.
+# ---------------------------------------------------------------------------
+
+_DR_0061_PARAMS = ",\n           equivalents: {from: spec.equivalents}, size_prices: {from: spec.size_prices}"
+
+
+@pytest.mark.parametrize("name", ["provision-instance-digitalocean.yml", "provision-instance-tart.yml"])
+def test_an_instance_workflow_without_the_equivalents_params_is_refused(name):
+    """`instance.create` requires `equivalents` and `size_prices`: a template's equivalents would otherwise do nothing,
+    and nobody would see it. The refusal is the `WorkflowMismatch` an operator already knows (DR-0060 decision 5)."""
+    text = (WORKFLOWS_DIR / name).read_text()
+    old = text.replace(_DR_0061_PARAMS, "")
+    assert old != text
+    with pytest.raises(ConfigError, match=r"V2.*missing required Params keys: \['equivalents', 'size_prices'\]"):
+        load_workflow(old, _registry())
+
+
+def test_the_shipped_digitalocean_instance_workflow_records_the_size_and_price_the_create_reports():
+    wf = _load(WORKFLOWS_DIR / "provision-instance-digitalocean.yml")
+    create = next(s for s in wf.steps if getattr(s, "id", None) == "create")
+    assert create.emit.event == "InstanceResourcesAllocated"
+    assert set(create.emit.payload) == {"resource_ids", "provider_size", "hourly_price"}
+
+
+def test_the_equivalents_params_stay_required_but_a_persisted_row_from_2_2_0_still_builds():
+    """Required, so the workflow check refuses an old file. Filled in for a stored row, so the undo can read it."""
+    from seedpod.engine.steps.instance import CreateParams
+
+    assert CreateParams.model_fields["equivalents"].is_required() and CreateParams.model_fields["size_prices"].is_required()
+    row = {"provider": "tart", "instance_id": "i1", "slug": "box", "image": "img", "vcpu": 2, "memory_mb": 2048, "disk_gb": None}
+    built = CreateParams(**row)  # the row 2.2.0 wrote
+    assert (built.equivalents, built.size_prices) == ([], {})
+    kept = CreateParams(**row, equivalents=["a"], size_prices={"a": 0.1})  # a row that has them is not overwritten
+    assert (kept.equivalents, kept.size_prices) == (["a"], {"a": 0.1})
+
+
+@pytest.mark.parametrize(
+    ("name", "timeout"),
+    [("provision-digitalocean.yml", 300), ("provision-instance-digitalocean.yml", 300), ("provision-instance-tart.yml", 120)],
+)
+def test_a_digitalocean_create_has_room_for_the_size_selection(name, timeout):
+    """DR-0061: a create can be a POST, a GET /sizes and a POST per equivalent. A step timeout in the middle of a POST
+    can leave a droplet with no id recorded. Tart has no sizes, so its limit is as it was."""
+    wf = _load(WORKFLOWS_DIR / name)
+    create = next(s for s in wf.steps if getattr(s, "id", None) == "create")
+    assert create.timeout_seconds == timeout
+
+
+# ---------------------------------------------------------------------------
+# DR-0063 (2.4.1): the host keys `trust_host` captures are recorded on the row by the provision outcome.
+# ---------------------------------------------------------------------------
+
+_KEYS_IN_OUTCOME = ",\n                        known_hosts: {from: trust_host.known_hosts}"
+
+
+@pytest.mark.parametrize("name", ["provision-instance-digitalocean.yml", "provision-instance-tart.yml"])
+def test_the_shipped_instance_workflows_record_the_host_keys_in_the_outcome(name):
+    wf = _load(WORKFLOWS_DIR / name)
+    succeeded = wf.outcome.succeeded
+    assert succeeded.event == "InstanceProvisioned"
+    assert set(succeeded.payload) == {"address", "resource_ids", "known_hosts"}
+    assert succeeded.payload["known_hosts"].path == "trust_host.known_hosts"
+
+
+@pytest.mark.parametrize("name", ["provision-instance-digitalocean.yml", "provision-instance-tart.yml"])
+def test_an_instance_workflow_from_2_4_0_without_the_host_keys_is_refused(name):
+    """A file that leaves the keys out would provision instances the collector can only show as "no data": the 2.4.0
+    defect, silently. The event requires them, so the check that every payload names the fields its event requires
+    refuses the file at startup (`WorkflowMismatch`, DR-0060 decision 5)."""
+    text = (WORKFLOWS_DIR / name).read_text()
+    old = text.replace(_KEYS_IN_OUTCOME, "")
+    assert old != text
+    with pytest.raises(ConfigError, match=r"V8.*outcome\.succeeded.*InstanceProvisioned requires: \['known_hosts'\]"):
+        load_workflow(old, _registry())

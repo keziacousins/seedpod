@@ -95,13 +95,12 @@ class StepContext:
 class NotReady(BaseModel):
     detail: str = ""
 
-class Ready(BaseModel, Generic[O]):
+class Ready[O: BaseModel](BaseModel):
     outputs: O | None = None    # if set, REPLACES the step's persisted outputs
                                 # (e.g. droplet gate enriches with public_ip)
 
-P = TypeVar("P", bound=BaseModel); O = TypeVar("O", bound=BaseModel)
 
-class Step(ABC, Generic[P, O]):
+class Step[P: BaseModel, O: BaseModel](ABC):
     verb: ClassVar[str]                        # registry key, e.g. "kube.apply_docs"
     Params: ClassVar[type[BaseModel]]          # validates YAML with:-bindings at load & run time
     Output: ClassVar[type[BaseModel]]          # EmptyOutput if none; SecretStr fields encrypted
@@ -110,6 +109,8 @@ class Step(ABC, Generic[P, O]):
     undoable: ClassVar[bool] = False           # participates in compensation
     default_retry: ClassVar[Schedule] = NAMED_POLICIES["none"]
     default_timeout_seconds: ClassVar[int] = 300
+    shown_params: ClassVar[frozenset[str]] = frozenset()  # DR-0070: fields whose value the API may send
+    shown_output: ClassVar[frozenset[str]] = frozenset()  # every other field is sent as its name only
 
     @abstractmethod
     async def execute(self, params: P, ctx: StepContext) -> O:
@@ -517,7 +518,7 @@ Triggered when a step fails with `on_failure: abort` in an `on_failure: compensa
 
 #### 2.3.6 Progress and SSE compatibility
 
-`ctx.progress` → outbox `Notify(topic='workflow_progress', ...)`. The engine itself emits outbox `job_started` / `job_completed` / `job_failed` events at run start/terminal with real `{workflow, cluster_id, run_id}` fields — preserving the UI contract (gotcha 15) while retiring `_job_wrapper`'s 36-char-arg scanning; `workflow_runs` replaces the in-memory `_job_history`.
+`ctx.progress` → outbox `Notify(topic='workflow_progress', ...)`. The engine itself emits outbox `job_started` / `job_completed` / `job_failed` events at run start/terminal with real `{workflow, cluster_id, run_id}` fields, plus the run's `status` at terminal (DR-0072) — preserving the UI contract (gotcha 15) while retiring `_job_wrapper`'s 36-char-arg scanning; `workflow_runs` replaces the in-memory `_job_history`.
 
 **Test ergonomics.** The validator is pure (YAML → typed AST or errors: table-driven tests, no IO). Verbs are typed classes testable in isolation with a stub `StepContext`. Engine integration tests run real workflows against instant fake verbs and an in-memory outbox, asserting on the two tables — crash-resume is tested by killing the run task at each persistence point and re-adopting; cancellation by tripping the token at each point; the wave and provision YAMLs above double as fixtures.
 

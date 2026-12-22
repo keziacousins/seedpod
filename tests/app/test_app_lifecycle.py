@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 from cryptography.fernet import Fernet
 
 from seedpod.app.config import AppConfig
@@ -70,6 +71,25 @@ async def test_start_always_runs_executor_and_timers_regardless_of_background_ta
         await app.stop()
 
 
+@pytest.mark.parametrize("background_tasks", [False, True])
+async def test_start_runs_the_instance_liveness_sweep_regardless_of_background_tasks(
+    tmp_path, test_config_dir, background_tasks
+):
+    """DR-0055: the sweep is the backstop for an instance's way to destruction, so like the executor
+    and the timers it is correctness, not a convenience, and the flag does not turn it off. It stops
+    with the app."""
+    config = _config(tmp_path, test_config_dir, background_tasks=background_tasks)
+    app = build_app(config, providers={"fake": FakeProvider()}, clock=FrozenClock(_NOW), id_gen=sequential_ids())
+    assert not app.instance_liveness.running
+    await app.start()
+    try:
+        assert app.instance_liveness.running
+    finally:
+        await app.stop()
+    assert not app.instance_liveness.running
+    await app.stop()  # idempotent
+
+
 async def test_start_runs_reconciliation_and_health_iff_background_tasks(tmp_path, test_config_dir):
     config = _config(tmp_path, test_config_dir, background_tasks=True)
     app = build_app(config, providers={"fake": FakeProvider()}, clock=FrozenClock(_NOW), id_gen=sequential_ids())
@@ -81,6 +101,27 @@ async def test_start_runs_reconciliation_and_health_iff_background_tasks(tmp_pat
         await app.stop()
         assert not app.services.reconciliation.running
         assert not app.services.health.running
+
+
+@pytest.mark.parametrize(
+    ("background_tasks", "interval", "expected"),
+    [(True, 15.0, True), (False, 15.0, False), (True, 0.0, False)],
+)
+async def test_start_runs_the_metrics_collector_iff_background_tasks_and_an_interval(
+    tmp_path, test_config_dir, background_tasks, interval, expected
+):
+    """DR-0063: it is a convenience, not correctness, so the flag turns it off, and so does an interval of 0.
+    It stops with the app, which then reaches ``db.dispose()`` with no read in flight."""
+    config = _config(tmp_path, test_config_dir, background_tasks=background_tasks, metrics_interval_seconds=interval)
+    app = build_app(config, providers={"fake": FakeProvider()}, clock=FrozenClock(_NOW), id_gen=sequential_ids())
+    assert not app.metrics.running
+    await app.start()
+    try:
+        assert app.metrics.running is expected
+    finally:
+        await app.stop()
+    assert not app.metrics.running
+    await app.stop()  # idempotent
 
 
 async def test_stop_reverses_cleanly_and_is_idempotent(tmp_path, test_config_dir):

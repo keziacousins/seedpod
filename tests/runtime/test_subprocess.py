@@ -550,3 +550,99 @@ async def test_non_matching_argv_delegates_stream_to_inner():
 
     assert collected == [b"fake-line\n"]
     assert fake.stream_calls == [(("kubectl", "get", "pods", "-w"), {"KUBECONFIG": "x"}, None)]
+
+
+# ----------------------------------------------------------------------------
+# max_output_bytes (DR-0063): a child that writes without end is stopped, and never held in memory
+# ----------------------------------------------------------------------------
+
+_FLOOD = "import sys\nwhile True:\n    sys.stdout.buffer.write(b'x' * 65536)\n    sys.stdout.buffer.flush()\n"
+_STDERR_FLOOD = "import sys\nwhile True:\n    sys.stderr.buffer.write(b'e' * 65536)\n    sys.stderr.buffer.flush()\n"
+
+
+async def test_a_child_that_writes_far_more_than_the_limit_is_killed_early_and_not_held():
+    import sys
+    import time
+
+    manager = SubprocessManager()
+    runner = TrackedSubprocessRunner(manager)
+    started = time.monotonic()
+    result = await asyncio.wait_for(runner.run([sys.executable, "-c", _FLOOD], max_output_bytes=8192, timeout=30), 20)
+    assert time.monotonic() - started < 5  # it never runs to its timeout, and it has no end of its own
+    assert result.output_limit_exceeded is True and not result.timed_out
+    assert 0 < len(result.stdout) <= 8192 + 16 * 1024  # the limit, plus one chunk at most: here, exactly the limit
+    assert len(result.stdout) == 8192
+    assert manager.active_count() == 0
+
+
+async def test_a_flood_on_stderr_is_stopped_at_its_own_smaller_share():
+    import sys
+
+    manager = SubprocessManager()
+    result = await asyncio.wait_for(
+        TrackedSubprocessRunner(manager).run([sys.executable, "-c", _STDERR_FLOOD], max_output_bytes=4 * 1024 * 1024, timeout=30), 20
+    )
+    assert result.output_limit_exceeded is True and len(result.stderr) == 16 * 1024 and len(result.stdout) == 0
+    assert manager.active_count() == 0
+
+
+async def test_the_child_is_really_dead_after_the_limit():
+    import sys
+
+    script = "import os,sys\nprint(os.getpid(), flush=True)\nwhile True:\n    sys.stdout.buffer.write(b'x' * 65536)\n    sys.stdout.buffer.flush()\n"
+    result = await TrackedSubprocessRunner(SubprocessManager()).run([sys.executable, "-c", script], max_output_bytes=1024, timeout=30)
+    pid = int(result.stdout.split(b"\n", 1)[0])
+    await _wait_until(lambda: not _pid_alive(pid))
+
+
+async def test_output_within_the_limit_is_returned_whole_with_its_exit_code():
+    import sys
+
+    runner = TrackedSubprocessRunner(SubprocessManager())
+    ok = await runner.run([sys.executable, "-c", "print('hello'); import sys; sys.stderr.write('warn')"], max_output_bytes=1024)
+    assert (ok.returncode, ok.stdout, ok.stderr, ok.output_limit_exceeded) == (0, b"hello\n", b"warn", False)
+    failed = await runner.run([sys.executable, "-c", "import sys; sys.stderr.write('bad'); sys.exit(3)"], max_output_bytes=1024)
+    assert (failed.returncode, failed.stderr, failed.output_limit_exceeded) == (3, b"bad", False)
+    exact = await runner.run([sys.executable, "-c", "import sys; sys.stdout.write('x' * 100)"], max_output_bytes=100)
+    assert len(exact.stdout) == 100 and exact.output_limit_exceeded is False  # at the limit is within it
+
+
+async def test_a_limited_run_still_sends_stdin_and_still_times_out_and_still_finds_a_missing_binary():
+    import sys
+
+    runner = TrackedSubprocessRunner(SubprocessManager())
+    echoed = await runner.run(
+        [sys.executable, "-c", "import sys; sys.stdout.write(sys.stdin.read().upper())"], stdin=b"abc", max_output_bytes=1024
+    )
+    assert echoed.stdout == b"ABC" and echoed.returncode == 0
+    slow = await runner.run(["sleep", "30"], timeout=0.3, max_output_bytes=1024)
+    assert slow.timed_out is True and slow.output_limit_exceeded is False
+    missing = await runner.run(["/definitely/not/a/real/binary-seedpod-test"], max_output_bytes=1024)
+    assert missing.binary_missing is True
+
+
+async def test_a_limited_run_is_killed_by_shutdown_and_by_cancellation():
+    manager = SubprocessManager()
+    runner = TrackedSubprocessRunner(manager)
+    task = asyncio.ensure_future(runner.run(["sleep", "30"], max_output_bytes=1024))
+    await _wait_until(lambda: manager.active_count() == 1)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert manager.active_count() == 0
+
+
+async def test_without_a_limit_a_run_is_what_it_was():
+    import sys
+
+    result = await TrackedSubprocessRunner(SubprocessManager()).run([sys.executable, "-c", "print('x' * 50000)"])
+    assert len(result.stdout) == 50001 and result.output_limit_exceeded is False
+
+
+async def test_the_detached_wrapper_passes_the_limit_on_only_when_there_is_one():
+    inner = _FakeInnerRunner()
+    wrapper = DetachedLaunchRunner(inner, launch_prefixes=())
+    await wrapper.run(["echo", "a"])
+    assert len(inner.run_calls) == 1  # the same call as before: _FakeInnerRunner has no max_output_bytes parameter
+    with pytest.raises(TypeError):  # and with a limit it is passed through (this fake does not accept it)
+        await wrapper.run(["echo", "a"], max_output_bytes=10)

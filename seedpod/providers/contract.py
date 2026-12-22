@@ -36,6 +36,7 @@ from typing import Literal, Protocol, runtime_checkable
 
 from seedpod.core.acme import AcmeConfig
 from seedpod.core.cluster_spec import ClusterSpecification
+from seedpod.core.metrics import MachineFigures, NodeStats
 from seedpod.core.reconciliation_intents import ReconciliationIntent
 from seedpod.providers.kube_types import (
     DeploymentInfo,
@@ -49,6 +50,7 @@ from seedpod.providers.kube_types import (
 __all__ = [
     # stream vocabulary
     "RESOURCE_ALLOCATED",
+    "SIZE_SUBSTITUTED",
     "Progress",
     "Result",
     "ProviderEvent",
@@ -74,6 +76,7 @@ __all__ = [
     "DestroyOutcome",
     # result value types
     "InstanceCreated",
+    "BareInstanceCreated",
     "InstanceState",
     "InstanceSummary",
     "SshPortState",
@@ -86,6 +89,8 @@ __all__ = [
     "RolloutUndoResult",
     "KubectlOutput",
     "WatchEnded",
+    "MachineFigures",
+    "NodeStats",
     # commands — machine plane
     "CreateInstance",
     "ProbeInstance",
@@ -93,6 +98,10 @@ __all__ = [
     "ProbeDestruction",
     "ListInstances",
     "Reconcile",
+    # commands — bare instances (DR-0055), tart only
+    "CreateBareInstance",
+    "DestroyBareInstance",
+    "ListBareInstances",
     # commands — digitalocean-only extras
     "ApplyFirewalls",
     "AssignToProject",
@@ -102,6 +111,8 @@ __all__ = [
     "InstallK3s",
     "ProbeK3s",
     "FetchKubeconfig",
+    "BootInstance",
+    "ReadInstanceStats",
     # commands — kubernetes plane
     "KubeGetClusterInfo",
     "KubeGetNodes",
@@ -117,8 +128,10 @@ __all__ = [
     "KubeRolloutUndo",
     "KubeRun",
     "KubeWatchPods",
+    "ReadNodeStats",
     # unions
     "MachineCommand",
+    "BareInstanceCommand",
     "DigitalOceanCommand",
     "K3sCommand",
     "KubectlCommand",
@@ -135,6 +148,10 @@ __all__ = [
 # ============================================================================
 
 RESOURCE_ALLOCATED = "resource-allocated"  # the ONE contractual phase name (see §5.5)
+# DR-0061: informational, not contractual. DigitalOcean emits it, after RESOURCE_ALLOCATED, when it made the
+# droplet in an equivalent size. ``data`` has preferred_size, size_used, preferred_price_hourly and
+# price_hourly (from the provider's own size list, so each may be None); never a secret.
+SIZE_SUBSTITUTED = "size-substituted"
 
 
 @dataclass(frozen=True)
@@ -257,6 +274,19 @@ class InstanceCreated:
     effective_pod_cidr: str
     effective_service_cidr: str
     adopted_existing: bool = False
+    # DR-0061: the droplet size the VM really has. It can be an equivalent of the mapping's first size.
+    # For an adopted droplet it is that droplet's own size. None for a provider with no sizes.
+    provider_size: str | None = None
+
+
+@dataclass(frozen=True)
+class BareInstanceCreated:
+    """No CIDRs: a bare VM is not a cluster. ``provider_size`` is as on ``InstanceCreated`` (DR-0061)."""
+
+    resource_ids: Mapping[str, str]
+    address: str | None
+    adopted_existing: bool = False
+    provider_size: str | None = None
 
 
 @dataclass(frozen=True)
@@ -450,6 +480,56 @@ class Reconcile:
     # Result: tuple[ReconciliationIntent, ...]
 
 
+# Bare instances (DR-0055 decision 3). Only tart and digitalocean implement these; every other provider refuses
+# them as unsupported. They exist because ``DestroyInstance`` falls back to ``seedpod-{slug}`` and
+# ``ListInstances`` matches ``seedpod-``: a bare VM must never be reachable through either.
+
+
+@dataclass(frozen=True)
+class CreateBareInstance:
+    """MUST emit ``Progress(RESOURCE_ALLOCATED)`` as soon as the VM's id is known: before any backend call on
+    tart (the name is ``spi-{slug}``); right after the POST on DigitalOcean, whose droplet id does not exist
+    earlier (its tag ``instance-uuid:{id}`` is the identity until then). Re-invocation adopts the VM
+    (``adopted_existing=True``), never a second one. The VM is named ``spi-{slug}``. ``image`` comes from a
+    template, never from a request."""
+
+    instance_id: str  # the idempotency key
+    slug: str
+    image: str
+    vcpu: int
+    memory_mb: int
+    disk_gb: int | None = None  # None leaves the image's disk
+    tags: tuple[str, ...] = ()  # ignored by a provider with no tags (tart)
+    provider_size: str | None = None  # DigitalOcean's droplet size (required there); tart ignores it
+    region: str | None = None  # None: the provider's default; tart ignores it
+    # DR-0061: other droplet sizes that may stand in for ``provider_size``, in the order to try them, if
+    # DigitalOcean refuses it (422). The provider keeps only those that are not smaller than ``provider_size``,
+    # ``vcpu`` and ``memory_mb``, and within its price limit. Tart ignores it.
+    equivalents: tuple[str, ...] = ()
+    # Result: BareInstanceCreated
+
+
+@dataclass(frozen=True)
+class DestroyBareInstance:
+    """Idempotent. Destroys the recorded ``tart_vm_name``, else ``spi-{slug}``, and REFUSES any name
+    that does not start with ``spi-``, so it can never reach a cluster's VM. DigitalOcean destroys the
+    recorded ``droplet_id``, else the droplet tagged ``instance-uuid:{id}``, and REFUSES a droplet
+    without that tag (DR-0056). ``DESTROYED`` means a
+    ``tart list`` that succeeded did not show the VM, or the VM was stopped and deleted. A failed
+    ``list``, ``stop`` or ``delete`` raises: it is never ``DESTROYED``."""
+
+    instance_id: str
+    slug: str
+    resource_ids: Mapping[str, str] = field(default_factory=dict)
+    # Result: DestroyOutcome
+
+
+@dataclass(frozen=True)
+class ListBareInstances:
+    pass
+    # Result: tuple[InstanceSummary, ...] -- only ``spi-`` VMs
+
+
 @dataclass(frozen=True)
 class ApplyFirewalls:
     """DigitalOcean-only, best-effort, warn-and-continue by WORKFLOW policy (Seam B §2.2
@@ -556,6 +636,34 @@ class FetchKubeconfig:
     ssh: SSHTarget | None = None  # ssh-k3s variant
     known_hosts: str | None = None
     # Result: Kubeconfig — the engine encrypts + persists; providers never store it.
+
+
+@dataclass(frozen=True)
+class BootInstance:
+    """DR-0055 decision 8, over strict host-key checking, after the host key is pinned: write
+    ``payload`` to a root-only 0600 file, then run ``entrypoint`` with that path. ``payload`` travels
+    on ssh's stdin, never in the command line. ``entrypoint`` is the one caller string on the command
+    line, validated first. Not idempotent: the entrypoint may run twice if the caller retries."""
+
+    ssh: SSHTarget
+    known_hosts: str  # empty => PermanentError(INVALID_INPUT)
+    payload: bytes
+    entrypoint: str
+    # Result: None
+
+
+@dataclass(frozen=True)
+class ReadInstanceStats:
+    """DR-0063 decision 2: one read of what an instance uses, over strict host-key checking. The command on the
+    VM is fixed (``seedpod.core.metrics.INSTANCE_STATS_SCRIPT``) and takes no input from any source. ssh runs
+    in batch mode, with no agent, no forwarding and no TTY. Read-only: it changes nothing, so it may be
+    repeated. ``known_hosts`` empty => PermanentError(INVALID_INPUT).
+
+    The answer is untrusted (DR-0063 decision 5). A bad one is ``Result(None)``: "no data", not an error."""
+
+    ssh: SSHTarget  # the short timeouts are the caller's: a read must never hold up the next one
+    known_hosts: str
+    # Result: MachineFigures | None
 
 
 # ============================================================================
@@ -696,6 +804,22 @@ class KubeRun:
 
 
 @dataclass(frozen=True)
+class ReadNodeStats:
+    """DR-0063 decision 3: what each node of a cluster uses, and each pod and container on it. One
+    ``kubectl get nodes -o json``, then one ``kubectl get --raw /api/v1/nodes/<node>/proxy/stats/summary`` for
+    each node, with the kubeconfig the caller holds. Read-only.
+
+    The node list failing is classified as ever, and ``InfrastructureUnreachableError`` still means "cannot
+    determine state". A node list that is not a node list, or has more nodes than the cap, is
+    ``InfrastructureUnreachableError(MALFORMED_RESPONSE)``: no node list is not "no nodes". One node that does
+    not answer, or answers with something unusable, is that node's ``NodeStats(summary=None)``, and the rest
+    are still returned."""
+
+    kubeconfig: str
+    # Result: tuple[NodeStats, ...]
+
+
+@dataclass(frozen=True)
 class KubeWatchPods:
     """The one natively streaming command: each watch event ⇒
     ``Progress(phase="pods.watch", data={"event": PodWatchEvent})``. ALL v1 hardening
@@ -719,8 +843,9 @@ MachineCommand = (
 # DigitalOcean-only extras (§5.7.1 amendment — not part of the generic machine plane every
 # machine provider implements; `Provider.supported` gates which provider instance accepts
 # them, same convention as FetchKubeconfig's kind/orbstack-only membership below).
+BareInstanceCommand = CreateBareInstance | DestroyBareInstance | ListBareInstances  # DR-0055
 DigitalOceanCommand = ApplyFirewalls | AssignToProject
-K3sCommand = ProbeSshPort | CaptureHostKeys | InstallK3s | ProbeK3s | FetchKubeconfig
+K3sCommand = ProbeSshPort | CaptureHostKeys | InstallK3s | ProbeK3s | FetchKubeconfig | BootInstance | ReadInstanceStats
 KubectlCommand = (
     KubeGetClusterInfo
     | KubeGetNodes
@@ -736,8 +861,9 @@ KubectlCommand = (
     | KubeRolloutUndo
     | KubeRun
     | KubeWatchPods
+    | ReadNodeStats
 )
-ProviderCommand = MachineCommand | DigitalOceanCommand | K3sCommand | KubectlCommand
+ProviderCommand = MachineCommand | BareInstanceCommand | DigitalOceanCommand | K3sCommand | KubectlCommand
 
 # FetchKubeconfig is in both the machine plane's kind/orbstack subset and the k3s plane
 # (§5.4 "Plane matrix": digitalocean/tart ⇒ machine plane minus FetchKubeconfig;
@@ -797,6 +923,10 @@ class SubprocessResult:
     stderr: bytes
     timed_out: bool = False
     binary_missing: bool = False
+    # DR-0063: set only when the caller passed ``max_output_bytes`` and the child wrote more than that to stdout
+    # (or more than the stderr share of it). The child was killed, ``stdout``/``stderr`` hold at most the limit,
+    # and ``returncode`` is the kill's, not an answer: a caller reads this flag before it reads the exit code.
+    output_limit_exceeded: bool = False
 
 
 class SubprocessRunner(Protocol):
@@ -817,12 +947,20 @@ class SubprocessRunner(Protocol):
         env: Mapping[str, str] | None = None,
         timeout: float | None = None,
         cluster_id: str | None = None,
+        max_output_bytes: int | None = None,
     ) -> SubprocessResult:
         """Run ``argv`` to completion (or ``timeout``) and collect its output. Never
         raises for a clean non-zero exit; ``FileNotFoundError`` (binary missing) and
         wall-clock timeout are reported via the result's flags, not exceptions, so a
         single ``classify_subprocess`` call downstream handles every case
-        uniformly."""
+        uniformly.
+
+        ``max_output_bytes`` (DR-0063; ``None`` = no limit, exactly the behaviour of
+        every call before it): read stdout and stderr in chunks, and once stdout has more
+        than this many bytes, or stderr more than ``min(this, 16 KiB)``, kill the child's
+        process group at once and return with ``output_limit_exceeded=True``. The result
+        never holds more than the limit, and the runner never holds more than the limit
+        plus one chunk. For a read of an answer that someone else controls."""
         ...
 
     def stream(

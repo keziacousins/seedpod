@@ -34,7 +34,9 @@ from seedpod.core.events import (
     DestroyRequested,
     Discovered,
     DiscoveredInfo,
+    EndpointReady,
     HealthCheckFailed,
+    InfraAllocated,
     InfraMissingObserved,
     ProvisionFailed,
     ProvisionSucceeded,
@@ -117,8 +119,8 @@ _A_CLUSTER_RECORD = ClusterRecord(
             "done",
         ),
         (Notify(topic="t", payload={}, environment=None), "drain", "pending"),
-        (RunWorkflow(workflow="provision", cluster_id="c1"), "drain", "pending"),
-        (CancelWorkflow(workflow="deploy", cluster_id="c1"), "drain", "pending"),
+        (RunWorkflow(workflow="provision", aggregate_type="cluster", aggregate_id="c1"), "drain", "pending"),
+        (CancelWorkflow(workflow="deploy", aggregate_type="cluster", aggregate_id="c1"), "drain", "pending"),
     ],
 )
 def test_lane_and_status_per_effect_kind(eff, expected_lane, expected_status):
@@ -217,6 +219,57 @@ async def test_audit_reason_derives_from_event_field_full_event_in_context(uow, 
     assert len(audits) == 1
     assert audits[0].reason == "quota exceeded"  # the event's OWN field -- never invented
     assert audits[0].context == encode(event)
+
+
+# ---------------------------------------------------------------------------
+# DR-0061 decision 5: the droplet size used is written to provider_config.size, through apply()
+# ---------------------------------------------------------------------------
+
+
+async def test_infra_allocated_writes_the_size_into_provider_config_and_keeps_every_other_key(uow, repos, dispatcher):
+    blob = {
+        "node_specification": {"cpu_cores": 4, "memory_gb": 8, "region_hint": "europe-west"},
+        "dns_config": {"enabled": True, "zone": "example.test"},
+        "ssl_config": {"enabled": True, "email": "ops@example.test"},
+        "cluster_config": {"k3s": {"channel": "stable"}},
+    }
+    async with uow() as tx:
+        repos.clusters.insert(tx, make_cluster_row("c1", "demo", status="provisioning", provider_config=blob))
+    event = InfraAllocated(
+        at=NOW, actor="engine:run:r1", resource_ids={"droplet_id": "9"}, provider_size="s-4vcpu-8gb-amd"
+    )
+    await dispatcher.apply("cluster", "c1", event)
+
+    async with uow() as tx:
+        row = repos.clusters.get(tx, "c1")
+    assert dict(row.provider_config) == {**blob, "size": "s-4vcpu-8gb-amd"}
+    assert dict(row.provider_resources) == {"droplet_id": "9"}
+    assert row.version == 1
+
+
+async def test_a_later_transition_keeps_the_size_and_an_event_without_one_changes_nothing_in_provider_config(
+    uow, repos, dispatcher
+):
+    async with uow() as tx:
+        repos.clusters.insert(tx, make_cluster_row("c1", "demo", status="provisioning", provider_config={"dns_config": {"x": 1}}))
+    await dispatcher.apply(
+        "cluster", "c1", InfraAllocated(at=NOW, actor="engine:run:r1", resource_ids={"droplet_id": "9"}, provider_size="s-x")
+    )
+    await dispatcher.apply("cluster", "c1", InfraAllocated(at=NOW, actor="engine:run:r1", resource_ids={"droplet_id": "9"}))
+    await dispatcher.apply("cluster", "c1", EndpointReady(at=NOW, actor="engine:run:r1", public_ip="192.0.2.5"))
+    async with uow() as tx:
+        row = repos.clusters.get(tx, "c1")
+    assert dict(row.provider_config) == {"dns_config": {"x": 1}, "size": "s-x"} and row.public_ip == "192.0.2.5"
+
+
+async def test_the_size_event_is_audited_in_the_same_transaction_with_the_size_in_its_context(uow, repos, dispatcher):
+    async with uow() as tx:
+        repos.clusters.insert(tx, make_cluster_row("c1", "demo", status="provisioning"))
+    event = InfraAllocated(at=NOW, actor="engine:run:r1", resource_ids={"droplet_id": "9"}, provider_size="s-4vcpu-8gb-amd")
+    await dispatcher.apply("cluster", "c1", event)
+    async with uow() as tx:
+        (audit,) = repos.cluster_state_audits.list_for_cluster(tx, "c1")
+    assert audit.event == "InfraAllocated" and "s-4vcpu-8gb-amd" in str(audit.context)
 
 
 # ---------------------------------------------------------------------------
@@ -571,3 +624,56 @@ async def test_birth_persist_without_record_row_raises(uow, repos, dispatcher):
 
     with pytest.raises(ValueError, match="no record= row"):
         await dispatcher.apply("cluster", "c1", CreateRequested(at=NOW, actor="api:test"))
+
+
+# ---------------------------------------------------------------------------
+# DR-0055 decision 4: the Dispatcher selects its aggregate explicitly. It used to
+# treat every name that was not "cluster" as a deployment.
+# ---------------------------------------------------------------------------
+
+
+def _row_counts(db) -> dict[str, int]:
+    tables = ("clusters", "deployments", "instances", "cluster_state_audits", "deployment_state_audits",
+              "instance_state_audits", "effects_outbox", "timers")
+    with db.engine.begin() as conn:
+        return {t: conn.exec_driver_sql(f"SELECT COUNT(*) FROM {t}").scalar() for t in tables}
+
+
+@pytest.mark.parametrize("aggregate", ["run", "Cluster", "clusters", "deployments", "instances", "Instance", ""])
+async def test_unknown_aggregate_raises_and_writes_nothing(db, uow, repos, dispatcher, aggregate):
+    async with uow() as tx:
+        repos.clusters.insert(tx, make_cluster_row("c1", "demo", status="active"))
+        repos.deployments.insert(tx, make_deployment_row("c1", "c1", status="active"))  # same id on purpose
+    before = _row_counts(db)
+    fake = FakePokeable()
+    dispatcher.attach_executor(fake)
+
+    with pytest.raises(ValueError, match="aggregate"):
+        await dispatcher.apply(aggregate, "c1", InfraMissingObserved(at=NOW, actor="reconciler"))
+
+    assert _row_counts(db) == before
+    assert fake.count == 0
+    async with uow() as tx:
+        assert repos.clusters.get(tx, "c1").version == 0
+        assert repos.deployments.get(tx, "c1").version == 0
+
+
+async def test_unknown_aggregate_with_a_birth_row_writes_nothing(db, dispatcher):
+    before = _row_counts(db)
+    with pytest.raises(ValueError, match="aggregate"):
+        await dispatcher.apply(
+            "run", "i1", CreateRequested(at=NOW, actor="api:test"),
+            record=make_cluster_row("i1", "box", status="new"),
+        )
+    assert _row_counts(db) == before
+
+
+async def test_unknown_aggregate_inside_a_chained_tx_does_not_touch_the_callers_work(uow, repos, dispatcher):
+    """With ``tx=``, the rejection must not poison or write into the caller's transaction."""
+    async with uow() as tx:
+        repos.clusters.insert(tx, make_cluster_row("c1", "demo", status="active"))
+        with pytest.raises(ValueError, match="aggregate"):
+            await dispatcher.apply("run", "i1", InfraMissingObserved(at=NOW, actor="reconciler"), tx=tx)
+        await dispatcher.apply("cluster", "c1", InfraMissingObserved(at=NOW, actor="reconciler"), tx=tx)
+    async with uow() as tx:
+        assert repos.clusters.get(tx, "c1").version == 1

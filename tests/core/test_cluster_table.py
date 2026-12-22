@@ -22,7 +22,7 @@ import pytest
 from seedpod.core import effects as ef
 from seedpod.core import events as ev
 from seedpod.core import records as rec
-from seedpod.core.machine import InvalidTransition, TransitionResult, transition
+from seedpod.core.machine import ADOPT_MIN_TTL, InvalidTransition, TransitionResult, transition
 from tests.core.builders import AN_EVENT, AT, a_cluster, assert_an_event_covers_registry
 
 _ALL_DEPLOYMENT_STATES_EXCEPT_DESTROYED = frozenset(
@@ -71,7 +71,7 @@ def test_new_create_requested_births_provisioning():
     assert result.effects == (
         _persist(new, None),
         _cn(new, ""),
-        ef.RunWorkflow(workflow="provision", cluster_id=new.id),
+        ef.RunWorkflow(workflow="provision", aggregate_type="cluster", aggregate_id=new.id),
     )
 
 
@@ -209,6 +209,16 @@ def test_provisioning_infra_allocated_overwrites_same_key():
     )
     assert result.record == new
     assert result.effects == (_persist(new, old.version), _cn(new, "provisioning"))
+
+
+def test_provisioning_infra_allocated_records_the_size_used_and_a_later_event_without_one_keeps_it():
+    """DR-0061 decision 5: `provider_size` is the droplet size the provider really used."""
+    old = a_cluster(state=rec.ClusterState.PROVISIONING)
+    sized = transition(old, ev.InfraAllocated(at=AT, actor="engine:run:1", resource_ids={"droplet_id": "1"}, provider_size="s-4vcpu-8gb-amd"))
+    assert sized.record.provider_size == "s-4vcpu-8gb-amd"
+    again = transition(sized.record, ev.InfraAllocated(at=AT, actor="engine:run:1", resource_ids={"droplet_id": "1"}))
+    assert again.record.provider_size == "s-4vcpu-8gb-amd"
+    assert transition(old, ev.InfraAllocated(at=AT, actor="engine:run:1", resource_ids={"d": "1"})).record.provider_size is None
 
 
 def test_provisioning_endpoint_ready_sets_public_ip_same_state():
@@ -398,7 +408,7 @@ def test_destroy_scheduled_destroy_due_starts_destroying():
         _cn(new, "destroy-scheduled"),
         ef.RunWorkflow(
             workflow="destroy",
-            cluster_id=new.id,
+            aggregate_type="cluster", aggregate_id=new.id,
             # DR-0040 `trigger` + DR-0043 `snapshot` -- two independent questions
             # the destroy workflow needs answered, both stamped onto DestroyDue.
             args={"trigger": "operator", "snapshot": False},
@@ -624,7 +634,7 @@ def test_failed_retry_requested_reprovisions():
     assert result.effects == (
         _persist(new, old.version),
         _cn(new, "failed"),
-        ef.RunWorkflow(workflow="provision", cluster_id=new.id),
+        ef.RunWorkflow(workflow="provision", aggregate_type="cluster", aggregate_id=new.id),
     )
 
 
@@ -1036,6 +1046,44 @@ def test_zombie_infra_missing_observed_dies_on_own_no_cascade():
     new = dataclasses.replace(old, state=rec.ClusterState.DESTROYED, version=old.version + 1)
     assert result.record == new
     assert result.effects == (_persist(new, old.version), _cn(new, "zombie"))
+
+
+# ---------------------------------------------------------------------------
+# DR-0065: the end of a cluster that returns to ACTIVE
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "state",
+    [rec.ClusterState.FAILED, rec.ClusterState.DESTROY_FAILED, rec.ClusterState.DESTROYED, rec.ClusterState.ZOMBIE],
+)
+@pytest.mark.parametrize(
+    ("old_end", "new_end"),
+    [
+        pytest.param(AT - timedelta(days=1), AT + ADOPT_MIN_TTL, id="passed"),
+        pytest.param(AT, AT + ADOPT_MIN_TTL, id="due-now"),
+        pytest.param(AT + timedelta(minutes=2), AT + ADOPT_MIN_TTL, id="nearly-due"),
+        pytest.param(AT + ADOPT_MIN_TTL, AT + ADOPT_MIN_TTL, id="exactly-the-minimum"),
+        pytest.param(AT + timedelta(days=1), AT + timedelta(days=1), id="later-is-kept"),
+        pytest.param(None, None, id="no-ttl"),
+    ],
+)
+def test_adopt_requested_leaves_at_least_the_minimum_ttl(state, old_end, new_end):
+    """The old end armed the timer again as it was, so a cluster whose TTL had passed went
+    to ACTIVE and was destroyed within a second. The record and the timer must agree."""
+    old = a_cluster(state=state, expires_at=old_end)
+    result = transition(old, ev.AdoptRequested(at=AT, actor="api:alice"))
+    new = dataclasses.replace(old, state=rec.ClusterState.ACTIVE, version=old.version + 1, expires_at=new_end)
+    timers = () if new_end is None else (
+        ef.ScheduleTimer(
+            aggregate_type="cluster",
+            aggregate_id=new.id,
+            timer_key="ttl",
+            fire_at=new_end,
+            event=ev.TtlExpired(at=new_end, actor="timer:ttl"),
+        ),
+    )
+    assert result == TransitionResult(new, (_persist(new, old.version), _cn(new, state.value), *timers))
 
 
 # ---------------------------------------------------------------------------

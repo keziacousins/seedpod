@@ -3,7 +3,7 @@ title: Operations runbook — running seedpod v2, and what to do when something 
 type: guide
 status: active
 created: 2026-08-11
-updated: 2026-10-10
+updated: 2026-12-22
 ---
 
 # Operations runbook
@@ -64,6 +64,10 @@ seedpod-bootstrap create-admin <user>    # prints the API key ONCE -> admin-api-
 `seedpod-bootstrap` reads `.env` from the working directory (walking up), so none of this needs
 `set -a; . ./.env` any more. It is never exposed over HTTP; local filesystem access is its trust
 boundary (DR-0021).
+
+`create-admin` refuses while a usable admin key exists: active, not expired, `*`, all environments. If the
+last one expired or is lost to a revocation, run it again to get back in (DR-0069). The API refuses to revoke
+the last one.
 
 **`python -m seedpod` does NOT load `.env`** — only `start.py` does. Use `start.py` unless the
 environment is already exported.

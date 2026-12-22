@@ -74,12 +74,22 @@ ABIs, so `uv.lock` ships instead and the appliance materialises the venv itself 
 The `config/` it carries is the generic example, not any real deployment's configuration.
 Point `SEEDPOD_CONFIG_DIR` at your own config, which lives in its own repo (erratum E3).
 
-**Build** on a dev machine, from a clean checkout:
+**Release** (DR-0060). A release is a tagged commit on `main`:
+
+1. In a PR, set the new version in `pyproject.toml`, run `uv lock`, and add the entry to
+   `docs/changelog.md`. List every config change the release needs.
+2. After the merge, tag the merge commit and push the tag:
+   `git tag v<version> && git push origin v<version>`.
+
+**Build** on a dev machine, from a clean checkout of that tag:
 
 ```bash
 (cd ui && npm ci && npm run build)      # the bundle ships, so the appliance needs no node
-uv run python scripts/build_release.py  # → dist/seedpod-<release>.tar.gz
+uv run python scripts/build_release.py  # → dist/seedpod-<version>.tar.gz
 ```
+
+The build refuses a commit without the tag. `--untagged` makes a development build, named
+`<version>+<sha>`.
 
 **Install and upgrade are the same four commands.** An upgrade swaps the symlink. A rollback
 swaps it back.
@@ -87,11 +97,11 @@ swaps it back.
 ```bash
 mkdir -p ~/seedpod/releases ~/seedpod/var
 tar -xzf seedpod-<release>.tar.gz -C ~/seedpod/releases/
-(cd ~/seedpod/releases/<release> && uv sync --locked --python 3.13)
+(cd ~/seedpod/releases/<release> && uv sync --locked --python 3.15)
 ln -sfn ~/seedpod/releases/<release> ~/seedpod/current
 ```
 
-`--python 3.13` is the version the appliance runs. `requires-python` stays `>=3.11`. On macOS
+Seedpod needs Python 3.15. `uv` gets it if the machine does not have it. On macOS
 the Local Network grant belongs to one interpreter build, and `docs/guides/tart-local-dev.md`
 records which builds reach a tart VM. To use a specific build, give `--python` its full path.
 

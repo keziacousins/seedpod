@@ -23,9 +23,15 @@ from enum import StrEnum
 from typing import Protocol
 
 from seedpod.core.errors import ErrorCode, ProviderError
-from seedpod.providers.contract import CreateInstance, FetchKubeconfig, Provider, ProviderCommand
+from seedpod.providers.contract import (
+    CreateInstance,
+    FetchKubeconfig,
+    Provider,
+    ProviderCommand,
+    SubprocessResult,
+)
 
-__all__ = ["Fault", "ReconcileCase", "Harness"]
+__all__ = ["Fault", "ReconcileCase", "Harness", "apply_output_limit"]
 
 
 class Fault(StrEnum):
@@ -106,3 +112,17 @@ class Harness(Protocol):
         """C-17's parametrization source: for each fault this provider honors, the
         (exception class, ``ErrorCode``) a representative command must raise."""
         ...
+
+
+def apply_output_limit(result: SubprocessResult, limit: int | None, *, stderr_share: int = 16 * 1024) -> SubprocessResult:
+    """What a real runner does with ``max_output_bytes`` (DR-0063), for a fake that has the whole answer already:
+    more than ``limit`` bytes of stdout, or more than ``min(limit, stderr_share)`` of stderr, is cut at the limit,
+    marked ``output_limit_exceeded``, and given the exit code of a killed child. Not over, or no limit: unchanged."""
+    if limit is None:
+        return result
+    cap_err = min(limit, stderr_share)
+    if len(result.stdout) <= limit and len(result.stderr) <= cap_err:
+        return result
+    return SubprocessResult(
+        returncode=-15, stdout=result.stdout[:limit], stderr=result.stderr[:cap_err], output_limit_exceeded=True
+    )

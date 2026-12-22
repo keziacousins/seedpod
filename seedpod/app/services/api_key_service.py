@@ -32,6 +32,9 @@ flushed periodically in ONE transaction -- N requests in a window cost one write
 instead of N. **Revocation is not deferred**: the SELECT still runs on every
 request, so ``is_active = 0`` and expiry take effect immediately. Only the
 bookkeeping is late, and only by ``flush_interval``.
+
+**The last usable admin key stays (DR-0069).** ``revoke``, and ``update`` with a time
+that has passed, raise ``LastAdminKey`` when no other key could then manage keys.
 """
 
 from __future__ import annotations
@@ -44,11 +47,14 @@ import logging
 import secrets as _secrets
 from datetime import datetime, timedelta
 
+from sqlalchemy.orm import Session
+
 from seedpod.core.clock import Clock
+from seedpod.core.environment_scope import ALL_ENVIRONMENTS
 from seedpod.data.repositories import ApiKeyRepository, ApiKeyRow
 from seedpod.data.uow import UnitOfWork
 
-__all__ = ["ApiKeyService", "ApiKeyNotFound"]
+__all__ = ["ApiKeyService", "ApiKeyNotFound", "LastAdminKey"]
 
 _log = logging.getLogger(__name__)
 
@@ -58,6 +64,25 @@ _DEFAULT_FLUSH_INTERVAL = 60.0  # seconds -- see module docstring
 
 class ApiKeyNotFound(LookupError):
     pass
+
+
+class LastAdminKey(Exception):
+    """The change would leave no key that can manage keys (DR-0069)."""
+
+    def __init__(self, key_id: int) -> None:
+        super().__init__(
+            f"api key {key_id} is the last usable key that can manage keys; create another one with '*' for "
+            "all environments first"
+        )
+
+
+def _is_usable(row: ApiKeyRow, now: datetime) -> bool:
+    return row.is_active and (row.expires_at is None or row.expires_at > now)
+
+
+def _is_usable_admin(row: ApiKeyRow, now: datetime) -> bool:
+    """What every ``/api/keys`` route asks for: ``*``, all environments (DR-0054), and a key that still works."""
+    return _is_usable(row, now) and "*" in row.permissions and row.environment == ALL_ENVIRONMENTS
 
 
 def _hash_key(plaintext: str) -> str:
@@ -217,8 +242,32 @@ class ApiKeyService:
             rows = self._api_keys.list(tx, username=username, environment=environment, active_only=active_only)
         return [self._with_pending_touch(row) for row in rows]  # DR-0044
 
+    async def has_usable_admin(self) -> bool:
+        now = self._clock.now()
+        async with self._uow() as tx:
+            return any(_is_usable_admin(row, now) for row in self._api_keys.list(tx, active_only=True))
+
+    async def is_usable(self, key_id: int) -> bool:
+        """Whether a key that was valid before still is: for a connection that outlives its request (DR-0069).
+        Not a use of the key, so ``last_used_at`` stays."""
+        async with self._uow() as tx:
+            row = self._api_keys.get_by_id(tx, key_id)
+        return row is not None and _is_usable(row, self._clock.now())
+
+    def _keep_an_admin(self, tx: Session, row: ApiKeyRow) -> None:
+        """Call in the transaction that ends ``row``, so that two keys cannot end each other."""
+        now = self._clock.now()
+        if _is_usable_admin(row, now) and not any(
+            other.id != row.id and _is_usable_admin(other, now) for other in self._api_keys.list(tx, active_only=True)
+        ):
+            raise LastAdminKey(row.id)  # type: ignore[arg-type]
+
     async def revoke(self, key_id: int) -> bool:
         async with self._uow() as tx:
+            row = self._api_keys.get_by_id(tx, key_id)
+            if row is None:
+                return False
+            self._keep_an_admin(tx, row)
             return self._api_keys.revoke(tx, key_id)
 
     async def update(
@@ -232,8 +281,11 @@ class ApiKeyService:
         ported as a bug: a genuine "clear this field" affordance isn't part of
         this round's brief and v1 never offered one either."""
         async with self._uow() as tx:
-            if self._api_keys.get_by_id(tx, key_id) is None:
+            current = self._api_keys.get_by_id(tx, key_id)
+            if current is None:
                 raise ApiKeyNotFound(str(key_id))
+            if expires_at is not None and expires_at <= self._clock.now():
+                self._keep_an_admin(tx, current)
             if description is not None:
                 self._api_keys.update(tx, key_id, description=description)
             if expires_at is not None:

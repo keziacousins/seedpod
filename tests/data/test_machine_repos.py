@@ -11,6 +11,7 @@ DeploymentAuditRepository crypto round-trip via a real CryptoService (Fernet).
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -170,7 +171,50 @@ async def test_load_narrows_row_to_pure_record(uow):
         provider_resources={"droplet_id": "d-1"},
         pre_destroy_state=None,
         failure_reason=None,
+        provider_size="small",  # DR-0061: `provider_config["size"]`, which the row builder sets
     )
+
+
+async def test_persist_merges_the_size_into_provider_config_and_keeps_every_other_key(uow):
+    """DR-0061 decision 5: `provider_config["size"]` is the one key `persist` writes; dns_config, ssl_config and the
+    rest of the blob are not dropped."""
+    blob = {
+        "node_specification": {"cpu_cores": 4, "memory_gb": 8},
+        "dns_config": {"enabled": True, "zone": "example.test"},
+        "ssl_config": {"enabled": True},
+        "size": "s-4vcpu-8gb",
+    }
+    async with uow() as tx:
+        clusters.insert(tx, make_cluster_row("c1", "demo", status="provisioning", provider_config=blob))
+    async with uow() as tx:
+        record = dataclasses.replace(clusters.load(tx, "c1"), version=1, provider_size="s-4vcpu-8gb-amd")
+        clusters.persist(tx, record, 0, clock=FrozenClock(NOW))
+    async with uow() as tx:
+        row = clusters.get(tx, "c1")
+    assert dict(row.provider_config) == {**blob, "size": "s-4vcpu-8gb-amd"}
+    assert row.version == 1
+
+
+async def test_persist_with_no_size_does_not_touch_provider_config(uow):
+    blob = {"dns_config": {"enabled": True}}
+    async with uow() as tx:
+        clusters.insert(tx, make_cluster_row("c1", "demo", status="provisioning", provider_config=blob))
+    async with uow() as tx:
+        record = dataclasses.replace(clusters.load(tx, "c1"), version=1, public_ip="192.0.2.1")
+        assert record.provider_size is None
+        clusters.persist(tx, record, 0, clock=FrozenClock(NOW))
+    async with uow() as tx:
+        assert dict(clusters.get(tx, "c1").provider_config) == blob
+
+
+async def test_a_stale_persist_does_not_write_the_size(uow):
+    async with uow() as tx:
+        clusters.insert(tx, make_cluster_row("c1", "demo", status="provisioning", provider_config={"a": 1}))
+    async with uow() as tx:
+        record = dataclasses.replace(clusters.load(tx, "c1"), version=5, provider_size="s-x")
+        with pytest.raises(StaleVersion):
+            clusters.persist(tx, record, 4, clock=FrozenClock(NOW))
+        assert dict(clusters.get(tx, "c1").provider_config) == {"a": 1}
 
 
 async def test_load_missing_cluster_returns_none(uow):

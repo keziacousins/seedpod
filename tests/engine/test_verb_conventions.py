@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import shutil
 import types
 import typing
 from collections.abc import Mapping
@@ -57,6 +58,7 @@ from cryptography.fernet import Fernet
 from pydantic import BaseModel, SecretStr
 
 from seedpod.app.factory import _build_step_registry
+from seedpod.app.services.secret_service import SecretService
 from seedpod.app.services.snapshot_service import SnapshotService
 from seedpod.core.clock import FrozenClock
 from seedpod.data.database import Database
@@ -67,16 +69,23 @@ from seedpod.data.repositories import (
     DeploymentAuditRepository,
     DeploymentRepository,
     DeploymentStateAuditRepository,
+    InstanceRepository,
+    InstanceStateAuditRepository,
     OutboxRepository,
     Repositories,
+    SecretAuditRepository,
+    SecretRepository,
     SnapshotRepository,
     TimerRepository,
     WorkflowRunRepository,
+    WorkflowRunRow,
+    WorkflowStepRow,
 )
 from seedpod.data.uow import UnitOfWork
 from seedpod.engine.config import ConfigError, parse_workflow, validate_workflow
 from seedpod.engine.provider_step import ProviderStep
 from seedpod.engine.registry import StepRegistry
+from seedpod.engine.run_steps import run_steps
 from seedpod.engine.step import StepServices
 from seedpod.engine.steps.cluster import SshIdentity
 from seedpod.providers.kubectl import KubectlConfig, KubectlProvider
@@ -118,6 +127,9 @@ FULLY_REGISTERED_WORKFLOWS = frozenset(
         # the 30th and last verb -- deploy-waves.yml is now fully covered too,
         # closing PARTIY-BACKLOG P0 #0 (a real deployment can reach a cluster).
         "deploy-waves.yml",
+        "provision-instance-tart.yml",  # DR-0055: a bare VM, no k3s
+        "provision-instance-digitalocean.yml",
+        "destroy-instance.yml",
     }
 )
 
@@ -145,6 +157,8 @@ def registry(tmp_path) -> StepRegistry:
         timers=TimerRepository(),
         outbox=OutboxRepository(),
         workflow_runs=WorkflowRunRepository(),
+        instances=InstanceRepository(),
+        instance_state_audits=InstanceStateAuditRepository(),
     )
     crypto = CryptoService(dev_key=Fernet.generate_key(), prod_key=Fernet.generate_key())
     clock = FrozenClock(_NOW)
@@ -162,7 +176,7 @@ def registry(tmp_path) -> StepRegistry:
     kubectl_provider = KubectlProvider(KubectlConfig(), TrackedSubprocessRunner(SubprocessManager()), clock=clock)
     snapshots = SnapshotService(
         SnapshotRepository(), repos, repos.deployments, crypto, kubectl_provider, uow, clock,
-        lambda: "snapshot-id", tmp_path, tmp_path / "snapshots",
+        lambda: "snapshot-id", tmp_path, tmp_path / "snapshots", DeploymentAuditRepository(crypto),
     )
     return _build_step_registry(
         uow=uow,
@@ -170,12 +184,14 @@ def registry(tmp_path) -> StepRegistry:
         crypto=crypto,
         clock=clock,
         ssh_identities=ssh_identities,
+        instance_templates={},
         k3s_versions={"digitalocean": "v1.36.5+k3s1", "tart": "v1.36.5+k3s1"},
         config_dir=CONFIG_DIR,
         dns=None,  # no Cloudflare token in tests; dns.delete_record still registers and no-ops
         deployment_audits=DeploymentAuditRepository(crypto),
         manifest_resolver=manifest_resolver,
         snapshots=snapshots,
+        secret_service=SecretService(crypto, SecretRepository(crypto), SecretAuditRepository(), uow, clock),
     )
 
 # The DR-0022 table, transcribed verbatim (32 verbs, DR-0034 included -- the
@@ -224,6 +240,12 @@ DR_0022_VERBS = frozenset(
         "dns.delete_record",
         "do.apply_firewalls",
         "do.assign_project",
+        # DR-0055 amends the catalog 33 -> 38: a bare VM has its own verbs.
+        "instance.load_spec",
+        "instance.create",
+        "instance.boot",
+        "instance.load_infra",
+        "instance.destroy",
     }
 )
 
@@ -240,7 +262,7 @@ AWAIT_NAME_PATTERN = re.compile(r"^[a-z0-9_]+\.await_[a-z0-9_]+$")
 # ---------------------------------------------------------------------------
 
 
-def test_dr_0022_catalog_is_exactly_33_verbs():
+def test_dr_0022_catalog_is_exactly_38_verbs():
     """Erratum E1: "the catalog is 30 verbs, not 31" -- the DR's table is
     correct and complete; the prose count was an arithmetic slip. **DR-0034
     amends it to 32**, adding `dns.create_record` and
@@ -249,8 +271,8 @@ def test_dr_0022_catalog_is_exactly_33_verbs():
     directly (not just via the set-equality check below) so a future edit
     that silently drops or duplicates an entry in either set is caught even
     if it happens to preserve set equality by coincidence."""
-    assert len(DR_0022_VERBS) == 33
-    assert len(DECLARED_VERBS) == 33
+    assert len(DR_0022_VERBS) == 38  # DR-0055 adds the five `instance.*` verbs
+    assert len(DECLARED_VERBS) == 38
 
 
 def test_declared_verbs_are_exactly_the_dr_0022_table():
@@ -682,3 +704,111 @@ def test_real_registry_validation_rejects_mutations(registry, mutation, expected
     with pytest.raises(ConfigError) as exc_info:
         validate_workflow(parse_workflow(mutated), registry)
     assert exc_info.value.rule == expected_rule
+
+
+def test_startup_refuses_a_workflow_copy_older_than_the_release(tmp_path, registry):
+    """DR-0060 decision 5: the boot step's inputs changed in DR-0059. A config repository that kept the
+    old copy must fail at startup, naming the file, not at the first instance boot."""
+    from seedpod.app.factory import (
+        WorkflowMismatch,
+        load_workflow_definitions,
+        validate_workflow_definitions,
+    )
+
+    shutil.copytree(WORKFLOWS_DIR, tmp_path / "workflows")
+    stale = tmp_path / "workflows" / "provision-instance-digitalocean.yml"
+    stale.write_text(stale.read_text().replace("{instance_id: {from: run.instance_id}, host:", "{host:"))
+    validate_workflow_definitions(load_workflow_definitions(WORKFLOWS_DIR), registry)  # the shipped set passes
+    with pytest.raises(WorkflowMismatch, match="provision-instance-digitalocean.*instance_id"):
+        validate_workflow_definitions(load_workflow_definitions(tmp_path / "workflows"), registry)
+
+
+def test_startup_refuses_an_instance_workflow_copy_from_2_4_0(tmp_path, registry):
+    """DR-0063, 2.4.1: the outcome of a provision records the host keys. A config repository that kept the 2.4.0 copy
+    must fail at startup, naming the file and the field, or its instances would have no keys for the collector."""
+    from seedpod.app.factory import (
+        WorkflowMismatch,
+        load_workflow_definitions,
+        validate_workflow_definitions,
+    )
+
+    shutil.copytree(WORKFLOWS_DIR, tmp_path / "workflows")
+    for name in ("digitalocean", "tart"):
+        stale = tmp_path / "workflows" / f"provision-instance-{name}.yml"
+        text = stale.read_text()
+        stale.write_text(text.replace(",\n                        known_hosts: {from: trust_host.known_hosts}", ""))
+        assert stale.read_text() != text
+    with pytest.raises(WorkflowMismatch) as raised:
+        validate_workflow_definitions(load_workflow_definitions(tmp_path / "workflows"), registry)
+    message = str(raised.value)
+    assert "provision-instance-digitalocean" in message and "provision-instance-tart" in message
+    assert message.count("InstanceProvisioned requires: ['known_hosts']") == 2
+
+
+# ---------------------------------------------------------------------------
+# DR-0070 -- the fields whose value `GET /api/workflows/{run_id}` may send.
+# ---------------------------------------------------------------------------
+
+_SCALAR_TYPES = (str, int, float, bool)
+# A plain `str` can hold one of these too, so the type alone does not keep it out.
+_NEVER_SHOWN = re.compile(r"key|secret|token|password|credential|known_hosts|kubeconfig|entrypoint|ssh_|acme|spec$|profile")
+
+
+def _is_plain_type(annotation: object) -> bool:
+    """A scalar, a list of scalars or a map of scalars, each of them optional. A whitelist, so ``SecretStr``,
+    ``Any``, a bare ``dict`` and every model are out without being named."""
+    args = [a for a in typing.get_args(annotation) if a is not type(None)]
+    origin = typing.get_origin(annotation)
+    if origin is typing.Union or origin is types.UnionType:
+        return all(_is_plain_type(a) for a in args)
+    if origin is list or origin is Mapping or origin is dict:
+        return all(a in _SCALAR_TYPES for a in args)
+    return annotation in _SCALAR_TYPES
+
+
+@pytest.mark.parametrize(
+    ("annotation", "plain"),
+    [
+        (str, True), (int | None, True), (list[str], True), (Mapping[str, float], True),
+        (SecretStr, False), (SecretStr | None, False), (typing.Any, False), (dict, False), (list, False),
+        (list[SecretStr], False), (Mapping[str, typing.Any], False), (list[dict[str, str]], False), (BaseModel, False),
+    ],
+)
+def test_is_plain_type_detects_both_directions(annotation, plain):
+    assert _is_plain_type(annotation) is plain
+
+
+def test_registry_shown_fields_exist_and_can_hold_no_secret(registry):
+    checked = 0
+    for name in registry.verbs():
+        step = registry.get(name)
+        for model, shown in ((step.Params, step.shown_params), (step.Output, step.shown_output)):
+            assert isinstance(shown, frozenset)
+            for field in shown:
+                assert field in model.model_fields, f"{name}: {model.__name__} has no field {field!r}"
+                annotation = model.model_fields[field].annotation
+                assert _is_plain_type(annotation), f"{name}: {field!r} is {annotation}, which can hold a secret"
+                assert not _NEVER_SHOWN.search(field), f"{name}: {field!r} must stay hidden"
+                checked += 1
+    assert checked > 50
+
+
+def test_registry_unlisted_fields_never_reach_the_answer(registry):
+    """Every verb, with a marker in every field: only the listed ones come out."""
+    now = datetime(2026, 7, 15, tzinfo=UTC)
+    run = WorkflowRunRow(
+        id="r", workflow="gone", workflow_version=1, cluster_id="c", deployment_id=None, dedupe_key=None, args={},
+        status="running", cancel_requested=False, failed_step=None, error=None, undo_incomplete=None,
+        initiated_by=None, created_at=now, started_at=now, finished_at=None,
+    )
+    for name in registry.verbs():
+        step = registry.get(name)
+        row = WorkflowStepRow(
+            run_id="r", step_path="s", verb=name, status="succeeded", attempt=1, interrupted_count=0,
+            params={f: f"in:{f}" for f in step.Params.model_fields}, notes={"n": "note"},
+            output={f: f"out:{f}" for f in step.Output.model_fields}, undo_status=None, error=None,
+            started_at=now, finished_at=now,
+        )
+        (answer,) = run_steps(None, run, [row], registry)
+        assert {f["value"] for f in answer["input"]} - {None} == {f"in:{f}" for f in step.shown_params}, name
+        assert {f["value"] for f in answer["output"]} - {None} == {f"out:{f}" for f in step.shown_output}, name

@@ -221,6 +221,7 @@ class KubeApplyFile(ProviderStep[ApplyFileParams, EmptyOutput]):
     provider_name: ClassVar[str] = "kubectl"
     Params = ApplyFileParams
     Output = EmptyOutput
+    shown_params = frozenset({"manifest_path"})
     thin = True
     # undoable=True (ProviderStep's own default) -- DR-0022 ruling 3: this is the
     # infra-shim verb (Traefik parity manifests). Its undo,
@@ -264,6 +265,7 @@ class KubeAwaitRollout(ProviderStep[ProbeRolloutParams, EmptyOutput]):
     provider_name: ClassVar[str] = "kubectl"
     Params = ProbeRolloutParams
     Output = EmptyOutput
+    shown_params = frozenset({"deployment", "namespace"})
     gateable = True
     undoable = False  # ProviderStep hard-defaults True; a pure gate has nothing to
     # compensate (mirrors k3s.await_ssh/k3s.await_api/infra.await_instance --
@@ -382,6 +384,7 @@ class KubeRolloutUndoStep(ProviderStep[RolloutUndoParams, EmptyOutput]):
     provider_name: ClassVar[str] = "kubectl"
     Params = RolloutUndoParams
     Output = EmptyOutput
+    shown_params = frozenset({"namespace"})
     thin = True
     undoable = False  # undoing an undo is not a thing this system may decide to do
 
@@ -450,6 +453,7 @@ class KubeDeleteDaemonset(ProviderStep[DeleteDaemonsetParams, EmptyOutput]):
     provider_name: ClassVar[str] = "kubectl"
     Params = DeleteDaemonsetParams
     Output = EmptyOutput
+    shown_params = frozenset({"name", "namespace", "grace_period_seconds"})
     gateable = True
     undoable = False  # deleting a DaemonSet as part of teardown has no inverse
     thin = False
@@ -542,6 +546,7 @@ class KubeWipeNamespace(ProviderStep[WipeNamespaceParams, EmptyOutput]):
     provider_name: ClassVar[str] = "kubectl"
     Params = WipeNamespaceParams
     Output = EmptyOutput
+    shown_params = frozenset({"namespace"})
     undoable = False  # a wipe has no inverse
     thin = False
 

@@ -113,17 +113,11 @@ def _cmd_create_admin(args: argparse.Namespace) -> int:
 
 
 async def _create_admin(service: ApiKeyService, username: str, expires_days: int) -> int:
-    # v1's admin-already-exists guard (seedpod_cli.py:63-72), adapted to v2's
-    # permissions LIST: the bare "*" super-wildcard, not v1's "admin:*" dict key.
-    existing = await service.list()
-    for row in existing:
-        if "*" in row.permissions:
-            print(
-                f"an admin key already exists (username={row.username!r}); "
-                "refusing to mint a second one",
-                file=sys.stderr,
-            )
-            return 1
+    # DR-0069: only a key that can manage keys now is a reason to refuse. A revoked,
+    # expired or single-environment `*` key is not: refusing for one left no way back.
+    if await service.has_usable_admin():
+        print("a usable admin key already exists; refusing to mint a second one", file=sys.stderr)
+        return 1
 
     row, plaintext = await service.create_api_key(
         username=username,
@@ -155,7 +149,12 @@ def _cmd_seed_secrets(args: argparse.Namespace) -> int:
     try:
         run_migrations(db.engine, MIGRATIONS_DIR)
         uow = UnitOfWork(db)
-        crypto = CryptoService(config.secret_key_dev, config.secret_key_prod)
+        from seedpod.app.factory import load_project_environments  # DR-0059: project environments
+
+        crypto = CryptoService(
+            config.secret_key_dev, config.secret_key_prod,
+            project_environments=load_project_environments(config.config_dir / "environments.yml"),
+        )
         service = SecretService(
             crypto,
             SecretRepository(crypto),  # the repo encrypts/decrypts; it takes crypto too
@@ -251,7 +250,7 @@ def _build_parser() -> argparse.ArgumentParser:
     seed.set_defaults(func=_cmd_seed_secrets)
 
     create_admin = subparsers.add_parser(
-        "create-admin", help="mint the first API key (refuses if an admin key already exists)"
+        "create-admin", help="mint an admin API key (refuses if a usable one already exists)"
     )
     create_admin.add_argument("username")
     create_admin.add_argument(

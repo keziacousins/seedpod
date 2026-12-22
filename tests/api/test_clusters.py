@@ -21,6 +21,7 @@ cluster.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import time
 from datetime import timedelta
 
@@ -522,6 +523,34 @@ async def test_rehabilitate_failed_cluster_that_cannot_be_reached_is_502_and_sta
     detail = (await client.get("/api/clusters/c1", headers=auth_headers)).json()
     assert detail["status"] == "failed"
     assert detail["failure_reason"] == "kubectl connectivity lost (permanent): boom"
+
+
+async def test_rehabilitate_after_the_ttl_passed_gives_an_hour_and_the_cluster_stays(app, client, auth_headers):
+    """DR-0065: its TTL ran out and the destroy failed. The timer poll after the request
+    used to destroy it again."""
+    await _birth_cluster(app, "c1", slug="c1-slug", ttl_hours=2)
+    await _promote_to_active(app, "c1")
+    async with app.uow() as tx:
+        record = app.repos.clusters.load(tx, "c1")
+        failed = dataclasses.replace(
+            record, state=ClusterState.DESTROY_FAILED, failure_reason="boom",
+            pre_destroy_state=ClusterState.ACTIVE, version=record.version + 1,
+        )
+        app.repos.clusters.persist(tx, failed, expected_version=record.version, clock=app.clock)
+    app.clock.advance(timedelta(hours=5))
+
+    response = await client.post("/api/clusters/c1/rehabilitate", headers=auth_headers)
+    assert response.status_code == 200
+    await app.timers._fire_due()
+
+    detail = (await client.get("/api/clusters/c1", headers=auth_headers)).json()
+    assert detail["status"] == "active"
+    assert detail["expires_at"] == (app.clock.now() + timedelta(hours=1)).isoformat()
+
+    app.clock.advance(timedelta(hours=1))  # the new end is a real one
+    await app.timers._fire_due()
+    detail = (await client.get("/api/clusters/c1", headers=auth_headers)).json()
+    assert detail["status"] != "active"
 
 
 async def test_rehabilitate_cluster_that_failed_provisioning_is_409_and_stays_failed(app, client, auth_headers):

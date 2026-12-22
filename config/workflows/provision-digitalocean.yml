@@ -46,13 +46,18 @@ steps:
     uses: infra.create_instance       # execute: ctx.note(resource_ids=...) the instant the
     with: {provider: {from: spec.provider}, spec: {from: spec.spec},
            cluster_id: {from: run.cluster_id}, slug: {from: spec.slug}}   # API responds --
-    timeout_seconds: 60               # `provider` is DR-0022 ruling 1's late-binding key
+    timeout_seconds: 300              # DR-0061: 60 was one POST. A refused size now costs a GET /sizes (45 s) and one
+                                       # POST (60 s) per equivalent, after the adopt, key and VPC reads. A step timeout
+                                       # in the middle of a POST can leave a droplet that nothing records, so this is the
+                                       # engine's default step limit. A list of more than three sizes needs more.
+                                       # `provider` is DR-0022 ruling 1's late-binding key
                                        # (dict lookup, never a branch); undo: destroy by
                                        # resource_ids from output/notes, else by cluster-uuid
                                        # TAG lookup -- tolerant of "never created". Closes C1.
     emit:                             #
       event: InfraAllocated           # persists resource_ids onto the cluster record via
-      payload: {resource_ids: {from: create.resource_ids}}   # Pillar 1, same tx as step success
+      payload: {resource_ids: {from: create.resource_ids},   # Pillar 1, same tx as step success;
+                provider_size: {from: create.provider_size}} # DR-0061: and the droplet size used -> provider_config.size
     # Output: resource_ids: Mapping[str, str]      # was droplet_id: str -- aligned with
     #                                              # Seam C InstanceCreated.resource_ids
 

@@ -1,0 +1,134 @@
+/* For the gallery only. Nothing here belongs in the app. */
+body {
+  margin: 0;
+}
+.sp-gallery {
+  height: 100vh;
+  overflow: auto;
+  padding: 48px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(560px, 100%), 1fr));
+  align-content: start;
+  gap: 40px 64px;
+  background: var(--surface);
+}
+.sp-gallery section {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.sp-gallery p {
+  color: var(--ink2);
+}
+.sp-gallery-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sp-gallery-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 48px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink2);
+}
+.sp-gallery-row > :first-child {
+  flex: 1;
+  color: var(--ink);
+}
+.sp-gallery-row > .sp-gallery-use {
+  width: 180px;
+}
+.sp-gallery-row > .sp-gallery-size {
+  width: 130px;
+}
+.sp-gallery-figure {
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 600;
+}
+.sp-gallery-second {
+  font-size: 12px;
+  line-height: 16px;
+}
+.sp-gallery-row > .sp-gallery-second {
+  color: var(--ink3);
+}
+.sp-gallery-row > .sp-gallery-mark {
+  flex: none;
+  width: 32px;
+}
+.sp-gallery-mark .sp-mark {
+  width: 32px;
+  height: 32px;
+}
+.sp-gallery-state {
+  width: 140px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.sp-gallery-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.sp-gallery-icon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 84px;
+  color: var(--ink2);
+}
+.sp-gallery-fig {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 24px;
+}
+.sp-gallery-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+.sp-gallery-swatches {
+  display: grid;
+  gap: 8px;
+}
+.sp-gallery-swatches > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sp-gallery-swatch {
+  width: 56px;
+  height: 36px;
+  flex: none;
+  border-radius: var(--r1);
+  border: 1px solid var(--line2);
+}
+.sp-gallery-swatches > div > .sp-mono {
+  margin-left: auto;
+  color: var(--ink2);
+}
+.sp-gallery-swatches small {
+  display: block;
+  font-size: 13px;
+  color: var(--ink2);
+}
+.sp-gallery-ground { background: var(--ground); }
+.sp-gallery-surface { background: var(--surface); }
+.sp-gallery-raised { background: var(--raised); }
+.sp-gallery-select { background: var(--select); }
+.sp-gallery-line { background: var(--line); }
+.sp-gallery-ink { background: var(--ink); }
+.sp-gallery-ink2 { background: var(--ink2); }
+.sp-gallery-ink3 { background: var(--ink3); }
+.sp-gallery-link { background: var(--link); }
+.sp-gallery-ok { background: var(--ok); }
+.sp-gallery-busy { background: var(--busy); }
+.sp-gallery-warn { background: var(--warn); }
+.sp-gallery-fail { background: var(--fail); }

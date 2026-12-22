@@ -1,0 +1,5 @@
+# One document, so that deploy.load_audit has something to load (tests/api/test_restore_scope.py).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web

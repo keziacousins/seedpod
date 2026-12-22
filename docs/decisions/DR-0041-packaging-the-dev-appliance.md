@@ -3,7 +3,8 @@ title: DR-0041 — packaging seedpod as a dev appliance: a versioned release roo
 type: decision
 status: active
 created: 2026-08-14
-updated: 2026-10-11
+updated: 2026-12-22
+amended-by: DR-0060
 ---
 
 # DR-0041: packaging the dev appliance
@@ -315,6 +316,14 @@ version.
 
 Nothing else in decision 1 changes. The version is still in the install command, and
 `requires-python` is still `>=3.11`.
+
+### Erratum E5 — Python 3.15 is the only version (2026-12-22)
+
+Kezia decided this on 2026-12-22: Seedpod has one user, so there is no reason to support older versions.
+`requires-python` is `>=3.15`, and the install command says `--python 3.15`. CI has one `python` job, on 3.15.
+
+A host that runs 3.13 needs 3.15 before its next release. On macOS, first run the detached test of
+`docs/guides/tart-local-dev.md` on that build of 3.15. It has not been run yet.
 
 ### D. A succinct ops section in `README.md`
 

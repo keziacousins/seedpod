@@ -32,6 +32,8 @@ __all__ = [
     "ClusterRecord",
     "DeploymentState",
     "DeploymentRecord",
+    "InstanceStatus",
+    "InstanceRecord",
     "TERMINAL_STATES",
 ]
 
@@ -69,6 +71,9 @@ class ClusterRecord:
     provider_resources: Mapping[str, str] = ()  # provisioning OUTPUTS; fed by InfraAllocated (Conflict 11)
     pre_destroy_state: ClusterState | None = None  # set on entry to DESTROY_SCHEDULED; cancel returns here
     failure_reason: str | None = None
+    # The droplet size in use (DR-0061 decision 5); fed by InfraAllocated. The row keeps it as
+    # `provider_config.size`, which `persist` merges: the record never carries the rest of that blob.
+    provider_size: str | None = None
 
 
 class DeploymentState(StrEnum):  # v1's raw-string column promoted to a real machine; all 8 statuses kept
@@ -98,3 +103,57 @@ class DeploymentRecord:
 
 
 TERMINAL_STATES = ("destroyed", "failed")  # the only slug-releasing cluster states (Conflict 11)
+
+
+# ---------------------------------------------------------------------------
+# Instance (DR-0055): a bare VM with a lease. NOT a cluster -- no kubeconfig, no pod CIDRs.
+# ---------------------------------------------------------------------------
+
+
+class InstanceStatus(StrEnum):
+    """The instance lifecycle (DR-0055 decision 1). Named ``InstanceStatus`` because
+    ``providers.contract.InstanceState`` already means "what the provider reports about a
+    VM" (running, stopped, ...). This one is what SEEDPOD records, and it is the value of the
+    ``instances.status`` column. Wire values keep the hyphen, as ``ClusterState`` does."""
+
+    NEW = "new"  # pre-persistence; makes birth a real, audited transition
+    PROVISIONING = "provisioning"
+    ACTIVE = "active"
+    FAILED = "failed"
+    DESTROYING = "destroying"
+    DESTROYED = "destroyed"
+    DESTROY_FAILED = "destroy-failed"
+    ZOMBIE = "zombie"  # the record says destroyed, the provider says running
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InstanceRecord:
+    """What the instance machine transitions. There is no ``kubeconfig_ref`` here, on
+    purpose: a VM is not a cluster, and a field that cannot exist cannot be required.
+
+    ``expires_at`` is the end of the lease, and ``hard_expires_at`` is fixed at creation. No
+    transition changes ``hard_expires_at``, and ``expires_at`` is never later than it. The
+    ``expiry`` timer usually fires at ``expires_at``, but a destroy retry arms it later. Every other column of the
+    ``instances`` row (template, size, owner, vcpu, ...) is the repository's, not the
+    machine's. The price and the droplet size used are the machine's since DR-0061, and the host keys since DR-0063 (the last three fields)."""
+
+    id: str
+    slug: str
+    state: InstanceStatus
+    version: int
+    provider: str
+    environment: str
+    lease_seconds: int
+    expires_at: datetime  # aware UTC; never None -- there is no instance without an expiry
+    hard_expires_at: datetime  # aware UTC; fixed at creation
+    address: str | None = None  # where SSH reaches the VM; set by InstanceProvisioned
+    resource_ids: Mapping[str, str] = ()  # provider resource ids; fed by InstanceResourcesAllocated
+    failure_reason: str | None = None
+    destroyed_at: datetime | None = None
+    # DR-0061 decision 5, both fed by InstanceResourcesAllocated. The price is the one admission counts: the
+    # highest of the size and its equivalents until the create reports the real one. None: not loaded.
+    provider_size: str | None = None
+    hourly_price: float | None = None
+    # The host keys captured at provision, fed by InstanceProvisioned (DR-0063). None: none recorded, or not loaded.
+    # Like the two above, a record that carries None leaves the column as it is.
+    known_hosts: str | None = None

@@ -16,6 +16,10 @@ normalizes an unset environment to the ``'all'`` sentinel at key-creation time) 
 passed through as-is; ``SSEHub``'s own filter already treats ``'all'`` as unscoped
 (``seedpod/runtime/sse.py``'s docstring).
 
+**A browser that is too slow (DR-0072).** The hub ends the stream of a subscriber that is
+too far behind: after the events it has queued comes ``None``, and this generator returns.
+The browser connects again by itself, and the pages read their data again.
+
 **Envelope + keepalive (obligations 2/4).** Every dequeued item is already the
 ``{type, data, timestamp}`` envelope (``SSEHub.broadcast``'s job, not this
 module's) -- this generator only serializes and frames it as an SSE ``data:`` line.
@@ -46,6 +50,13 @@ send) ends the generator after yielding it -- the client's own ``sse-client.js``
 switches to its 15s reconnect delay on this message (obligation 2), so there is
 nothing further for this connection to do.
 
+**The key is checked again before each frame (DR-0069).** A stream can stay open for
+days, and the check at connect time says nothing about a key that was revoked or has
+expired since. Before a frame goes out, ``still_valid`` reads the key again; if it no
+longer works, the stream ends and the frame is not sent. An idle stream finds out at its
+next keepalive. ``server_shutdown`` is sent without the check: it tells nothing about any
+cluster, and the database may be closing.
+
 **Cleanup.** ``hub.unsubscribe(subscriber_id)`` always runs in a ``finally`` --
 covers a normal end of the loop (``server_shutdown``) and a client disconnect
 (Starlette's ``StreamingResponse.__call__`` races its own internal
@@ -61,7 +72,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from starlette.responses import StreamingResponse
@@ -87,7 +98,12 @@ _SSE_HEADERS = {
 
 
 async def _event_stream(
-    hub, subscriber_id: str, queue: asyncio.Queue, *, keepalive_seconds: float = _KEEPALIVE_SECONDS
+    hub,
+    subscriber_id: str,
+    queue: asyncio.Queue,
+    *,
+    still_valid: Callable[[], Awaitable[bool]],
+    keepalive_seconds: float = _KEEPALIVE_SECONDS,
 ) -> AsyncIterator[str]:
     # No `request.is_disconnected()` poll here (module docstring's "Cleanup"
     # section): Starlette's `StreamingResponse.__call__` already races its own
@@ -112,11 +128,15 @@ async def _event_stream(
                 # A `data:` frame, NOT an SSE comment -- EventSource never delivers
                 # comment lines to `onmessage`, so a comment keepalive is invisible to
                 # the client's heartbeat monitor (module docstring).
-                yield f"data: {json.dumps(hub.envelope('keepalive', {}))}\n\n"
-                continue
-            yield f"data: {json.dumps(envelope)}\n\n"
-            if envelope.get("type") == "server_shutdown":
+                envelope = hub.envelope("keepalive", {})
+            if envelope is None:
+                return  # too far behind (module docstring)
+            if envelope["type"] == "server_shutdown":
+                yield f"data: {json.dumps(envelope)}\n\n"
                 return
+            if not await still_valid():
+                return
+            yield f"data: {json.dumps(envelope)}\n\n"
     finally:
         hub.unsubscribe(subscriber_id)
 
@@ -146,7 +166,9 @@ async def stream_events(
         )
     subscriber_id, queue = app.hub.subscribe(environment=api_key.environment)
     return StreamingResponse(
-        _event_stream(app.hub, subscriber_id, queue),
+        _event_stream(
+            app.hub, subscriber_id, queue, still_valid=lambda: app.services.api_keys.is_usable(api_key.id)
+        ),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,
     )

@@ -29,11 +29,12 @@ unrepresentable in v2): unlike v1's ``Settings.database_url`` default of
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-__all__ = ["AppConfig", "MissingEnvironmentVariable"]
+__all__ = ["MIN_METRICS_INTERVAL_SECONDS", "AppConfig", "MissingEnvironmentVariable"]
 
 
 class MissingEnvironmentVariable(RuntimeError):
@@ -99,6 +100,10 @@ class AppConfig:
     # origin, VITE_API_URL, CORS) working unchanged.
     ui_dir: Path | None = None
 
+    # DR-0063: seconds between two passes of the metrics collector (what each active instance and cluster
+    # uses). 0 turns the collector off. Like the other periodic loops, it runs only with `background_tasks`.
+    metrics_interval_seconds: float = 15.0
+
     @classmethod
     def from_env(cls) -> AppConfig:
         """The ONLY place ``os.environ`` is read in v2. ``SEEDPOD_``-prefixed
@@ -133,6 +138,7 @@ class AppConfig:
             log_dir=Path(os.environ.get("SEEDPOD_LOG_DIR", "logs")),
             pid_file=Path(os.environ.get("SEEDPOD_PID_FILE", "seedpod.pid")),
             ui_dir=Path(_ui_dir) if (_ui_dir := os.environ.get("SEEDPOD_UI_DIR")) else None,
+            metrics_interval_seconds=_interval_env("SEEDPOD_METRICS_INTERVAL_SECONDS", default=15.0),
         )
 
 
@@ -156,3 +162,23 @@ def _csv_env(name: str, *, default: tuple[str, ...]) -> tuple[str, ...]:
         return default
     values = tuple(item.strip() for item in raw.split(",") if item.strip())
     return values or default
+
+
+MIN_METRICS_INTERVAL_SECONDS = 5.0  # below this, a pass of ssh reads could still be running when the next starts
+
+
+def _interval_env(name: str, *, default: float) -> float:
+    """Seconds, or 0 for "off". A value that is not a number, is negative, or is above 0 and below
+    ``MIN_METRICS_INTERVAL_SECONDS`` stops startup, and the error names the variable."""
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be a number of seconds, or 0 to turn it off; got {raw!r}") from None
+    if not math.isfinite(value) or value < 0 or 0 < value < MIN_METRICS_INTERVAL_SECONDS:
+        raise ValueError(
+            f"{name} must be 0 (off) or at least {MIN_METRICS_INTERVAL_SECONDS:g} seconds; got {raw!r}"
+        )
+    return value

@@ -3,10 +3,12 @@ title: Seam C — Provider contract (Pillar 3)
 type: design
 status: active
 created: 2026-07-12
-updated: 2026-10-11
+updated: 2026-12-21
 amended-by: coherence-review.md   # Conflicts 5–7, 12 override where they touch this spec (incl. errors moving to core/errors.py)
 # DR-0033 adds SshPortState.detail (diagnostic-only); edited in place per DR-0001.
 # DR-0052 adds InstallK3s.k3s_version; edited in place per DR-0001.
+# DR-0061 adds the droplet size equivalents (InstanceCreated.provider_size, CreateBareInstance.equivalents, C-26); edited in place per DR-0001.
+# DR-0063 adds ReadInstanceStats (ssh-k3s plane) and ReadNodeStats (kubernetes plane) and C-27; edited in place per DR-0001.
 ---
 
 # Seam C — Provider contract (Decision 5): FINAL SPECIFICATION
@@ -146,7 +148,7 @@ def classify_http(*, provider: str, command: str, host: str, status: int,
 | 11 | DO, any API | 401/403 auth | Permanent / `AUTH` (v1: "auth errors are real errors") | abort + undo |
 | 12 | DO, any API | 429 | Transient / `RATE_LIMITED` | retry |
 | 13 | DO, probe | droplet absent, API call **succeeded** | **Result** `phase="absent"` — authoritative | destroy done / Orphan material |
-| 14 | DO, create | quota exceeded | Permanent / `CAPACITY` | abort + undo |
+| 14 | DO, create | 422, and no equivalent size made a droplet (DR-0061) | Permanent / `CAPACITY`, the message names each size and its answer or the reason it was skipped | abort + undo |
 | 15 | DO, probe | droplet exists, status≠active | **Result** `ready=False` | gate polls; deadline ⇒ engine `READINESS_TIMEOUT` ⇒ Permanent ⇒ undo (**the C1 close**) |
 | 16 | ssh-k3s, execute | stderr in `TRANSIENT_STDERR_PHRASES`, or timeout | Transient / `ENDPOINT_UNREACHABLE` | retry (replaces the in-provider loop, H4–H6) |
 | 17 | ssh-k3s, execute | other non-zero exit | Permanent / `SCRIPT_FAILED` (stderr in `detail`) | abort + undo (v1: fail immediately) |
@@ -261,7 +263,16 @@ class CreateInstance:
     api_port: int | None = None             # None ⇒ provider allocates (kind port scan, salvaged as-is)
 # Result: InstanceCreated(resource_ids: Mapping[str,str], address: str | None,
 #                         adopted_existing: bool = False,
-#                         effective_pod_cidr: str, effective_service_cidr: str)
+#                         effective_pod_cidr: str, effective_service_cidr: str,
+#                         provider_size: str | None = None)
+# DR-0061: `provider_size` is the droplet size the VM really has. On DigitalOcean it can be an equivalent
+# of the mapping's first size (`node_size_mapping` may name a list). When it is not the first size, the
+# command also emits `Progress(phase="size-substituted", data={preferred_size, size_used,
+# preferred_price_hourly, price_hourly})` after `RESOURCE_ALLOCATED`. An adopted droplet reports its own
+# `size_slug`. `CreateBareInstance` has the same `provider_size` in `BareInstanceCreated` and takes
+# `equivalents: tuple[str, ...]` from the template (DR-0061 decision 6). One create can make up to one
+# `GET /v2/sizes` and one `POST` per equivalent, so the workflow's `create` step has 300 s. A list of more
+# than three sizes needs a longer step timeout in `provision-digitalocean.yml` and `provision-instance-digitalocean.yml`.
 # MUST emit Progress(RESOURCE_ALLOCATED) the moment ids exist, and MUST write the
 # cluster-uuid identity tag/name atomically with resource creation (tag-before-boot).
 # MUST be re-invocation-safe: same cluster_uuid again ⇒ adopt the tagged/named resource
@@ -351,6 +362,21 @@ class ProbeK3s:                             # ONE iteration: systemctl is-active
 # Result: K3sReadiness(ready: bool, detail: str = "")
 
 @dataclass(frozen=True)
+class ReadInstanceStats:                    # DR-0063: one read of what an instance uses
+    """ONE strict-checked ssh call that runs a FIXED command (`core/metrics.py`'s `INSTANCE_STATS_SCRIPT`: reads
+    `/proc/loadavg`, `/proc/stat` twice a second apart, `/proc/meminfo`, `/proc/pressure/memory` and `df` of `/`).
+    No input from any source goes into the command; nothing is sent on stdin; nothing is written on the VM.
+    ssh runs with `BatchMode=yes`, `IdentitiesOnly=yes`, `IdentityAgent=none`, `ForwardAgent=no`,
+    `ForwardX11=no`, `ClearAllForwardings=yes`, `-F /dev/null` (no ssh config of seedpod's own host applies; no other ssh command has it) and `-T`, and with the pinned host keys. The call asks the transport for `max_output_bytes=8 KiB`. The caller sets short
+    timeouts on `ssh`. `known_hosts=""` ⇒ Permanent(`INVALID_INPUT`), no call. A failed connection is classified
+    as for every ssh-k3s call (Transient/`ENDPOINT_UNREACHABLE`, never Unreachable; Permanent for a rejected key
+    or host key). The VM's answer is untrusted: a size cap, numbers only, fixed fields, bounds. A bad answer is
+    `Result(None)`, "no data", never an error."""
+    ssh: SSHTarget
+    known_hosts: str
+# Result: MachineFigures | None   (core/metrics.py: cpu, load, memory, swap, memory pressure, disk; each may be None)
+
+@dataclass(frozen=True)
 class FetchKubeconfig:
     """ssh-k3s: `sudo cat /etc/rancher/k3s/k3s.yaml` over strict SSH. kind: `kind get kubeconfig`.
     orbstack: `kubectl config view --raw --minify --context orbstack`. All THREE salvaged rewrite
@@ -412,14 +438,24 @@ class KubeWatchPods:       kubeconfig: str; namespace: str = "default"; timeout_
 # data={"event": PodWatchEvent}). ALL v1 hardening salvaged: --output-watch-events framing,
 # skip non-JSON/non-dict lines, 30s readline heartbeat, stderr harvest at stream end,
 # terminate→kill in finally, CancelledError re-raised. Result: WatchEnded(reason: str).
+@dataclass(frozen=True)
+class ReadNodeStats:       kubeconfig: str         # DR-0063
+# One `kubectl get nodes -o json`, then one `kubectl get --raw /api/v1/nodes/<node>/proxy/stats/summary`
+# for each node, all at once, each with `--request-timeout=10s`. A node name is checked against the DNS
+# subdomain rule before it goes into the path. Result: tuple[NodeStats(name, summary | None, cpu_cores), ...].
+# The node list failing is classified as ever, and Unreachable stays Unreachable. A node list that is not a
+# node list, or has more than 64 nodes, is Unreachable(`MALFORMED_RESPONSE`): no list is not "no nodes".
+# One node that fails, or answers with something unusable, is `summary=None` for that node only. A summary
+# has a size cap (4 MiB), at most 512 pods and 64 containers a pod; numbers only, inside bounds. The list is read with `max_output_bytes=1 MiB` and a summary with 4 MiB: a child that writes more is killed, and that is the same as the answer being garbage.
 
 MachineCommand = (CreateInstance | ProbeInstance | DestroyInstance | ProbeDestruction
                   | ListInstances | Reconcile | FetchKubeconfig)
-K3sCommand     = ProbeSshPort | CaptureHostKeys | InstallK3s | ProbeK3s | FetchKubeconfig
+K3sCommand     = (ProbeSshPort | CaptureHostKeys | InstallK3s | ProbeK3s | FetchKubeconfig
+                  | BootInstance | ReadInstanceStats)
 KubectlCommand = (KubeGetClusterInfo | KubeGetNodes | KubeGetPods | KubeGetPodDetails
                   | KubeGetPodLogs | KubeApplyManifest | KubeDeleteManifest | KubeGetDeployments
                   | KubeRestartDeployment | KubeProbeRollout | KubeGetEvents | KubeRolloutUndo
-                  | KubeRun | KubeWatchPods)
+                  | KubeRun | KubeWatchPods | ReadNodeStats)
 DigitalOceanCommand = ApplyFirewalls | AssignToProject   # DO-only, `supported`-set gated (DR-0022 P7/ruling 7)
 ProviderCommand = MachineCommand | DigitalOceanCommand | K3sCommand | KubectlCommand
 ```
@@ -474,6 +510,8 @@ class Provider(Protocol):
 
 **Construction contract** (enforced by conformance, not the Protocol): `__init__(config, transport)` is IO-free — it stores config and an **injected transport**: a `SubprocessRunner` (wraps salvaged `create_tracked_subprocess`) or a shared `httpx.AsyncClient`. Fault injection for the conformance suite sits at the transport seam — never `Mock`/`patch`. Global singletons (`get_kubernetes_provider`, `get_cloudflare_dns_provider`) are deleted; explicit construction only.
 
+**Output limit (DR-0063).** `SubprocessRunner.run` takes an optional `max_output_bytes` (default `None`: every other caller is unchanged, and a transport gets no new argument unless a command asks). With a limit, the runner reads stdout and stderr a chunk at a time into buffers that stop at the limit (stderr at `min(limit, 16 KiB)`), kills the child's process group when either passes it, and returns `SubprocessResult(output_limit_exceeded=True)` with at most the limit held. A caller reads that flag before the exit code, which is the kill's. Only `ReadInstanceStats` and `ReadNodeStats` set it: a VM or a kubelet that sends 400 MB is never held in memory. Over the limit is "no data" for ssh, `MALFORMED_RESPONSE` for a node list and `summary=None` for a node.
+
 **Plane matrix:** `digitalocean`/`tart` ⇒ machine plane minus FetchKubeconfig · `kind`/`orbstack` ⇒ machine plane incl. FetchKubeconfig · `ssh-k3s` ⇒ k3s plane · `kubectl` ⇒ kubernetes plane. kind/orbstack provision workflows simply **omit** the ssh-k3s steps — conditionals dissolve into presence/absence of workflow config, per the grammar rule. Traefik parity shims leave provider code entirely: they become `kubectl-apply` workflow steps over the copied `traefik-kind.yaml`/`traefik-orbstack.yaml` with a **non-fatal** `KubeProbeRollout` gate (`on_failure: warn` — crown jewel #10 preserved as workflow policy).
 
 **Temp files** — `seedpod/core/tempfiles.py` `TempFileRegistry`: every temp file (kubeconfig, manifest, known_hosts, kind config) is created `0600` under a registry dir (`$XDG_RUNTIME_DIR/seedpod/` or `~/.seedpod/tmp/`), registered, unlinked on completion or cancellation, and stale entries are swept at startup. Fixes H17 including the `apply_manifest` two-file leak ordering.
@@ -510,7 +548,7 @@ def undo_for(cmd: ProviderCommand, observed: Observed) -> ProviderCommand | None
 | `CaptureHostKeys` / `InstallK3s` / `FetchKubeconfig` | none | subsumed by the instance undo |
 | `DestroyInstance` / `KubeDeleteManifest` / DNS delete | none | destruction IS compensation; never auto-undone |
 | `ApplyFirewalls` / `AssignToProject` | none | DO-only (DR-0022 ruling 7); ensure-exists / late best-effort assignment, neither owns a resource to tear down |
-| all `Probe*` / `Get*` / `List*` / `Watch*` / `Reconcile` / `KubeRestartDeployment` / `KubeRolloutUndo` / `KubeRun` | none | reads / already-compensating / escape hatch |
+| all `Probe*` / `Get*` / `List*` / `Watch*` / `Read*` / `Reconcile` / `KubeRestartDeployment` / `KubeRolloutUndo` / `KubeRun` | none | reads / already-compensating / escape hatch |
 
 **Undo laws (pinned):** every undo command is idempotent and absent-tolerant (`DESTROYED + already-absent note`, `existed=False`, `ignore_not_found` are all success); undos run in reverse completion order; `TransientError` during undo retries on the step's Schedule; `PermanentError` during undo is recorded and reconciliation inherits the leak (the backstop the plan keeps); **`InfrastructureUnreachableError` never starts compensation** (§5.1 table). v1's `retain_on_failure: true` survives as a workflow-level skip-compensation debug flag, not provider code.
 
@@ -562,6 +600,9 @@ class Harness(Protocol):
 | C-22 | `test_cancellation_cleanup` | all | cancelling mid-execute (`KubeWatchPods`, `InstallK3s`) ⇒ tracked subprocess terminated, temp files unlinked, `CancelledError` re-raised |
 | C-23 | `test_undo_mapping_total_and_idempotent` | all | `undo_for` returns `None` or an in-union command for every supported command; every returned undo executed twice succeeds twice |
 | C-24 | `test_unsupported_command_rejected` | all | command outside `supported` ⇒ Permanent(`UNSUPPORTED`) with zero backend traffic |
+| C-25 | `test_c25_bare_instances` | tart, digitalocean, ssh-k3s | `CreateBareInstance`, `DestroyBareInstance`, `ListBareInstances` and `BootInstance` (DR-0055, DR-0056): the VM is `spi-{slug}`, a second create adopts it, destroy refuses a VM that is not the instance's own |
+| C-26 | `test_c26_size_equivalents` | digitalocean | DR-0061, on the fake API, for `CreateInstance` and `CreateBareInstance`. The preferred size accepted ⇒ one `POST`, no `GET /v2/sizes`. Refused (422) ⇒ one `GET /v2/sizes?per_page=200`, then one `POST` per kept equivalent, in order, each 422 moving to the next. Skipped, with a reason, and never posted: over the cost limit (a price exactly at the limit passes), smaller than the preferred size or than the mapping key or template size, not available, not in the region, not in the list; and no equivalent at all when the preferred size is not in the list. Every size refused or skipped ⇒ `CAPACITY` naming each size. `GET /v2/sizes` answering with an HTTP error, or with no list ⇒ `CAPACITY` that says the sizes could not be read and gives the HTTP status. An unreachable API on the list or on an equivalent's `POST` ⇒ `InfrastructureUnreachableError`, never `CAPACITY`. Any other failure on a `POST` is classified as ever and ends the selection. An adopted droplet reports its own size |
+| C-27 | `test_c27_read_stats` | ssh-k3s, kubectl | DR-0063, for `ReadInstanceStats` and `ReadNodeStats`. Success. The ssh call has strict host keys, the pinned file, `BatchMode`, no agent and no forwarding, `-T`, no stdin, the fixed command and the caller's timeouts; `known_hosts=""` ⇒ Permanent(`INVALID_INPUT`) with zero traffic. Unreachable ⇒ ssh: Transient, kubectl: `InfrastructureUnreachableError`. Auth ⇒ Permanent. A timeout ⇒ ssh: Transient, kubectl: Unreachable, one attempt each. Garbage, empty or non-UTF-8 output, output over the cap (the transport is asked to stop the child at the cap, and an `output_limit_exceeded` result is no data whatever its exit code; the real runner is tested with a child that never stops writing), and numbers out of bounds ⇒ ssh: `Result(None)` (or `None` for the bad field); kubectl: that node's `summary=None`. A node list that is garbage, over the cap or over 64 nodes ⇒ Unreachable(`MALFORMED_RESPONSE`) with no summary read. A node that does not answer ⇒ `summary=None` for it, the others read. A node name that is not a DNS subdomain is never put in a path. Each command is unsupported on the other plane (C-24) |
 
 Mined-not-ported: intent expectations from `reference-code/tests/unit/test_tart_provider.py` feed C-13; destroy-vocabulary expectations feed C-12; the `Mock`/`patch` scaffolding stays in `reference-code/`.
 

@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Gives the VM a 4 GB swap file (DR-0062). seedpod-swap.service runs it as root at every boot.
+# The file is made at the first boot, not in the image, so it does not make the image bigger.
+# Without swap, a VM short of memory drops its program code and reads it again and again: it stops
+# answering for minutes, and then the kernel kills a process. With swap, pages that nobody uses leave first.
+set -euo pipefail
+FILE=/swapfile
+SIZE_MB=4096
+KEEP_FREE_MB=8192   # a small disk keeps this much for work, and gets no swap
+
+if swapon --show=NAME --noheadings | grep -qx "$FILE"; then exit 0; fi
+if [ ! -f "$FILE" ]; then
+  free_mb="$(df --output=avail -m / | tail -1 | tr -d ' ')"
+  if [ "$free_mb" -lt $((SIZE_MB + KEEP_FREE_MB)) ]; then
+    echo "no swap: $free_mb MB free on /, and $((SIZE_MB + KEEP_FREE_MB)) MB is needed"
+    exit 0
+  fi
+  # Under another name until it is ready, so that a boot cut short leaves no half-made swap file.
+  rm -f "$FILE.new"
+  (umask 077 && fallocate -l "${SIZE_MB}M" "$FILE.new")
+  mkswap "$FILE.new" > /dev/null
+  mv "$FILE.new" "$FILE"
+fi
+swapon "$FILE"
+echo "swap on: $FILE, $SIZE_MB MB"

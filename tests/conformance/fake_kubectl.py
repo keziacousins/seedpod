@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -29,7 +30,7 @@ import yaml
 
 from seedpod.core.errors import ErrorCode, InfrastructureUnreachableError
 from seedpod.providers.contract import SubprocessResult
-from tests.conformance.harness import Fault
+from tests.conformance.harness import Fault, apply_output_limit
 
 __all__ = ["FakeKubectlBackend", "FakeKubectlTransport"]
 
@@ -48,9 +49,30 @@ def _default_nodes() -> list[dict]:
             "status": {
                 "conditions": [{"type": "Ready", "status": "True"}],
                 "nodeInfo": {"kubeletVersion": "v1.29.0+k3s1"},
+                "capacity": {"cpu": "4", "memory": "8Gi"},
             },
         }
     ]
+
+
+def _default_summaries() -> dict[str, bytes]:
+    """What the kubelet's ``stats/summary`` answers for each default node (DR-0063)."""
+    return {
+        "node-1": json.dumps({
+            "node": {
+                "nodeName": "node-1",
+                "cpu": {"usageNanoCores": 1_000_000_000},
+                "memory": {"availableBytes": 4 * 1024**3, "workingSetBytes": 2 * 1024**3},
+                "swap": {"swapAvailableBytes": 900, "swapUsageBytes": 100},
+            },
+            "pods": [{
+                "podRef": {"name": "web-abc123", "namespace": "default", "uid": "u1"},
+                "cpu": {"usageNanoCores": 250_000_000},
+                "memory": {"workingSetBytes": 100 * 1024**2},
+                "containers": [{"name": "web", "cpu": {"usageNanoCores": 250_000_000}, "memory": {"workingSetBytes": 100 * 1024**2}}],
+            }],
+        }).encode()
+    }
 
 
 def _default_pods(namespace: str = "default") -> dict[tuple[str, str], dict]:
@@ -174,6 +196,12 @@ class FakeKubectlBackend:
     # ones it has been shown -- so a test replays what a real kubectl printed.
     unreachable_stderr_override: bytes | None = None
 
+    # DR-0063 `ReadNodeStats`: the raw body `kubectl get --raw /api/v1/nodes/<node>/proxy/stats/summary` prints for
+    # each node. A node with no entry answers like a node that is down (a 503 from the apiserver proxy).
+    node_summaries: dict[str, bytes] = field(default_factory=_default_summaries)
+    # When set, `kubectl get nodes -o json` prints this VERBATIM (garbage, a list over the cap).
+    node_list_raw_override: bytes | None = None
+
     # rollout undo bookkeeping: names of deployments whose undo should fail this call.
     rollout_undo_failures: frozenset[str] = frozenset()
 
@@ -205,6 +233,20 @@ class FakeKubectlTransport:
     # ------------------------------------------------------------------
 
     async def run(
+        self,
+        argv: Sequence[str],
+        *,
+        stdin: bytes | None = None,
+        env: Mapping[str, str] | None = None,
+        timeout: float | None = None,
+        cluster_id: str | None = None,
+        max_output_bytes: int | None = None,
+    ) -> SubprocessResult:
+        """The answer, cut at ``max_output_bytes`` as the real runner does (DR-0063)."""
+        result = await self._run(argv, stdin=stdin, env=env, timeout=timeout, cluster_id=cluster_id)
+        return apply_output_limit(result, max_output_bytes)
+
+    async def _run(
         self,
         argv: Sequence[str],
         *,
@@ -307,7 +349,18 @@ class FakeKubectlTransport:
         all_namespaces = "-A" in args or "--all-namespaces" in args
 
         if kind == "nodes":
+            if self.backend.node_list_raw_override is not None:
+                return SubprocessResult(returncode=0, stdout=self.backend.node_list_raw_override, stderr=b"")
             return _json_ok({"items": self.backend.nodes})
+
+        if kind == "--raw":
+            match = re.fullmatch(r"/api/v1/nodes/([^/]+)/proxy/stats/summary", args[1] if len(args) > 1 else "")
+            body = self.backend.node_summaries.get(match.group(1)) if match else None
+            if body is None:
+                return SubprocessResult(
+                    returncode=1, stdout=b"", stderr=b"Error from server (ServiceUnavailable): the server is currently unable to handle the request\n"
+                )
+            return SubprocessResult(returncode=0, stdout=body, stderr=b"")
 
         if kind == "pod":
             # `get pod NAME -n ns` — single-resource read (row 30's NotFound surface).

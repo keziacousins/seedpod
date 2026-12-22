@@ -95,11 +95,12 @@ import os
 import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 from uuid import uuid4
 
 import httpx
 import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from seedpod.api.factory import create_api
 from seedpod.app.app import App, Services
@@ -113,6 +114,14 @@ from seedpod.app.services import (
     SnapshotService,
 )
 from seedpod.core.clock import Clock, SystemClock
+from seedpod.core.instance_limits import InstanceLimits
+from seedpod.core.instance_template import InstanceTemplate
+from seedpod.core.size_selection import (
+    normalize_size_mapping,
+    parse_size_fallback,
+    price_increase_percent,
+    within_price_limit,
+)
 from seedpod.data.database import Database
 from seedpod.data.repositories import (
     ApiKeyRepository,
@@ -121,6 +130,8 @@ from seedpod.data.repositories import (
     DeploymentAuditRepository,
     DeploymentRepository,
     DeploymentStateAuditRepository,
+    InstanceRepository,
+    InstanceStateAuditRepository,
     OutboxRepository,
     PresetRepository,
     Repositories,
@@ -132,7 +143,7 @@ from seedpod.data.repositories import (
     WorkflowStepRepository,
 )
 from seedpod.data.uow import UnitOfWork
-from seedpod.engine.config import WorkflowDefinition, parse_workflow
+from seedpod.engine.config import ConfigError, WorkflowDefinition, parse_workflow, validate_workflow
 from seedpod.engine.dispatch_table import WorkflowDispatch
 from seedpod.engine.engine import WorkflowEngine
 from seedpod.engine.registry import StepRegistry
@@ -159,6 +170,13 @@ from seedpod.engine.steps.infra import (
     InfraDestroyInstance,
     InfraFetchKubeconfig,
 )
+from seedpod.engine.steps.instance import (
+    InstanceBoot,
+    InstanceCreate,
+    InstanceDestroy,
+    InstanceLoadInfra,
+    InstanceLoadSpec,
+)
 from seedpod.engine.steps.k3s import (
     K3sAwaitApi,
     K3sAwaitSsh,
@@ -184,6 +202,9 @@ from seedpod.providers.tart import TartConfig, TartProvider
 from seedpod.runtime.dispatcher import Dispatcher
 from seedpod.runtime.effect_executor import EffectExecutor
 from seedpod.runtime.health import HealthMonitor
+from seedpod.runtime.instance_liveness import InstanceLivenessSweep
+from seedpod.runtime.instance_reconcile import InstanceReconciler
+from seedpod.runtime.metrics import MetricsCollector
 from seedpod.runtime.reconciliation import ReconciliationService
 from seedpod.runtime.sse import SSEHub
 from seedpod.runtime.subprocess_manager import (
@@ -203,6 +224,8 @@ __all__ = [
     "load_enabled_providers",
     "load_workflow_definitions",
     "InvalidK3sVersion",
+    "InvalidInstanceTemplate",
+    "InvalidProviderConfig",
     "MissingGithubOrganization",
 ]
 
@@ -247,7 +270,10 @@ def build_app(
 
     # 1 -- leaves (no dependencies)
     db = Database(config.database_url)
-    crypto = CryptoService(dev_key=config.secret_key_dev, prod_key=config.secret_key_prod)
+    crypto = CryptoService(
+        dev_key=config.secret_key_dev, prod_key=config.secret_key_prod,
+        project_environments=load_project_environments(config.config_dir / "environments.yml"),
+    )
     hub = SSEHub(clock)
     subprocesses = SubprocessManager()
     owns_http_transport = http_transport is None
@@ -269,6 +295,8 @@ def build_app(
         timers=TimerRepository(),
         outbox=OutboxRepository(),
         workflow_runs=WorkflowRunRepository(),
+        instances=InstanceRepository(),
+        instance_state_audits=InstanceStateAuditRepository(),
     )
     uow = UnitOfWork(db)
     deployment_audits_repo = DeploymentAuditRepository(crypto)
@@ -358,9 +386,17 @@ def build_app(
     # consumers, never two independently constructed copies that could drift.
     snapshot_service = SnapshotService(
         snapshots_repo, repos, repos.deployments, crypto, kubectl_provider, uow, clock, id_gen,
-        config.config_dir, config.snapshot_storage_path,
+        config.config_dir, config.snapshot_storage_path, deployment_audits_repo,
     )
     ssh_identities = _ssh_identities(config)
+    instance_templates = load_instance_templates(
+        config.config_dir / "instance-templates",
+        max_price_increase_percent=_size_fallback_percent(
+            _load_yaml(config.config_dir / "providers" / "digitalocean.yml") or {}
+        ),
+    )
+    # One SecretService: the API's, and `instance.boot`'s for boot secrets by name (DR-0057 decision 6).
+    secret_service = SecretService(crypto, secrets_repo, secret_audits_repo, uow, clock)
     steps = _build_step_registry(
         uow=uow,
         repos=repos,
@@ -373,8 +409,12 @@ def build_app(
         deployment_audits=deployment_audits_repo,
         manifest_resolver=manifest_resolver,
         snapshots=snapshot_service,
+        instance_templates=instance_templates,
+        secret_service=secret_service,
     )
     definitions = load_workflow_definitions(config.config_dir / "workflows")
+    validate_workflow_definitions(definitions, steps)  # DR-0060 decision 5: a stale copy stops startup
+    step_repo = WorkflowStepRepository()
     step_services = StepServices(
         subprocess_manager=subprocesses,
         providers={**providers, "kubectl": kubectl_provider, "ssh-k3s": ssh_k3s_provider},
@@ -386,7 +426,7 @@ def build_app(
         steps=steps,
         uow=uow,
         run_repo=repos.workflow_runs,
-        step_repo=WorkflowStepRepository(),
+        step_repo=step_repo,
         outbox_repo=repos.outbox,
         dispatcher=dispatcher,
         clock=clock,
@@ -407,6 +447,16 @@ def build_app(
     )
     dispatcher.attach_executor(executor)  # sole late wire: .poke() latency hint only
     dispatcher.attach_timers(timers)  # ditto
+    # DR-0055: the level-triggered backstop for an instance's way to destruction. Reads the
+    # database and the engine's task table only; every change goes through the Dispatcher.
+    instance_liveness = InstanceLivenessSweep(uow, repos, dispatcher, engine, clock)
+    instance_reconciler = InstanceReconciler(uow, repos, dispatcher, providers, clock)
+    # DR-0063: reads what each active instance and cluster uses, into memory. It reads the templates from
+    # `app` at each pass (the same mapping the API uses), so it never holds a second copy.
+    metrics = MetricsCollector(
+        uow, repos, ssh_k3s_provider, kubectl_provider, crypto, lambda: app.instance_templates, ssh_identities,
+        clock, interval=config.metrics_interval_seconds,
+    )
 
     # 9 -- thin application services (seedpod/app/services/) + the Round-5 runtime
     # services this component must wire (seam-d Decision 8 predates
@@ -421,7 +471,7 @@ def build_app(
     deployment_service = DeploymentService(
         dispatcher, repos, uow, rules=rules, crypto=crypto, clock=clock,
         manifest_resolver=manifest_resolver, dns=dns, id_gen=id_gen, config_dir=config.config_dir,
-        deployment_audits=deployment_audits_repo, secrets=secrets_repo,
+        deployment_audits=deployment_audits_repo, secrets=secrets_repo, snapshots=snapshots_repo,
     )
     # `snapshot_service` -- DR-0020's real fail-open pre-destroy collaborator,
     # now ALSO `deploy.restore_snapshot`'s own collaborator -- was constructed
@@ -434,9 +484,11 @@ def build_app(
             snapshots=snapshot_service,
         ),
         deployments=deployment_service,
-        secrets=SecretService(crypto, secrets_repo, secret_audits_repo, uow, clock),
+        secrets=secret_service,
         api_keys=ApiKeyService(api_keys_repo, uow, clock),
-        presets=PresetService(presets_repo, deployment_service, uow, clock, id_gen, config.config_dir),
+        presets=PresetService(
+            presets_repo, deployment_service, uow, clock, id_gen, config.config_dir, _github_organization(config)
+        ),
         snapshots=snapshot_service,
         reconciliation=reconciliation,
         health=health,
@@ -462,7 +514,13 @@ def build_app(
         dispatcher=dispatcher,
         timers=timers,
         engine=engine,
+        workflows=definitions,
+        verbs=steps,
+        workflow_steps=step_repo,
         executor=executor,
+        instance_liveness=instance_liveness,
+        instance_reconciler=instance_reconciler,
+        metrics=metrics,
         services=services,
         api=api,
         http_transport=transport,
@@ -470,6 +528,9 @@ def build_app(
         ghcr=ghcr_service,
         dns=dns,
         manifest_resolver=manifest_resolver,
+        id_gen=id_gen,
+        instance_templates=instance_templates,
+        instance_limits=load_instance_limits(config.config_dir / "instance-limits.yml"),
         clock=clock,
     )
     api.state.app = app  # lifespan + routes reach App through api.state -- no globals
@@ -520,7 +581,23 @@ def _load_yaml(path: Path) -> Mapping[str, Any] | None:
         return yaml.safe_load(f) or {}
 
 
+class InvalidProviderConfig(RuntimeError):
+    """A value in ``config/providers/*.yml`` that cannot be used (DR-0061: a bad ``node_size_mapping`` entry or
+    ``size_fallback``). A boot failure, like ``InvalidK3sVersion``: the alternative is a failed create."""
+
+
+def _size_fallback_percent(raw: Mapping[str, Any]) -> float:
+    try:
+        return parse_size_fallback(raw.get("size_fallback"))
+    except ValueError as exc:
+        raise InvalidProviderConfig(f"config/providers/digitalocean.yml: {exc}") from exc
+
+
 def _digitalocean_config(config: AppConfig, raw: Mapping[str, Any]) -> DigitalOceanConfig:
+    try:
+        node_sizes = normalize_size_mapping(raw.get("node_size_mapping"))
+    except ValueError as exc:
+        raise InvalidProviderConfig(f"config/providers/digitalocean.yml: {exc}") from exc
     defaults = raw.get("defaults", {}) or {}
     vpc = raw.get("vpc_config", {}) or {}
     firewall = raw.get("firewall_config", {}) or {}
@@ -532,7 +609,8 @@ def _digitalocean_config(config: AppConfig, raw: Mapping[str, Any]) -> DigitalOc
         api_token=config.digitalocean_token or "",
         project_id=raw.get("project_id"),
         region_mapping=raw.get("region_mapping") or {},
-        node_size_mapping=raw.get("node_size_mapping") or {},
+        node_size_mapping=node_sizes,
+        size_fallback_max_price_increase_percent=_size_fallback_percent(raw),
         default_region=defaults.get("region", "ams3"),
         default_droplet_size=defaults.get("droplet_size", "s-2vcpu-4gb"),
         default_image=defaults.get("image", "ubuntu-22-04-x64"),
@@ -718,6 +796,16 @@ class MissingGithubOrganization(RuntimeError):
     taxonomy)."""
 
 
+def _github_organization(config: AppConfig) -> str | None:
+    """The organization, or ``None``. For a caller that can do without one until it is
+    needed: a preset's held tag needs it also when there is no token."""
+    if config.github_organization:
+        return config.github_organization
+    raw = _load_yaml(config.config_dir / "org.yml") or {}
+    organization = (raw.get("organization") or {}).get("github_organization")
+    return str(organization) if organization else None
+
+
 def _resolve_github_organization(config: AppConfig) -> str:
     """PARITY-BACKLOG #0b. v1 sourced ``github_organization`` from
     ``config/org.yml`` (``reference-code/seedpod/seedpod/core/config.py``'s
@@ -787,12 +875,8 @@ def _resolve_github_organization(config: AppConfig) -> str:
     ever served, rather than lazily on the first deployment that happens to
     resolve a non-triggering-repo image through GHCR -- a much later, far
     more confusing point to discover a boot-time misconfiguration."""
-    if config.github_organization:
-        return config.github_organization
-    raw = _load_yaml(config.config_dir / "org.yml") or {}
-    organization = (raw.get("organization") or {}).get("github_organization")
-    if organization:
-        return str(organization)
+    if organization := _github_organization(config):
+        return organization
     raise MissingGithubOrganization(
         "github_token is set but no github_organization is configured -- set the "
         "GITHUB_ORGANIZATION environment variable, or organization.github_organization "
@@ -818,6 +902,8 @@ def _build_step_registry(
     deployment_audits: DeploymentAuditRepository,
     manifest_resolver: ManifestResolver,
     snapshots: SnapshotService,
+    instance_templates: Mapping[str, InstanceTemplate],
+    secret_service: SecretService,
 ) -> StepRegistry:
     """The composition-root verb registry -- the FULL 30-verb DR-0022 catalog,
     complete as of this round's "restore-and-rehydrate" component. Built up
@@ -946,8 +1032,110 @@ def _build_step_registry(
             DeployRestoreSnapshot.verb: DeployRestoreSnapshot(snapshots=snapshots, clock=clock),
             DeployEnsureRollouts.verb: DeployEnsureRollouts(),
             DeployAwaitWave.verb: DeployAwaitWave(),
+            # DR-0055: a bare VM, no k3s.
+            InstanceLoadSpec.verb: InstanceLoadSpec(
+                uow=uow, instances=repos.instances, templates=instance_templates,
+                ssh_identities=ssh_identities,
+            ),
+            InstanceCreate.verb: InstanceCreate(),
+            InstanceBoot.verb: InstanceBoot(
+                uow=uow, instances=repos.instances, templates=instance_templates, secrets=secret_service,
+            ),
+            InstanceLoadInfra.verb: InstanceLoadInfra(uow=uow, instances=repos.instances),
+            InstanceDestroy.verb: InstanceDestroy(),
         }
     )
+
+
+class InvalidInstanceTemplate(ValueError):
+    """A template file that cannot be used. The message starts with the file name."""
+
+
+def load_instance_templates(directory: Path, *, max_price_increase_percent: float = 0.0) -> dict[str, InstanceTemplate]:
+    """``config/instance-templates/{name}.yml`` -> ``{name: template}``. A missing directory is no
+    templates. A malformed file raises at boot, like a bad k3s version, not mid-provision, and the error
+    names the file.
+
+    DR-0061 decision 6: a size's ``equivalents`` are checked here against the provider's cost limit
+    (``max_price_increase_percent``, from ``size_fallback`` in ``config/providers/digitalocean.yml``),
+    because the template alone does not know it. One that costs more is refused, and the error names the
+    file, the size and the equivalent. The default, 0, admits only an equal or lower price."""
+    templates: dict[str, InstanceTemplate] = {}
+    for path in sorted(directory.glob("*.yml")):
+        try:
+            template = InstanceTemplate.model_validate(_load_yaml(path))
+            _check_equivalent_prices(template, max_price_increase_percent)
+        except ValidationError as exc:
+            raise InvalidInstanceTemplate(f"{path.name}: {_template_problems(exc)}") from exc
+        except ValueError as exc:  # our own error, from the price check
+            raise InvalidInstanceTemplate(f"{path.name}: {exc}") from exc
+        templates[path.stem] = template
+    return templates
+
+
+def _template_problems(exc: ValidationError) -> str:
+    """pydantic's errors as one short line each: where, and what. No input echoed, no link."""
+    problems = []
+    for error in exc.errors(include_url=False, include_input=False, include_context=False):
+        where = ".".join(str(part) for part in error["loc"])
+        what = error["msg"].removeprefix("Value error, ")
+        problems.append(f"{where}: {what}" if where else what)
+    return "; ".join(problems)
+
+
+def _check_equivalent_prices(template: InstanceTemplate, max_price_increase_percent: float) -> None:
+    for name, size in template.sizes.items():
+        if not size.equivalents or size.hourly_price is None:
+            continue  # the template's own validator refuses the second case
+        for equivalent in size.equivalents:
+            if not within_price_limit(size.hourly_price, equivalent.hourly_price, max_price_increase_percent):
+                increase = price_increase_percent(size.hourly_price, equivalent.hourly_price)
+                shown = f" (+{increase:.2f} %)" if increase is not None else ""
+                raise InvalidInstanceTemplate(
+                    f"size {name!r}: the equivalent {equivalent.provider_size!r} costs {equivalent.hourly_price:g} an "
+                    f"hour against {size.hourly_price:g} for {size.provider_size!r}{shown}, over the limit of "
+                    f"{max_price_increase_percent:g} % (size_fallback.max_price_increase_percent in "
+                    f"config/providers/digitalocean.yml)"
+                )
+
+
+class _EnvironmentsFile(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    projects: tuple[Annotated[str, Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=40)], ...] = ()
+
+
+def load_project_environments(path: Path) -> tuple[str, ...]:
+    """``config/environments.yml`` -> the project environment names (DR-0059 decision 5). An absent
+    file means none. A malformed file raises at boot."""
+    return _EnvironmentsFile.model_validate(_load_yaml(path) or {}).projects
+
+
+def load_instance_limits(path: Path) -> InstanceLimits:
+    """``config/instance-limits.yml`` -> ``InstanceLimits``. An absent file means NO caps at all, so a
+    deployment that never wrote one admits every request its templates allow. A malformed file raises
+    at boot."""
+    return InstanceLimits.model_validate(_load_yaml(path) or {})
+
+
+class WorkflowMismatch(RuntimeError):
+    """A workflow file does not match the verbs this release registers (DR-0060 decision 5)."""
+
+
+def validate_workflow_definitions(definitions: Mapping[str, WorkflowDefinition], steps: StepRegistry) -> None:
+    """Check every workflow against the real verb registry, with the check the tests use. A config
+    repository whose workflow copies are older than the release fails here, at startup, not at the
+    first run that uses them."""
+    problems = []
+    for name, wf in sorted(definitions.items()):
+        try:
+            validate_workflow(wf, steps)
+        except ConfigError as exc:
+            problems.append(f"{name}: {exc}")
+    if problems:
+        raise WorkflowMismatch(
+            "workflows do not match this release's verbs; copy them from the release's config/workflows:\n  "
+            + "\n  ".join(problems)
+        )
 
 
 def load_workflow_definitions(directory: Path) -> dict[str, WorkflowDefinition]:

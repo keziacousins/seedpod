@@ -1,140 +1,88 @@
-import { useState, useEffect } from "preact/hooks";
-import Router from "preact-router";
-import { TopNav } from "./components/TopNav";
-import { TabNav } from "./components/TabNav";
-import { MiniEventHud } from "./components/MiniEventHud";
-import { Login } from "./pages/Login";
-import { ClusterList } from "./pages/ClusterList";
-import { ClusterDetail } from "./pages/ClusterDetail";
-import { PodDetail } from "./pages/PodDetail";
-import { ContainerDetail } from "./pages/ContainerDetail";
-import { DeploymentList } from "./pages/DeploymentList";
-import { DeploymentDetail } from "./pages/DeploymentDetail";
-import { SecretList } from "./pages/SecretList";
-import { ApiKeyList } from "./pages/ApiKeyList";
-import { CreateApiKey } from "./pages/CreateApiKey";
-import { ApiKeyDetail } from "./pages/ApiKeyDetail";
-import { Workflows } from "./pages/Workflows";
-import { Health } from "./pages/Health";
-import { Config } from "./pages/Config";
-import { RuleDetail } from "./pages/RuleDetail";
-import { ProfileDetail } from "./pages/ProfileDetail";
-import { StrategyDetail } from "./pages/StrategyDetail";
-import { PresetList } from "./pages/PresetList";
-import { PresetDetail } from "./pages/PresetDetail";
-import { SnapshotList } from "./pages/SnapshotList";
-import { SnapshotDetail } from "./pages/SnapshotDetail";
+import "./lib/leave-guard.js"; // first: its popstate listener must be before that of the router
+import Router, { route as go } from "preact-router";
+import { useEffect, useState } from "preact/hooks";
+import { fleetUrl } from "./fleet/routes.js";
+import { whenFree } from "./lib/leave-guard.js";
+import { live } from "./lib/useLive.js";
+import { useTheme } from "./kit/index.js";
 import { apiClient } from "./lib/api-client";
-import { sseClient } from "./lib/sse-client";
 import { eventStore } from "./lib/event-store";
-import { useEventHistory } from "./hooks/useEventHistory";
-import "./styles/app.css";
+import { sseClient } from "./lib/sse-client";
+import { Login } from "./login/Login.jsx";
+import { Shell } from "./shell/Shell.jsx";
+import { findPage } from "./shell/pages.js";
 
-const NAV_ITEMS = [
-  { path: "/clusters", label: "Clusters" },
-  { path: "/deployments", label: "Deployments" },
-  { path: "/presets", label: "Presets" },
-  { path: "/snapshots", label: "Snapshots" },
-  { path: "/secrets", label: "Secrets" },
-  { path: "/keys", label: "API Keys" },
-  { path: "/workflows", label: "Workflows" },
-  { path: "/config", label: "Config" },
-  { path: "/health", label: "Health" },
-];
+/**
+ * The one child of the router, for every URL. preact-router unmounts a page when the next URL matches another pattern,
+ * so the pages, whose lists must survive that, read the URL themselves (`shell/pages.js`).
+ */
+function Main({ url, ...shell }) {
+  const found = findPage(url);
+  const redirect = found ? found.route.redirect : fleetUrl();
+  // Not a layout effect: on the first load that runs before the router listens, and the router then ignores it.
+  useEffect(() => {
+    if (redirect) go(redirect, true);
+  }, [redirect]);
 
-export function App() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [user, setUser] = useState(null);
-  const [hudVisible, setHudVisible] = useState(false);
+  return (
+    <Shell section={found?.section || "fleet"} {...shell}>
+      {!redirect && <found.Page key={found.section} route={found.route} />}
+    </Shell>
+  );
+}
+
+/**
+ * The key that the screen is of, or null for the login. It follows the stored key, which changes on log in and log out,
+ * in this tab or another, and when the server refuses it. While the page holds something that would be lost, such as a
+ * new key that is shown once, the screen stays until that is let go.
+ */
+function useSession() {
+  const [key, setKey] = useState(() => apiClient.getToken());
+  const follow = () => whenFree(() => setKey(apiClient.getToken()));
 
   useEffect(() => {
-    console.log("[App] Initializing application...");
-
-    // Initialize event store as an SSE consumer (like any other listener)
-    // This must happen BEFORE connecting SSE
+    // Before the connection opens, so that it misses no event.
     eventStore.initialize(sseClient);
-    console.log("[App] Event store initialized");
-
-    // Check if we have a token on mount
-    const token = apiClient.getToken();
-    if (token) {
-      console.log("[App] Token found, authenticating and connecting SSE...");
-      setIsAuthenticated(true);
-      setUser({ username: "User" }); // Could fetch actual user info
-      sseClient.connect(token);
-    } else {
-      console.log("[App] No token found, showing login");
-    }
-
-    // Cleanup on unmount
+    const stored = (event) => (event.key === "auth_token" || event.key === null) && follow();
+    const stopRejected = apiClient.onRejected(follow);
+    window.addEventListener("storage", stored);
     return () => {
-      console.log("[App] Cleaning up, disconnecting SSE...");
-      sseClient.disconnect();
+      stopRejected();
+      window.removeEventListener("storage", stored);
     };
   }, []);
 
-  const handleLogin = (token) => {
-    setIsAuthenticated(true);
-    setUser({ username: "User" });
-    sseClient.connect(token);
+  useEffect(() => {
+    if (!key) return undefined;
+    sseClient.connect(key);
+    return () => {
+      sseClient.disconnect();
+      live.reset();
+      eventStore.reset();
+    };
+  }, [key]);
+
+  const enter = (token) => {
+    apiClient.setToken(token);
+    follow();
   };
-
-  const handleLogout = () => {
-    apiClient.setToken(null);
-    sseClient.disconnect();
-    setIsAuthenticated(false);
-    setUser(null);
+  const leave = () => {
+    // The next person starts at the Fleet, not at the last one's page and filter. A refused key keeps the address.
+    window.history.replaceState(null, "", fleetUrl());
+    enter(null);
   };
+  return { key, enter, leave };
+}
 
-  const toggleHud = () => {
-    console.log(`[App] ${hudVisible ? "Closing" : "Opening"} HUD`);
-    setHudVisible(!hudVisible);
-  };
+export function App() {
+  const { key, enter, leave } = useSession();
+  const { theme, toggleTheme } = useTheme();
 
-  if (!isAuthenticated) {
-    return <Login onLogin={handleLogin} />;
-  }
-
+  if (!key) return <Login onLogin={enter} theme={theme} />;
   return (
-    <div className={`app ${hudVisible ? "hud-visible" : ""}`}>
-      <TopNav
-        user={user}
-        onLogout={handleLogout}
-        onToggleHud={toggleHud}
-        hudVisible={hudVisible}
-      />
-      <div
-        className={`mini-event-hud-container ${hudVisible ? "visible" : ""}`}
-      >
-        <MiniEventHud />
-      </div>
-      <TabNav items={NAV_ITEMS} />
-
-      <div className="content">
-        <Router>
-          <ClusterList path="/clusters" />
-          <ClusterDetail path="/clusters/:clusterId" />
-          <PodDetail path="/clusters/:clusterId/pods/:namespace/:podName" />
-          <ContainerDetail path="/clusters/:clusterId/pods/:namespace/:podName/containers/:containerName" />
-          <DeploymentList path="/deployments" />
-          <DeploymentDetail path="/deployments/:deploymentId" />
-          <PresetList path="/presets" />
-          <PresetDetail path="/presets/:presetId" />
-          <SnapshotList path="/snapshots" />
-          <SnapshotDetail path="/snapshots/:snapshotId" />
-          <SecretList path="/secrets" />
-          <ApiKeyList path="/keys" />
-          <CreateApiKey path="/keys/create" />
-          <ApiKeyDetail path="/keys/:keyId" />
-          <Workflows path="/workflows" />
-          <Health path="/health" />
-          <Config path="/config" />
-          <RuleDetail path="/config/rules/:ruleName" />
-          <ProfileDetail path="/config/profiles/:profileName" />
-          <StrategyDetail path="/config/strategies/:strategyName" />
-          <ClusterList default />
-        </Router>
-      </div>
-    </div>
+    // A new router for another key, so that everything is read again.
+    <Router key={key}>
+      <Main default theme={theme} onTheme={toggleTheme} onLogout={leave} />
+    </Router>
   );
 }

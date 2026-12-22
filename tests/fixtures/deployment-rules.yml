@@ -26,7 +26,7 @@ rules:
     description: >-
       Round-6 api-deployments fixture: routes to a profile with a required,
       unresolvable service (tests/fixtures/deployment-profiles/needs-registry.yml)
-      so the HTTP-level birth-then-reject test can hit manifest_resolution_failed
+      so the HTTP-level rejection test can hit manifest_resolution_failed
       without any GHCR/registry token configured. branch_pattern deliberately does
       NOT overlap feature_branches' `feature/*` (first-match-wins).
     enabled: true

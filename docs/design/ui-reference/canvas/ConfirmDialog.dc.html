@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Confirm dialog component</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./seedpod.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;500&family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div class="{{ rootClass }}" style="{{ rootStyle }}">
+<section class="sp-dialog" role="alertdialog" aria-label="{{ d.title }}">
+<h2>{{ d.title }}</h2>
+<p>{{ d.text }}</p>
+<sc-if value="{{ hasChoice }}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-direction: column; gap: 8px"><div class="seg" role="group" aria-label="Hours to add" style="align-self: flex-start"><sc-for list="{{ choices }}" as="c" hint-placeholder-count="4"><button type="button" class="{{ c.cls }}" aria-pressed="{{ c.on }}" onClick="{{ c.pick }}">{{ c.label }}</button></sc-for></div><span class="num">{{ choiceText }}</span></div></sc-if>
+<sc-if value="{{ d.tick }}" hint-placeholder-val="{{ true }}"><div style="display: flex; flex-direction: column; gap: 4px"><label class="sp-check" style="gap: 10px"><input type="checkbox" checked="{{ on }}" onChange="{{ tick }}">{{ d.tick }}</label><span style="padding-left: 26px; font-size: 13px; line-height: 18px; color: var(--ink3)">{{ d.tickHint }}</span></div></sc-if>
+<div class="acts"><button type="button" class="btn" onClick="{{ close }}">{{ keep }}</button><button type="button" class="{{ goCls }}" onClick="{{ go }}">{{ goLabel }}</button></div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"dialog":{"editor":null},"onClose":{"editor":null},"onConfirm":{"editor":null},"$preview":{"width":560,"height":400}}'>
+const SAMPLE={id:'x',title:'Destroy dev-stack?',text:'This deletes the cluster, its 3 nodes and all their data. You cannot undo it.',tick:'Take a snapshot first',tickHint:'Keeps the databases so you can restore them later.',go:'Destroy cluster',goTick:'Snapshot, then destroy',danger:true};
+class Component extends DCLogic {
+  constructor(props){super(props);this.state={};}
+  renderVals(){
+    const p=this.props,alone=!p.dialog,d=p.dialog||SAMPLE,s=this.state.id===d.id?this.state:{};
+    const n=s.n??(d.choice?d.choice[1]:null);
+    return {rootClass:alone?'sp '+(p.theme??'dark'):'',rootStyle:alone?'position:relative;height:100vh':'display:contents',
+      d:{tick:'',tickHint:'',...d},on:!!s.on,tick:(e)=>this.setState({id:d.id,on:e.target.checked,n:s.n}),
+      hasChoice:!!d.choice,choices:(d.choice||[]).map((h)=>({label:h+' h',on:h===n,cls:h===n?'on':'',pick:()=>this.setState({id:d.id,n:h})})),choiceText:d.choiceText?d.choiceText(n):'',
+      keep:d.keep||'Cancel',goLabel:s.on&&d.goTick?d.goTick:d.go,goCls:'btn '+(d.danger?'fill':'primary'),close:()=>p.onClose&&p.onClose(),go:()=>p.onConfirm&&p.onConfirm(d,{on:!!s.on,n})};
+  }
+}
+</script>
+</body>
+</html>

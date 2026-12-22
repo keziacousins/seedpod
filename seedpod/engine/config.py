@@ -21,7 +21,7 @@ Two-phase pipeline, both pure (no IO, no ``now()``, no DB):
    registry: verb existence (V1), ``with:`` key/type-checking against the verb's
    ``Params`` (V2, V4), ``Ref`` lexical scoping (V3), ``foreach.items`` list typing
    (V5), ``gate:`` only on gateable verbs (V6), and event-name/outcome-payload
-   checking against the Pillar-1 event union (V8).
+   checking against the Pillar-1 event union, with the fields it requires (V8).
 
 ``RegistryView``/``VerbSpec`` are minimal read-only protocols so this module never
 imports the real ``engine/registry.py`` (a later task) -- tests supply fakes.
@@ -622,8 +622,14 @@ def _validate_event_block(
     wf: WorkflowDefinition,
     registry: RegistryView,
     ctx: str,
+    *,
+    outcome: bool = False,
 ) -> None:
-    """V8: event names against the Pillar-1 event union; payload Ref types."""
+    """V8: event names against the Pillar-1 event union; payload Ref types; and that the payload gives every
+    field the event requires. The engine builds the event with ``cls(**payload)``, so a missing required field
+    is a ``TypeError`` in the terminal transaction of a run, after its steps have run. A workflow file older
+    than the event (it lacks a field the event gained) fails here, at startup, instead (DR-0063). An outcome
+    block needs no ``reason`` or ``ok``: the engine attaches them (``_build_outcome_event``)."""
     if event not in EVENT_REGISTRY:
         raise ConfigError("V8", f"{ctx}: '{event}' is not a registered Pillar-1 event")
     event_fields = _fields_of(EVENT_REGISTRY[event]) or {}
@@ -631,6 +637,18 @@ def _validate_event_block(
     extras = set(payload) - set(payload_fields)
     if extras:
         raise ConfigError("V8", f"{ctx}: payload has keys not on event {event}: {sorted(extras)}")
+    event_cls = EVENT_REGISTRY[event]
+    attached = {"reason", "ok"} if outcome else set()
+    required = {
+        f.name
+        for f in dataclasses.fields(event_cls)
+        if f.name not in ("at", "actor")
+        and f.default is dataclasses.MISSING
+        and f.default_factory is dataclasses.MISSING
+    } - attached
+    missing = required - set(payload)
+    if missing:
+        raise ConfigError("V8", f"{ctx}: payload lacks the field(s) event {event} requires: {sorted(missing)}")
     for k, value in payload.items():
         if isinstance(value, Ref):
             source_type = _resolve_ref_type(value, scope, wf, registry, f"{ctx}.payload.{k}")
@@ -722,7 +740,9 @@ def validate_workflow(wf: WorkflowDefinition, registry: RegistryView) -> None:
     # V8's "outcome payload Refs may reference top-level scope only".
     for name in ("succeeded", "failed", "cancelled"):
         block: OutcomeDef = getattr(wf.outcome, name)
-        _validate_event_block(block.event, block.payload, top_level_scope, wf, registry, f"outcome.{name}")
+        _validate_event_block(
+            block.event, block.payload, top_level_scope, wf, registry, f"outcome.{name}", outcome=True
+        )
 
 
 def load_workflow(text: str, registry: RegistryView) -> WorkflowDefinition:

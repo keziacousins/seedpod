@@ -70,7 +70,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from typing import ClassVar, TypeVar
+from typing import ClassVar
 
 from pydantic import BaseModel, SecretStr
 
@@ -135,10 +135,7 @@ def _tags_for(*, cluster_id: str, slug: str, spec: ClusterSpecification) -> tupl
     return tags
 
 
-_ResultT = TypeVar("_ResultT")
-
-
-def _expect(value: object, expected: type[_ResultT], *, verb: str) -> _ResultT:
+def _expect[T](value: object, expected: type[T], *, verb: str) -> T:
     """Loud Result-shape guard (this module's own stated rule, `_cidrs_for`'s
     docstring): "raised loudly (not asserted, which `-O` strips) rather than
     silently propagating `None`/the wrong shape into a Seam C command" -- here,
@@ -215,12 +212,17 @@ class InstanceCreatedOutput(BaseModel):
     resource_ids: Mapping[str, str]
     address: str | None = None
     adopted_existing: bool = False
+    # DR-0061 decision 5: the droplet size the provider used, which can be an equivalent of the mapping's
+    # first size. `provision-digitalocean.yml` binds it into the `InfraAllocated` emit.
+    provider_size: str | None = None
 
 
 class InfraCreateInstance(LateBoundProviderStep[CreateInstanceParams, InstanceCreatedOutput]):
     verb = "infra.create_instance"
     Params = CreateInstanceParams
     Output = InstanceCreatedOutput
+    shown_params = frozenset({"provider", "cluster_id", "slug"})
+    shown_output = frozenset({"resource_ids", "address", "adopted_existing", "provider_size"})
     thin = True
     idempotent = False  # Step's own default is True; DECLARED_VERBS says False.
     # seam-b-engine.md:493/524: "exactly one verb is non-idempotent
@@ -246,7 +248,8 @@ class InfraCreateInstance(LateBoundProviderStep[CreateInstanceParams, InstanceCr
     def output_from(self, value: object) -> InstanceCreatedOutput:
         created = _expect(value, InstanceCreated, verb=self.verb)
         return InstanceCreatedOutput(
-            resource_ids=created.resource_ids, address=created.address, adopted_existing=created.adopted_existing
+            resource_ids=created.resource_ids, address=created.address, adopted_existing=created.adopted_existing,
+            provider_size=created.provider_size,
         )
     # result_value_from: the base identity default suffices -- InstanceCreatedOutput
     # already exposes `.resource_ids`, exactly what compensation.py's
@@ -274,6 +277,8 @@ class InfraAwaitInstance(LateBoundProviderStep[AwaitInstanceParams, AddressOutpu
     verb = "infra.await_instance"
     Params = AwaitInstanceParams
     Output = AddressOutput
+    shown_params = frozenset({"provider", "resource_ids"})
+    shown_output = frozenset({"address"})
     gateable = True
     undoable = False  # ProviderStep hard-defaults True; DECLARED_VERBS says False -- a
     # pure gate has nothing to compensate (subsumed by infra.create_instance's undo).
@@ -343,6 +348,7 @@ class InfraFetchKubeconfig(LateBoundProviderStep[FetchKubeconfigByResourceIdsPar
     verb = "infra.fetch_kubeconfig"
     Params = FetchKubeconfigByResourceIdsParams
     Output = InfraFetchKubeconfigOutput
+    shown_params = frozenset({"provider", "resource_ids", "rewrite_server_to"})
     undoable = False  # ProviderStep hard-defaults True; DECLARED_VERBS says False --
     # seam-c-provider.md §5.5: "CaptureHostKeys/InstallK3s/FetchKubeconfig -> none".
     thin = True
@@ -371,6 +377,7 @@ class DoApplyFirewalls(ProviderStep[ApplyFirewallsParams, EmptyOutput]):
     provider_name: ClassVar[str] = "digitalocean"
     Params = ApplyFirewallsParams
     Output = EmptyOutput
+    shown_params = frozenset({"resource_ids"})
     undoable = False  # ProviderStep hard-defaults True; seam-c-provider.md §5.3's own
     # ApplyFirewalls docstring: "NOT undoable: ensure-exists is itself idempotent".
     thin = True
@@ -391,6 +398,7 @@ class DoAssignToProject(ProviderStep[AssignToProjectParams, EmptyOutput]):
     provider_name: ClassVar[str] = "digitalocean"
     Params = AssignToProjectParams
     Output = EmptyOutput
+    shown_params = frozenset({"resource_ids"})
     undoable = False  # ProviderStep hard-defaults True; seam-c-provider.md §5.3's own
     # AssignToProject docstring: "NOT undoable (no side effect to reverse on failure)".
     thin = True
@@ -454,6 +462,7 @@ class InfraDestroyInstance(LateBoundProviderStep[DestroyInstanceParams, EmptyOut
     verb = "infra.destroy_instance"
     Params = DestroyInstanceParams
     Output = EmptyOutput
+    shown_params = frozenset({"provider", "slug", "resource_ids"})
     gateable = True
     undoable = False  # destroying a destroy is not a thing; teardown is terminal
     thin = False

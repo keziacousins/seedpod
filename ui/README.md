@@ -20,6 +20,9 @@ npm run dev             # http://localhost:5173
 The dev server calls the API cross-origin. `SEEDPOD_CORS_ORIGINS` defaults to `*`, so this
 works with no server-side change.
 
+To work without a server, run `npm run demo`: the same app with a made-up API (`demo/`). Any key logs in. The demo API is
+not part of the build.
+
 ### Getting a token
 
 The UI authenticates with an API key pasted into the login form. Mint the first one with:
@@ -35,7 +38,15 @@ It prints the key once and never again. There is no key file to read it back fro
 ```bash
 npm test          # vitest, single run
 npm run test:watch
+npm run test:e2e      # the UI rules and the pages, against the demo API (first: npx playwright install chromium)
 ```
+
+## Shared components
+
+`src/kit/` has the shared components and the design tokens. Build pages from these. The rules are in
+[docs/design/ui.md](../docs/design/ui.md). To see every component with made-up data, run `npm run dev` and open
+`http://localhost:5173/gallery.html`. The gallery is not part of the build. `npm run test:e2e` checks every gallery
+screen against the rules, so a new screen in `src/gallery/screens/` is checked without a test of its own.
 
 ## Build
 
@@ -59,9 +70,11 @@ links. `seedpod/api/spa.py` provides one, mounted from `seedpod/__main__.py` whe
 
 | Path | Page |
 |---|---|
-| `/clusters`, `/clusters/:clusterId` | cluster list and detail |
-| `/clusters/:clusterId/pods/:namespace/:podName` | pod detail and logs |
-| `…/containers/:containerName` | container detail |
+| `/fleet` | every cluster and instance; `show`, `q`, `sort` and `dir` are its view |
+| `/clusters/:id`, `/clusters/:id/:tab` | a cluster over the list: `pods`, `deployments`, `events`, `history` |
+| `/clusters/:id/pods/:namespace/:pod`, `…/:tab` | a pod over its cluster: `logs`, `environment`, `events` |
+| `/instances/:id`, `/instances/:id/history` | an instance over the list |
+| `/`, `/clusters`, `/instances`, `/metrics` | go to `/fleet` |
 | `/deployments`, `/deployments/:deploymentId` | deployment history and detail |
 | `/presets`, `/presets/:presetId` | deploy presets |
 | `/snapshots`, `/snapshots/:snapshotId` | snapshots |
@@ -69,19 +82,27 @@ links. `seedpod/api/spa.py` provides one, mounted from `seedpod/__main__.py` whe
 | `/keys`, `/keys/create`, `/keys/:keyId` | API keys |
 | `/workflows` | workflow definitions |
 | `/config`, `/config/rules/:ruleName`, `/config/profiles/:profileName`, `/config/strategies/:strategyName` | the on-disk config, browsable |
+| `/activity` | the live events |
 | `/health` | health |
+
+The Fleet URLs are read and built in `src/fleet/routes.js` only. The other pages are not rebuilt yet: `src/shell/OldPages.jsx`
+shows them inside the new shell, with their own styles.
 
 ## Layout
 
 ```
 src/
-├── app.jsx, main.jsx    routing and mount
-├── components/          TopNav, TabNav, Table, Card, StatusBadge, Breadcrumb,
+├── app.jsx, main.jsx    login, routing and mount
+├── shell/               the nav, the breadcrumb, overlays, and the pages that are not rebuilt yet
+├── fleet/               the Fleet page (its README.md is for the people who build its panels)
+├── components/          for the old pages: TabNav, Table, Card, StatusBadge, Breadcrumb,
 │   │                    modals (deploy, destroy, snapshot, restore, confirm),
-│   │                    MiniEventHud, ConnectionStatus, HiddenSecret, …
+│   │                    MiniEventHud, HiddenSecret, …
 │   └── config/          config browser views
-├── pages/               one per route above
-├── hooks/               useSSE, useEventHistory
+├── pages/               the old pages
+├── kit/                 shared components and design tokens (docs/design/ui.md)
+├── gallery/             made-up screens that show the kit; not in the build
+├── hooks/               useMetrics, useEventHistory
 ├── lib/                 api-client, sse-client, event-store, time-utils
 └── styles/
 ```

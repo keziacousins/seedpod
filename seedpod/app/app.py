@@ -16,7 +16,7 @@ since DR-0015 assigns their construction to this composition-root component.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,16 +28,23 @@ from fastapi import FastAPI
 from seedpod.app.config import AppConfig
 from seedpod.core.clock import Clock
 from seedpod.core.errors import ErrorCode, PermanentError
+from seedpod.core.instance_limits import InstanceLimits
+from seedpod.core.instance_template import InstanceTemplate
 from seedpod.core.tempfiles import TempFileRegistry
 from seedpod.data.database import Database
 from seedpod.data.migrate import MIGRATIONS_DIR, migrate
-from seedpod.data.repositories import Repositories
+from seedpod.data.repositories import Repositories, WorkflowStepRepository
 from seedpod.data.uow import UnitOfWork
+from seedpod.engine.config import WorkflowDefinition
+from seedpod.engine.registry import StepRegistry
 from seedpod.engine.steps.cluster import SshIdentity
 from seedpod.providers.contract import Provider
 from seedpod.runtime.dispatcher import Dispatcher
 from seedpod.runtime.effect_executor import EffectExecutor
 from seedpod.runtime.health import HealthMonitor
+from seedpod.runtime.instance_liveness import InstanceLivenessSweep
+from seedpod.runtime.instance_reconcile import InstanceReconciler
+from seedpod.runtime.metrics import MetricsCollector
 from seedpod.runtime.reconciliation import ReconciliationService
 from seedpod.runtime.sse import SSEHub
 from seedpod.runtime.subprocess_manager import SubprocessManager
@@ -148,7 +155,14 @@ class App:
     dispatcher: Dispatcher
     timers: TimerService
     engine: WorkflowEngine
+    # DR-0070: what `GET /api/workflows/{run_id}` reads, the same objects the engine runs with.
+    workflows: Mapping[str, WorkflowDefinition]
+    verbs: StepRegistry
+    workflow_steps: WorkflowStepRepository
     executor: EffectExecutor
+    instance_liveness: InstanceLivenessSweep  # DR-0055: correctness, like the executor and timers
+    instance_reconciler: InstanceReconciler  # DR-0055: periodic, behind `background_tasks` like the cluster reconciler
+    metrics: MetricsCollector  # DR-0063: periodic, behind `background_tasks`; memory only, writes nothing
     services: Services
     api: FastAPI
     http_transport: httpx.AsyncClient  # DR-0015: shared outbound-HTTP seam for GHCR/DNS
@@ -158,6 +172,9 @@ class App:
     ghcr: GhcrService | None  # DR-0015: credential-gated on config.github_token
     dns: DnsService | None  # DR-0015: credential-gated on config.cloudflare_api_token
     manifest_resolver: ManifestResolver  # always constructed; ghcr_service=None degrades gracefully
+    id_gen: Callable[[], str]  # the one id source build_app's services share; `api/routers/instances.py` births with it
+    instance_templates: Mapping[str, InstanceTemplate]  # DR-0055: what a request may name
+    instance_limits: InstanceLimits  # DR-0055 decision 6: admission caps; no file means no caps
     clock: Clock  # Round 6, api-edge: the same Clock every other collaborator was built
     #                with (dispatcher/timers/executor/hub/... each hold their own private
     #                copy already) -- exposed here too because CLAUDE.md's "every timestamp
@@ -197,11 +214,17 @@ class App:
         if self.config.background_tasks:
             await self.engine.resume_inflight()
             await self.services.reconciliation.start()
+            await self.instance_reconciler.start()
             await self.services.health.start()
+            await self.metrics.start()  # DR-0063; a no-op when the interval is 0
             # DR-0044. Behind the flag like the other periodic loops (tests stay
             # deterministic and call `flush_last_used()` directly), but note the
             # DELIBERATE asymmetry in `stop()`: the final flush is unconditional.
             await self.services.api_keys.start()
+        # DR-0055. Correctness, not a convenience, so it is NOT behind `background_tasks`: it is the
+        # backstop that keeps an instance's way to destruction working without a restart. Started
+        # after `resume_inflight()` (above) so its first pass finds the startup adoption already done.
+        await self.instance_liveness.start()
 
     def _verify_ssh_identities(self) -> None:
         """Thin bind of ``verify_ssh_identities`` to this App's own enabled providers.
@@ -231,8 +254,13 @@ class App:
         (An earlier revision of this docstring recorded that no ``engine.stop()``
         existed and flagged it as a DR-worthy follow-up. DR-0024 is that DR.)
         """
+        # First: its pass adopts runs and applies events, and the engine, timers and executor it
+        # leans on must still be there while it runs.
+        await self.instance_liveness.stop()
         if self.config.background_tasks:
+            await self.metrics.stop()  # reverse of `start()`: it reads the database and runs ssh and kubectl
             await self.services.health.stop()
+            await self.instance_reconciler.stop()
             await self.services.reconciliation.stop()
         await self.engine.stop()
         await self.timers.stop()
@@ -244,6 +272,7 @@ class App:
         # had not elapsed. MUST precede `db.dispose()`, which is why it sits here.
         await self.services.api_keys.stop()
         await self.subprocesses.shutdown()
+        # Under `seedpod/__main__.py` the hub is closed already, at the stop signal (DR-0072).
         await self.hub.close(grace_period=0.5)
         self.db.dispose()
         if self.owns_http_transport:

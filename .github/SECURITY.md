@@ -55,7 +55,7 @@ disclosing publicly; if the report goes unanswered, disclose.
 ## Supported versions
 
 Seedpod is pre-1.0 (`2.0.0a0`) and has no release branches. Only the current
-`main` receives fixes. Requires Python 3.11 or newer.
+`main` receives fixes. Requires Python 3.15 or newer.
 
 ## What this project already does
 

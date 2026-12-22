@@ -25,18 +25,32 @@ region_mapping:
   "asia-southeast": "blr1" # Bangalore
 
 # Map CPU cores + memory GB to DigitalOcean droplet sizes
-# Format: "cpu_cores,memory_gb" -> droplet_size
+# Format: "cpu_cores,memory_gb" -> droplet_size, or -> a list of equivalent droplet sizes (DR-0061)
+#
+# A list is in order of preference. Seedpod tries the first size first. If DigitalOcean refuses it
+# (422, "Size is not available in this region."), seedpod tries the next sizes in the list that:
+#   - the size list from DigitalOcean shows as available in the region,
+#   - are not smaller (vCPUs, memory, disk) than the first size, and not smaller than the key,
+#   - cost no more than the first size plus size_fallback.max_price_increase_percent (below).
+# A single size, as a string, is a list of one. Only the first entry is ever used on a normal day.
 node_size_mapping:
   "1,1": "s-1vcpu-1gb" # Micro
   "1,2": "s-1vcpu-2gb" # Small
   "2,2": "s-2vcpu-2gb" # Medium-small
   "2,4": "s-2vcpu-4gb" # Medium (default for ephemeral)
-  "4,8": "s-4vcpu-8gb" # Large
+  "4,8": [s-4vcpu-8gb, s-4vcpu-8gb-amd, s-4vcpu-8gb-intel] # Large
   "8,16": "s-8vcpu-16gb" # X-Large
-  "4,16": "c-4" # CPU optimized
+  "4,16": "s-4vcpu-16gb-amd" # 4 vCPU, 16 GB (was "c-4", which has 8 GB)
   "8,32": "c-8" # CPU optimized large
   "16,32": "s-16vcpu-32gb" # XX-Large
   "32,64": "s-32vcpu-64gb" # Max standard
+
+# How much more than the first size an equivalent size may cost (DR-0061).
+# The comparison uses DigitalOcean's own hourly prices. 0 allows only the same price or less, so with no
+# change here seedpod uses an equivalent only if it costs no more. 20 allows $48 -> $56 (+16.7 %).
+# A value that is not a number of zero or more stops seedpod at startup.
+size_fallback:
+  max_price_increase_percent: 0
 
 # Default configuration
 defaults:

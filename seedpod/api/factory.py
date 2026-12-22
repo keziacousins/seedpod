@@ -54,16 +54,23 @@ belt-and-braces nicety on top of it, not a substitute for it."""
 
 from __future__ import annotations
 
+import json
+
 from fastapi import FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from seedpod.api.routers import (
     clusters,
     deployments,
+    environments,
     events,
     health,
+    instances,
     keys,
+    metrics,
     permissions,
     presets,
     registry,
@@ -94,6 +101,13 @@ def create_api(*, services: Services, hub: SSEHub, config: AppConfig) -> FastAPI
     async def _environment_not_admitted(_request: Request, exc: EnvironmentNotAdmitted) -> JSONResponse:
         return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content={"detail": str(exc)})
 
+    # FastAPI's own handler repeats the refused input in the 422, and JSON has no infinity:
+    # for `1e999` (or `NaN`) in any number field, writing the answer failed and gave a 500.
+    @api.exception_handler(RequestValidationError)
+    async def _invalid_request(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        detail = json.loads(json.dumps(jsonable_encoder(exc.errors())), parse_constant=str)
+        return JSONResponse(status_code=422, content={"detail": detail})
+
     api.add_middleware(
         CORSMiddleware,
         allow_origins=list(config.cors_origins),
@@ -114,9 +128,12 @@ def create_api(*, services: Services, hub: SSEHub, config: AppConfig) -> FastAPI
     api.include_router(permissions.router, prefix="/api")
     api.include_router(deployments.router, prefix="/api")
     api.include_router(clusters.router, prefix="/api")
+    api.include_router(instances.router, prefix="/api")  # DR-0055
+    api.include_router(metrics.router, prefix="/api")  # DR-0063
     api.include_router(presets.router, prefix="/api")  # Round 6, api-features
     api.include_router(snapshots.router, prefix="/api")
     api.include_router(secrets.router, prefix="/api")
+    api.include_router(environments.router, prefix="/api")  # DR-0059
     api.include_router(keys.router, prefix="/api")
     api.include_router(registry.router, prefix="/api")
     api.include_router(config_router.router, prefix="/api")

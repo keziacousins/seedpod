@@ -182,7 +182,11 @@ async def test_event_stream_yields_keepalive_data_frame_when_idle(app):
     Module docstring's "idle->keepalive branch" section covers why this drives
     ``_event_stream`` directly rather than through the full HTTP stream."""
     subscriber_id, queue = app.hub.subscribe(environment="all")
-    gen = _event_stream(app.hub, subscriber_id, queue, keepalive_seconds=0.02)
+    key, _ = await app.services.api_keys.create_api_key(username="watcher", permissions=["events:stream"])
+    gen = _event_stream(
+        app.hub, subscriber_id, queue,
+        still_valid=lambda: app.services.api_keys.is_usable(key.id), keepalive_seconds=0.02,
+    )
     try:
         first = await asyncio.wait_for(gen.__anext__(), timeout=1.0)
         assert first.startswith("data: "), "a comment frame is invisible to EventSource"
@@ -205,6 +209,15 @@ async def test_event_stream_yields_keepalive_data_frame_when_idle(app):
         assert json.loads(third[len("data: ") :])["type"] == "keepalive"
     finally:
         await gen.aclose()
+
+    # DR-0069: an idle stream finds out about a revoked key at its next keepalive.
+    subscriber_id, queue = app.hub.subscribe(environment="all")
+    idle = _event_stream(
+        app.hub, subscriber_id, queue,
+        still_valid=lambda: app.services.api_keys.is_usable(key.id), keepalive_seconds=0.02,
+    )
+    await app.services.api_keys.revoke(key.id)
+    assert [frame async for frame in idle] == []
 
     # The generator's own `finally` (module docstring's "Cleanup" section) ran
     # on `aclose()` too -- `hub.unsubscribe` already fired.

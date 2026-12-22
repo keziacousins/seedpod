@@ -1,7 +1,7 @@
 """``seedpodctl`` -- the ``argparse``-based command-line front end for
 ``seedpod.ctl.client.SeedpodClient`` (docs/decisions/DR-0021 §0c/point 3).
 Command groups mirror the API surface one-for-one (``keys``, ``secrets``,
-``clusters``, ``deployments``, ``deploy``, ``snapshots``, ``presets``,
+``clusters``, ``instances``, ``deployments``, ``deploy``, ``snapshots``, ``presets``,
 ``workflows``, ``timers``, ``health``, ``config``) -- each subcommand is one
 client call, printed as JSON. One exception: ``clusters kubeconfig`` prints the
 file itself (DR-0053).
@@ -51,6 +51,7 @@ from seedpod.ctl.client import (
     SeedpodApiError,
     SeedpodClient,
 )
+from seedpod.version import seedpod_version
 
 __all__ = ["main"]
 
@@ -143,7 +144,7 @@ def _add_keys(subparsers: argparse._SubParsersAction) -> None:
     p = actions.add_parser("patch", help="update an API key's description/expiry")
     p.add_argument("key_id", type=int)
     p.add_argument("--description")
-    p.add_argument("--expires-at", help="ISO-8601 timestamp")
+    p.add_argument("--expires-at", help="ISO-8601 time with a zone, e.g. 2027-01-31T00:00:00Z")
     p.set_defaults(func=_keys_patch)
 
     p = actions.add_parser("delete", help="revoke an API key")
@@ -329,6 +330,100 @@ def _add_clusters(subparsers: argparse._SubParsersAction) -> None:
     p.add_argument("cluster_id")
     p.add_argument("--limit", type=int, default=50)
     p.set_defaults(func=_clusters_audit)
+
+
+# ---------------------------------------------------------------------------
+# instances (DR-0055)
+# ---------------------------------------------------------------------------
+
+
+async def _instances_list(client: SeedpodClient, args: argparse.Namespace) -> Any:
+    return await client.list_instances()
+
+
+async def _instances_guide(client: SeedpodClient, args: argparse.Namespace) -> Any:
+    """Printed as text, not JSON: it is for reading."""
+    print((await client.instance_guide())["guide"])
+    return None
+
+
+async def _instances_templates(client: SeedpodClient, args: argparse.Namespace) -> Any:
+    """What ``create --template`` and ``--size`` accept: each template's environment, lease, sizes
+    with prices, and the secret names it allows."""
+    return await client.list_instance_templates()
+
+
+async def _instances_get(client: SeedpodClient, args: argparse.Namespace) -> Any:
+    return await client.get_instance(args.instance_id)
+
+
+async def _instances_create(client: SeedpodClient, args: argparse.Namespace) -> Any:
+    """The key file is read here, on the caller's machine, and only its public half is sent."""
+    body = {
+        "slug": args.slug,
+        "template": args.template,
+        "size": args.size,
+        "environment": args.environment,
+        "ssh_public_key": args.ssh_key_file.read_text(encoding="utf-8").strip(),
+        "lease_seconds": args.lease_seconds,
+        "secrets": args.secret or None,  # names only: seedpod reads the values at boot (DR-0057)
+    }
+    return await client.create_instance({k: v for k, v in body.items() if v is not None})
+
+
+async def _instances_renew(client: SeedpodClient, args: argparse.Namespace) -> Any:
+    return await client.renew_instance(args.instance_id)
+
+
+async def _instances_destroy(client: SeedpodClient, args: argparse.Namespace) -> Any:
+    return await client.destroy_instance(args.instance_id)
+
+
+def _add_instances(subparsers: argparse._SubParsersAction) -> None:
+    group = subparsers.add_parser(
+        "instances", help="manage bare VM instances",
+        description="Bare VM instances. New here? Run `seedpodctl instances guide`.",
+    )
+    actions = group.add_subparsers(dest="action", required=True)
+
+    p = actions.add_parser("list", help="list your instances")
+    p.set_defaults(func=_instances_list)
+
+    p = actions.add_parser("templates", help="list the templates you can create from")
+    p.set_defaults(func=_instances_templates)
+
+    p = actions.add_parser("guide", help="how to create, log in to and use an instance, and its secrets")
+    p.set_defaults(func=_instances_guide)
+
+    p = actions.add_parser("get", help="get one instance")
+    p.add_argument("instance_id", help="instance id or slug")
+    p.set_defaults(func=_instances_get)
+
+    p = actions.add_parser("create", help="request an instance")
+    p.add_argument("--slug", required=True)
+    p.add_argument("--template", required=True)
+    p.add_argument("--size", required=True)
+    p.add_argument("--environment", required=True)
+    p.add_argument("--lease-seconds", type=int, help="default: the template's lease")
+    p.add_argument(
+        "--secret", action="append", metavar="NAME",
+        help="a boot secret the template allows, by name; repeat for more. Seedpod sends its stored value at boot",
+    )
+    p.add_argument(
+        "--ssh-key-file",
+        type=Path,
+        default=Path("~/.ssh/id_ed25519.pub").expanduser(),
+        help="public key to authorize on the VM (default: %(default)s)",
+    )
+    p.set_defaults(func=_instances_create)
+
+    p = actions.add_parser("renew", help="renew an instance's lease")
+    p.add_argument("instance_id", help="instance id or slug")
+    p.set_defaults(func=_instances_renew)
+
+    p = actions.add_parser("destroy", help="destroy an instance")
+    p.add_argument("instance_id", help="instance id or slug")
+    p.set_defaults(func=_instances_destroy)
 
 
 # ---------------------------------------------------------------------------
@@ -677,6 +772,7 @@ def build_parser() -> argparse.ArgumentParser:
             "the /api/* HTTP surface -- no direct database access."
         ),
     )
+    parser.add_argument("--version", action="version", version=f"seedpodctl {seedpod_version()}")
     parser.add_argument("--api-url", help=f"API base URL (default: $SEEDPOD_API_URL or {_DEFAULT_API_URL})")
     parser.add_argument("--api-key", help="Bearer token (default: $SEEDPOD_API_KEY)")
     parser.add_argument(
@@ -690,6 +786,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_keys(subparsers)
     _add_secrets(subparsers)
     _add_clusters(subparsers)
+    _add_instances(subparsers)
     _add_deployments(subparsers)
     _add_deploy(subparsers)
     _add_snapshots(subparsers)
@@ -726,7 +823,7 @@ async def _run(args: argparse.Namespace) -> int:
     except NotFoundError as exc:
         print(f"error: not found: {exc}", file=sys.stderr)
         return 1
-    except ConnectionFailedError as exc:
+    except (ConnectionFailedError, OSError) as exc:  # OSError: an unreadable --ssh-key-file
         print(f"error: {exc}", file=sys.stderr)
         return 1
     except ApiError as exc:
