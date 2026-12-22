@@ -414,6 +414,9 @@
 .sp-logs-refresh {
   margin-left: auto;
 }
+.sp-logs-status {
+  color: var(--ink2);
+}
 .sp-logs-error {
   flex: none;
   display: flex;
@@ -463,6 +466,10 @@
 }
 .sp-log-nowrap .sp-log-bare {
   grid-template-columns: max-content;
+}
+.sp-log-note {
+  color: var(--ink2);
+  font-family: var(--font);
 }
 .sp-log-time {
   color: var(--ink3);

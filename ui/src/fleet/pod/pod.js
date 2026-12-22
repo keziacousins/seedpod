@@ -141,3 +141,9 @@ export function logsPath(base, { container, previous, tail }) {
   if (previous) query.set("previous", "true");
   return `${base}/logs?${query}`;
 }
+
+/** The request that follows a log (DR-0074). */
+export function followPath(base, { container, tail }) {
+  const query = new URLSearchParams({ tail_lines: tail || DEFAULT_TAIL, container });
+  return `${base}/logs/follow?${query}`;
+}

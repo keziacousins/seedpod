@@ -21,6 +21,7 @@ import pytest
 from seedpod.core.errors import InfrastructureUnreachableError, PermanentError
 from seedpod.providers.contract import (
     Kubeconfig,
+    KubeFollowPodLogs,
     KubeGetClusterInfo,
     KubeGetDeployments,
     KubeGetEvents,
@@ -53,12 +54,13 @@ async def test_every_read_command_works_given_only_kubeconfig_parameter():
         KubeGetNodes(kubeconfig=FAKE_KUBECONFIG),
         KubeGetPods(kubeconfig=FAKE_KUBECONFIG, namespace=NAMESPACE),
         KubeGetPodDetails(kubeconfig=FAKE_KUBECONFIG, pod_name=SEEDED_POD, namespace=NAMESPACE),
+        KubeFollowPodLogs(kubeconfig=FAKE_KUBECONFIG, pod_name=SEEDED_POD, namespace=NAMESPACE),
         KubeGetPodLogs(kubeconfig=FAKE_KUBECONFIG, pod_name=SEEDED_POD, namespace=NAMESPACE),
         KubeGetDeployments(kubeconfig=FAKE_KUBECONFIG, namespace=NAMESPACE),
         KubeGetEvents(kubeconfig=FAKE_KUBECONFIG, namespace=NAMESPACE),
     )
     for cmd in commands:
-        (result,) = await drain(provider, cmd)
+        *_, result = await drain(provider, cmd)  # a follow (DR-0074) has Progress first
         assert isinstance(result, Result), cmd
 
 
@@ -82,7 +84,7 @@ async def test_kubeconfig_rewrite_variants(harness):
 
     provider = harness.provider()
     for name, cmd, expected_pattern in cases:
-        (result,) = await drain(provider, cmd)
+        *_, result = await drain(provider, cmd)  # a follow (DR-0074) has Progress first
         assert isinstance(result.value, Kubeconfig), name
         matches = re.findall(expected_pattern, result.value.yaml_text)
         assert len(matches) == 1, f"{name}: expected exactly one server-URL rewrite, found {len(matches)}"

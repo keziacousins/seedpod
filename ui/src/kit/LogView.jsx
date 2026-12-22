@@ -36,10 +36,14 @@ function dropped(before, after) {
   return null;
 }
 
-/** A key for the first line, so that each line keeps its key while the log moves under it. */
-function useFirstKey(lines) {
+/**
+ * A key for the first line, so that each line keeps its key while the log moves under it. `given` is that key, for a
+ * caller that knows how many lines went from the top.
+ */
+function useFirstKey(lines, given) {
   const seen = useRef({ lines, first: 0 });
-  if (seen.current.lines !== lines) {
+  if (given != null) seen.current = { lines, first: given };
+  else if (seen.current.lines !== lines) {
     const gone = dropped(seen.current.lines, lines);
     seen.current = { lines, first: seen.current.first + (gone ?? seen.current.lines.length) };
   }
@@ -61,8 +65,11 @@ function useTick(on) {
  * newest line until the person scrolls up, and then offers "Jump to newest". While it is paused, the line at the top
  * stays where it is. Another container or run starts at the newest line again.
  *
- * `containers` is a list of `{id, label}`. The lines to load, "Previous run" and "Refresh" show when their callbacks
- * are given. The filter and the wrap switch are the view's own. `error` is `{message, onRetry, asOf}` (E4); `asOf`
+ * `containers` is a list of `{id, label}`. The lines to load, "Follow", "Previous run" and "Refresh" show when their
+ * callbacks are given. A previous run cannot be followed. `status` says what a followed log is doing, such as
+ * "Reconnecting"; `onFollowAgain` adds a button to it.
+ * An item of `lines` may be `{note}`, which says that lines are missing there; `first` is how many lines went from the
+ * top of a list that grows. The filter and the wrap switch are the view's own. `error` is `{message, onRetry, asOf}` (E4); `asOf`
  * is an ISO string, ms or a Date.
  */
 export function LogView({
@@ -75,6 +82,11 @@ export function LogView({
   onTail,
   previous = false,
   onPrevious,
+  followed = false,
+  onFollow,
+  status,
+  onFollowAgain,
+  first,
   onRefresh,
   loading = false,
   error,
@@ -94,10 +106,10 @@ export function LogView({
   const needle = filter.toLowerCase();
   const found = [];
   all.forEach((line, i) => {
-    if (!needle || line.toLowerCase().includes(needle)) found.push(i);
+    if (!needle || (typeof line === "string" && line.toLowerCase().includes(needle))) found.push(i);
   });
   const shown = found.slice(-LINE_CAP);
-  const firstKey = useFirstKey(all);
+  const firstKey = useFirstKey(all, first);
   useTick(error?.asOf != null);
 
   const toNewest = () => {
@@ -164,6 +176,17 @@ export function LogView({
             ))}
           </select>
         )}
+        {onFollow && (
+          <label class="sp-logs-check" title={previous ? "A previous run cannot be followed." : undefined}>
+            <input
+              type="checkbox"
+              checked={followed && !previous}
+              disabled={previous}
+              onChange={(event) => onFollow(event.currentTarget.checked)}
+            />
+            Follow
+          </label>
+        )}
         {onPrevious && (
           <label class="sp-logs-check">
             <input type="checkbox" checked={previous} onChange={(event) => onPrevious(event.currentTarget.checked)} />
@@ -174,6 +197,10 @@ export function LogView({
           <input type="checkbox" checked={wrap} onChange={(event) => setWrap(event.currentTarget.checked)} />
           Wrap
         </label>
+        <span class="sp-logs-status" role="status">
+          {status}
+        </span>
+        {onFollowAgain && <Button onClick={onFollowAgain}>Follow again</Button>}
         {onRefresh && (
           <Button class="sp-logs-refresh" onClick={onRefresh}>
             Refresh
@@ -205,6 +232,13 @@ export function LogView({
             </p>
           )}
           {shown.map((i) => {
+            if (typeof all[i] !== "string") {
+              return (
+                <div key={firstKey + i} data-line={firstKey + i} class="sp-log-line sp-log-bare sp-log-note">
+                  {all[i].note}
+                </div>
+              );
+            }
             const { time, level, text } = parseLine(all[i]);
             return (
               <div key={firstKey + i} data-line={firstKey + i} class={time ? "sp-log-line" : "sp-log-line sp-log-bare"}>
