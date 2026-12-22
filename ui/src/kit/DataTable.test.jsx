@@ -269,6 +269,35 @@ describe("rows", () => {
   });
 });
 
+describe("a mono first column", () => {
+  it("writes the name in mono and not in bold, and still filters and sorts on it", () => {
+    const rows = [{ id: "p", name: "PORT" }, { id: "l", name: "LOG_LEVEL" }];
+    render(<DataTable columns={[{ key: "name", label: "Variable", kind: "mono" }]} rows={rows} />);
+    const written = () => bodyRows().map((row) => row.querySelector(".sp-table-two .sp-mono").textContent);
+    expect(document.querySelector("tbody b")).toBeNull();
+    sortBy("Variable");
+    expect(written()).toEqual(["LOG_LEVEL", "PORT"]);
+    type("port");
+    expect(written()).toEqual(["PORT"]);
+  });
+});
+
+describe("usage figures", () => {
+  it("every figure in a column is as wide as the longest, whatever the filter shows", () => {
+    const line = (value, text) => usage(value, { text, max: "auto", series: { t: [1], cpu: [value] } });
+    const rows = [
+      { id: "a", name: "a", cpu: line(1, "8.0m") },
+      { id: "b", name: "b", cpu: line(2, "380 MiB") },
+      { id: "c", name: "c", cpu: usage(null) },
+    ];
+    render(<DataTable columns={[COLUMNS[0], COLUMNS[2]]} rows={rows} />);
+    const widths = () => [...document.querySelectorAll(".sp-table-figure")].map((figure) => figure.style.minWidth);
+    expect(widths()).toEqual(["max(42px, 7ch)", "max(42px, 7ch)"]);
+    type("8.0m");
+    expect(widths()).toEqual(["max(42px, 7ch)"]);
+  });
+});
+
 describe("L2, L3: a covered list", () => {
   const props = { groups: GROUPS, hrefFor: (row) => `/${row.id}`, action: { label: "Create instance", onClick() {} } };
 

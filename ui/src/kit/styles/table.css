@@ -132,20 +132,20 @@ div.sp-table-name {
 }
 
 /* Other cells */
+/* A line with no room beside its figure wraps to a second line, which is cut off. So the two never overlap. */
 .sp-table-usage {
+  height: 22px;
+  overflow: hidden;
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-content: flex-start;
   gap: 8px;
+  line-height: 22px;
   white-space: nowrap;
 }
 .sp-table-figure {
-  min-width: 42px;
   flex: none;
   text-align: right;
-}
-/* Bytes and millicores are longer than a percentage */
-.sp-table-figure-long {
-  min-width: 64px;
 }
 .sp-table-tags {
   display: flex;

@@ -8,9 +8,10 @@ const DASH = "–";
 
 /**
  * The first column (C3). It is a link when the row has an address, else a button when it can be opened, so a row
- * can always be opened from the keyboard (K1). In the strip of marks only the mark shows, and the name is its label.
+ * can always be opened from the keyboard (K1). A `mono` column writes the name as an identifier. In the strip of marks
+ * only the mark shows, and the name is its label.
  */
-export function NameCell({ row, href, onOpen, cover, labelMark, keepMarkSpace }) {
+export function NameCell({ column, row, href, onOpen, cover, labelMark, keepMarkSpace }) {
   const content = (
     <>
       {row.tone && row.tone !== "none" ? (
@@ -19,7 +20,11 @@ export function NameCell({ row, href, onOpen, cover, labelMark, keepMarkSpace })
         keepMarkSpace && <span class="sp-table-nomark" />
       )}
       <span class="sp-table-two">
-        <b class="sp-clip">{row.name}</b>
+        {column.kind === "mono" ? (
+          <span class="sp-mono sp-clip">{row.name}</span>
+        ) : (
+          <b class="sp-clip">{row.name}</b>
+        )}
         {row.sub && <small class="sp-clip">{row.sub}</small>}
       </span>
     </>
@@ -46,7 +51,8 @@ export function NameCell({ row, href, onOpen, cover, labelMark, keepMarkSpace })
   return <div {...props}>{content}</div>;
 }
 
-function UsageCell({ column, row }) {
+/** `figureChars` is the longest figure of the column, so that its figures and lines line up. */
+function UsageCell({ column, row, figureChars }) {
   const usage = row[column.key];
   const value = num(usage?.value);
   const limits = column.limits ?? (usage?.max === "auto" ? null : undefined);
@@ -55,12 +61,13 @@ function UsageCell({ column, row }) {
   const classes = [
     "sp-num",
     line && "sp-table-figure",
-    line && usage.max === "auto" && "sp-table-figure-long",
     (value === null || tone !== "none") && `sp-t-${tone}`,
   ];
   return (
     <div class="sp-table-usage">
-      <span class={classes.filter(Boolean).join(" ")}>{usageText(usage)}</span>
+      <span class={classes.filter(Boolean).join(" ")} style={line ? { minWidth: `max(42px, ${figureChars}ch)` } : undefined}>
+        {usageText(usage)}
+      </span>
       {line && (
         <UsageLine
           series={usage.series}
@@ -77,9 +84,9 @@ function UsageCell({ column, row }) {
 }
 
 /** Every column but the first. A row may give a tone for a text cell as `<key>Tone`. */
-export function Cell({ column, row }) {
+export function Cell({ column, row, figureChars }) {
   if (column.render) return column.render(row);
-  if (column.kind === "usage") return <UsageCell column={column} row={row} />;
+  if (column.kind === "usage") return <UsageCell column={column} row={row} figureChars={figureChars} />;
   const value = row[column.key];
   if (column.kind === "link" && value?.href) {
     return (

@@ -147,3 +147,38 @@ test("L9: on a narrow screen every column can still be reached", async ({ page }
   await scroller(page).evaluate((el) => (el.scrollLeft = el.scrollWidth));
   await expect(page.getByRole("columnheader", { name: "Time left" })).toBeInViewport();
 });
+
+/** For each usage cell: is its line shown, do figure and line overlap, and where does the line start. */
+const usageCells = (page) =>
+  page.locator(".sp-table-embed .sp-table-usage").evaluateAll((cells) =>
+    cells.map((cell) => {
+      const box = cell.getBoundingClientRect();
+      const figure = cell.querySelector("span").getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(cell.querySelector("span"));
+      const text = range.getBoundingClientRect();
+      const line = cell.querySelector("svg")?.getBoundingClientRect();
+      const shown = Boolean(line) && line.top < box.bottom && line.left < box.right;
+      const overlap = shown && line.left < Math.max(figure.right, text.right) && line.right > figure.left;
+      return { column: cell.closest("td").cellIndex, shown, overlap, x: shown ? line.left : null, cut: line && shown && line.right > box.right };
+    }),
+  );
+
+test("a usage line never overlaps its figure, lines up in its column, and goes when there is no room", async ({ page }) => {
+  await openScreen(page, "TableStates");
+  const cells = await usageCells(page);
+  expect(cells).toHaveLength(6);
+  expect(cells.filter((cell) => cell.overlap || cell.cut)).toEqual([]);
+  expect(cells.map((cell) => cell.shown)).toEqual([true, true, false, true, true, false]);
+  for (const column of [1, 2]) {
+    const starts = cells.filter((cell) => cell.column === column).map((cell) => cell.x);
+    expect(new Set(starts).size, `lines of column ${column}`).toBe(1);
+  }
+  // At any width: squeeze the columns and look again.
+  for (const width of [200, 150, 110, 90, 60]) {
+    await page.locator(".sp-table-embed th").evaluateAll((heads, px) => {
+      for (const head of heads.slice(1)) head.style.width = `${px}px`;
+    }, width);
+    expect((await usageCells(page)).filter((cell) => cell.overlap || cell.cut), `columns of ${width}px`).toEqual([]);
+  }
+});

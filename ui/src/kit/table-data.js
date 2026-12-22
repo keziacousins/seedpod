@@ -9,6 +9,10 @@ export const linkText = (value) => (value && typeof value === "object" ? value.t
 /** A usage figure as it is written (S5). */
 export const usageText = (usage) => (num(usage?.value) === null ? NO_DATA : usage.text || formatPercent(usage.value));
 
+/** The length of the longest figure in a usage column. "no data" has no line beside it, so it does not count. */
+export const longestFigure = (rows, key) =>
+  rows.reduce((longest, { [key]: usage }) => Math.max(longest, num(usage?.value) === null ? 0 : usageText(usage).length), 0);
+
 /** What a cell shows, as strings. The filter looks in these. */
 function shownText(column, row) {
   if (column.kind === "name") return [row.name, row.sub];

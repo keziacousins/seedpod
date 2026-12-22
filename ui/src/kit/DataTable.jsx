@@ -4,7 +4,7 @@ import { Icon } from "./Icon.jsx";
 import { Segments } from "./Segments.jsx";
 import { StateMark } from "./StateMark.jsx";
 import { Cell, NameCell } from "./table-cells.jsx";
-import { age, matches, nextSort, sortRows } from "./table-data.js";
+import { age, longestFigure, matches, nextSort, sortRows } from "./table-data.js";
 
 const LOADING_AFTER_MS = 300;
 /** The least a column with no width of its own gets before the table scrolls sideways. */
@@ -89,6 +89,11 @@ export function DataTable({
     inGroup.filter((row) => matches(row, shownColumns, filter)),
     shownColumns.find(({ key }) => key === current.sort?.key),
     current.sort?.dir,
+  );
+
+  // From the group's rows, not the filtered ones, so that typing moves no line.
+  const figureChars = Object.fromEntries(
+    shownColumns.filter(({ kind }) => kind === "usage").map(({ key }) => [key, longestFigure(inGroup, key)]),
   );
 
   const hasRows = rows.length > 0;
@@ -210,9 +215,10 @@ export function DataTable({
                   {shownColumns.map((column, i) => (
                     <td key={column.key}>
                       {i ? (
-                        <Cell column={column} row={row} />
+                        <Cell column={column} row={row} figureChars={figureChars[column.key]} />
                       ) : (
                         <NameCell
+                          column={column}
                           row={row}
                           href={hrefFor?.(row)}
                           onOpen={onOpen}
