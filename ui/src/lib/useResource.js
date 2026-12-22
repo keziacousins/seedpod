@@ -15,12 +15,14 @@ const EMPTY = { url: null, data: null, error: null, asOf: null };
  *
  * - It reads again on each of the `events` that `match` accepts (all of them without `match`; `event` is the `data` of
  *   the message), after a lost connection, and on `reload()`. Events that arrive during a read lead to one more read.
+ * - With `every`, it also reads again that many seconds after each answer: for what changes with no event, such as pods.
+ *   A hidden page does not. When it is shown again, it reads at once.
  * - `loading` is true only while there is nothing to show yet. A later read is silent (E2).
  * - `data` is the last good answer and `asOf` its time in ms. It stays when a later read fails (E4). `error` is then the
  *   failure, with the API's text as `message` and the HTTP `status`.
  * - An answer that arrives after a newer one is dropped. A change of `url` starts clean.
  */
-export function useResource(url, { events = [], match } = {}) {
+export function useResource(url, { events = [], match, every } = {}) {
   const [state, setState] = useState(EMPTY);
   const now = state.url === url ? state : EMPTY; // in the render that brings a new url, the old answer is gone already
   const latest = useRef();
@@ -35,7 +37,12 @@ export function useResource(url, { events = [], match } = {}) {
     let shown = 0;
     let running = 0;
     let again = false;
+    let timer = null;
 
+    const plan = () => {
+      clearTimeout(timer);
+      if (every && !abort.signal.aborted && !document.hidden) timer = setTimeout(load, every * 1000);
+    };
     const show = (turn, change) => {
       if (abort.signal.aborted || turn < shown) return;
       shown = turn;
@@ -43,6 +50,7 @@ export function useResource(url, { events = [], match } = {}) {
     };
     const load = async () => {
       const turn = ++sent;
+      clearTimeout(timer);
       running += 1;
       try {
         const data = await apiClient.request(url, { method: "GET", signal: abort.signal });
@@ -54,7 +62,7 @@ export function useResource(url, { events = [], match } = {}) {
       if (again && !running && !abort.signal.aborted) {
         again = false;
         load();
-      }
+      } else if (!running) plan();
     };
     const onEvent = (message) => {
       const event = message?.data || message || {};
@@ -63,6 +71,12 @@ export function useResource(url, { events = [], match } = {}) {
       else load();
     };
 
+    const onVisible = () => {
+      if (document.hidden) clearTimeout(timer);
+      else if (!running) load();
+    };
+    if (every) document.addEventListener("visibilitychange", onVisible);
+
     const names = topics.split(" ").filter(Boolean);
     for (const name of names) sseClient.on(name, onEvent);
     const stopWatching = live.onReturn(load);
@@ -70,11 +84,13 @@ export function useResource(url, { events = [], match } = {}) {
     load();
     return () => {
       abort.abort();
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
       loadRef.current = null;
       stopWatching();
       for (const name of names) sseClient.off(name, onEvent);
     };
-  }, [url, topics]);
+  }, [url, topics, every]);
 
   const reload = useCallback(() => {
     setState((old) => (old.data === null ? { ...old, error: null } : old));

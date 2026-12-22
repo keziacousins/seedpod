@@ -163,15 +163,17 @@ export function createWorld() {
      * - `permissions`: what the key of this world holds. Only the event stream looks at them.
      * - `send`: `{type, data}`, one event on the stream.
      * - `change`: `{clusters: {"dev-stack": {...}}, instances: {...}}`, by slug, without an event.
+     * - `replace`: `{"api-old": "api-new"}`, pods that a restart from outside Seedpod replaced. It sends no event.
      * - `many`: so many more instances, to make the list scroll.
      * - `stepMs`: how long provisioning and destroying take.
      * - `log`: what the followed logs do, see `log` above. To make a follow fail, use `fail` with its path.
      */
-    control({ fail, delay, stream, send, permissions, change = {}, many = 0, stepMs: step, log }) {
+    control({ fail, delay, stream, send, permissions, change = {}, replace = {}, many = 0, stepMs: step, log }) {
       if (permissions) world.permissions = permissions;
       Object.assign(faults.fail, fail);
       Object.assign(faults.delay, delay);
       if (step !== undefined) stepMs = step;
+      world.pods = world.pods.map((pod) => (replace[pod.name] ? { ...pod, name: replace[pod.name] } : pod));
       for (const kind of ["clusters", "instances"]) {
         for (const [slug, fields] of Object.entries(change[kind] || {})) {
           Object.assign(world[kind].find((row) => row.slug === slug), fields);

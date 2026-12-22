@@ -60,6 +60,37 @@ const mount = (url = "/api/a", options) =>
   renderHook((props) => useResource(props.url, props.options), { initialProps: { url, options } });
 
 describe("useResource", () => {
+  it("with `every`, reads again that long after each answer, also a failed one, and not while the page is hidden", async () => {
+    let hidden = false;
+    vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+    const pass = (ms) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const turn = (to) => {
+      hidden = to;
+      return act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    };
+    const { unmount } = mount("/api/a", { every: 15 });
+    await pass(60000);
+    expect(requests).toHaveLength(1); // not while a read is under way
+    await answer(0, { n: 1 });
+    await pass(14000);
+    expect(requests).toHaveLength(1);
+    await pass(1000);
+    expect(requests).toHaveLength(2);
+    await answer(1, { detail: "no" }, 500);
+    await pass(15000);
+    expect(requests).toHaveLength(3);
+    await answer(2, { n: 2 });
+    await turn(true);
+    await pass(60000);
+    expect(requests).toHaveLength(3);
+    await turn(false);
+    expect(requests).toHaveLength(4);
+    await answer(3, { n: 3 });
+    unmount();
+    await pass(60000);
+    expect(requests).toHaveLength(4);
+  });
+
   it("loads once, and says when", async () => {
     const { result } = mount();
     expect(result.current).toMatchObject({ data: null, error: null, loading: true, asOf: null });

@@ -215,6 +215,33 @@ test("a pod that a redeploy took says so and offers the list", async ({ page }) 
   expect(urlOf(page)).toBe("/clusters/dev-stack/pods");
 });
 
+test.describe("a restart from outside Seedpod, which sends no event", () => {
+  const NEW = "api-7c5d8b9f4-n8wq2";
+  const list = (page) => page.getByRole("region", { name: "dev-stack", exact: true });
+
+  test("the list drops the old pod as soon as its panel says it is gone", async ({ page }) => {
+    const control = await openApp(page, "/clusters/dev-stack/pods");
+    const old = list(page).getByRole("link", { name: /^api\b/ }).first();
+    await expect(old).toBeVisible();
+    await control({ replace: { [API]: NEW } });
+    await old.click(); // the list still has it
+    await expect(panel(page).getByText("This pod is gone")).toBeVisible();
+    await expect(list(page)).toContainText(NEW.slice(4));
+    await expect(list(page)).not.toContainText(API.slice(4));
+    await expect(list(page).locator(".sp-selected")).toHaveCount(0);
+  });
+
+  test("the list reads again by itself", async ({ page }) => {
+    await page.clock.install();
+    const control = await openApp(page, "/clusters/dev-stack/pods");
+    await expect(list(page)).toContainText(API.slice(4));
+    await control({ replace: { [API]: NEW } });
+    await page.clock.runFor(16000);
+    await expect(list(page)).toContainText(NEW.slice(4));
+    await expect(list(page)).not.toContainText(API.slice(4));
+  });
+});
+
 test("a pod that is not there, on every tab", async ({ page }) => {
   for (const part of ["", "/environment", "/events"]) {
     await openApp(page, `${base("api-6d9f7c8b5-zzzzz")}${part}`);

@@ -96,6 +96,8 @@ them too, and the browser tests in `ui/e2e/` check that.
   "Reconnecting". Nothing covers the page. When they return, the page reads its data again. A key without
   `events:stream` gets no live updates: the item says "No live updates", with a neutral mark, and nothing retries.
   *(auto)*
+- **E6. New.** Pods and their events can change without Seedpod, so they are read again every 15 seconds while the page
+  is visible. When a pod's panel finds that the pod is gone, the list beside it is read again at once. *(auto)*
 
 ## Keyboard
 
