@@ -9,6 +9,8 @@ Clean-room rebuild of Seedpod, Exampleco's K3s control-plane orchestrator. **Ske
 3. `docs/design/` — normative specs. Precedence: `coherence-review.md` **overrides** the seam specs wherever they conflict; seam specs override the DESIGN.md summaries.
 4. `docs/decisions/` — DR-NNNN records of why things changed. Changing anything locked in DESIGN.md requires a DR (see DR-0001).
 
+For anything in `ui/`, read `docs/design/ui.md` first: the layout, component and wording rules, and the reference screens to compare your work with.
+
 ## Hard rules
 
 - **`reference-code/` is not in this repository, and does not need to be.** It was the v1 tree — Seedpod's initial version, and the parity reference v2 was rebuilt against. The docs cite `reference-code/seedpod/...` paths throughout, including in the rules below; **those citations are provenance for where logic was salvaged from, not links to a tree you can open.** Nothing here needs the v1 code to build, test, or run, so a dangling citation is expected and is not a defect to fix. If a copy is ever placed in this directory it stays gitignored and is never committed: it carries `.env`, `admin-api-key.txt`, `db/`, `logs/`, and an embedded `.git` with dirty history.
