@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { clusterUrl, createLinks, fleetUrl, instanceUrl, parseRoute, podUrl, urlOf } from "./routes.js";
 
 const LIST = { show: "all", q: "", sort: "", dir: "asc" };
-const logs = { container: "", previous: false, tail: 0 };
+const logs = { container: "", previous: false, tail: 0, live: true };
 const shown = (part) => ({ list: LIST, cluster: null, pod: null, instance: null, ...part });
 const pod = (tab, more) => ({ cluster: { id: "c1", tab: "pods" }, pod: { namespace: "default", name: "api-0", tab, logs, ...more } });
 
@@ -17,7 +17,7 @@ describe("L8: every URL is read and written back the same", () => {
     ...["pods", "deployments", "events", "history"].map((tab) => [`/clusters/c1/${tab}`, { cluster: { id: "c1", tab } }]),
     ["/clusters/c1/pods/default/api-0", pod("overview")],
     ...["logs", "environment", "events"].map((tab) => [`/clusters/c1/pods/default/api-0/${tab}`, pod(tab)]),
-    ["/clusters/c1/pods/default/api-0/logs?container=api&previous=1&tail=500", pod("logs", { logs: { container: "api", previous: true, tail: 500 } })],
+    ["/clusters/c1/pods/default/api-0/logs?container=api&previous=1&tail=500", pod("logs", { logs: { container: "api", previous: true, tail: 500, live: true } })],
     ["/clusters/c1/events?show=clusters&q=dev", { list: { ...LIST, show: "clusters", q: "dev" }, cluster: { id: "c1", tab: "events" } }],
     ["/clusters/c1/pods/default/api-0/logs?q=dev&tail=50", { ...pod("logs", { logs: { ...logs, tail: 50 } }), list: { ...LIST, q: "dev" } }],
     ["/instances/i1", { instance: { id: "i1", tab: "overview" } }],

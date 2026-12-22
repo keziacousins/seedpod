@@ -84,7 +84,7 @@ from typing import TYPE_CHECKING
 from seedpod.providers.contract import SubprocessResult
 
 if TYPE_CHECKING:
-    from seedpod.providers.contract import SubprocessRunner
+    from seedpod.providers.contract import LineStream, SubprocessRunner
 
 __all__ = ["SubprocessManager", "TrackedSubprocessRunner", "DetachedLaunchRunner"]
 
@@ -95,7 +95,7 @@ logger = logging.getLogger(__name__)
 # per-process kill path. Matches engine/step.py's StepContext._kill_group's 10.0s.
 _KILL_GRACE_S = 10.0
 _READ_CHUNK = 16 * 1024  # one read of a limited run (``max_output_bytes``)
-_STDERR_LIMIT_BYTES = 16 * 1024  # stderr's share of a limited run
+_STDERR_LIMIT_BYTES = 16 * 1024  # stderr's share of a limited run, and what is kept of a stream's stderr
 
 
 class SubprocessManager:
@@ -219,19 +219,73 @@ class _ProcessLineIterator:
     generator frame is permanently closed by cancellation, so a later ``__anext__``
     would wrongly raise ``StopAsyncIteration`` instead of resuming. Each call here is
     an independent ``readline()`` against ``asyncio.StreamReader``'s own buffer, which
-    outlives any single cancelled read."""
+    outlives any single cancelled read.
 
-    def __init__(self, stdout: asyncio.StreamReader) -> None:
-        self._stdout = stdout
+    With ``max_line_bytes`` (DR-0074) it splits the lines itself: ``readline()`` fails on a line longer
+    than the reader's limit, and a log may have a line with no end."""
+
+    def __init__(
+        self, process: asyncio.subprocess.Process, stderr: asyncio.Task[bytes], max_line_bytes: int | None
+    ) -> None:
+        assert process.stdout is not None
+        self._process = process
+        self._stdout = process.stdout
+        self._stderr = stderr
+        self._max = max_line_bytes
+        self._buffer = bytearray()
+        self._dropping = False  # inside the rest of a line that was too long
 
     def __aiter__(self) -> _ProcessLineIterator:
         return self
 
     async def __anext__(self) -> bytes:
-        line = await self._stdout.readline()
+        line = await (self._stdout.readline() if self._max is None else self._bounded_line(self._max))
         if not line:
             raise StopAsyncIteration
         return line
+
+    async def _bounded_line(self, limit: int) -> bytes:
+        while True:
+            end = self._buffer.find(b"\n")
+            if self._dropping:
+                if end >= 0:
+                    del self._buffer[: end + 1]
+                    self._dropping = False
+                    continue
+                self._buffer.clear()
+            elif end >= 0 and end <= limit:
+                line = bytes(self._buffer[: end + 1])
+                del self._buffer[: end + 1]
+                return line
+            elif len(self._buffer) > limit:
+                line = bytes(self._buffer[: limit + 1])
+                del self._buffer[: limit + 1]
+                self._dropping = True
+                return line
+            chunk = await self._stdout.read(_READ_CHUNK)  # the one await: a cancelled read loses nothing
+            if not chunk:
+                line = b"" if self._dropping else bytes(self._buffer)
+                self._buffer.clear()
+                return line
+            self._buffer += chunk
+
+    async def outcome(self) -> SubprocessResult:
+        returncode = await self._process.wait()
+        return SubprocessResult(returncode=returncode, stdout=b"", stderr=await asyncio.shield(self._stderr))
+
+
+async def _tail_of(stream: asyncio.StreamReader) -> bytes:
+    """Read to the end, and keep the last part: where a command says why it stopped."""
+    kept = bytearray()
+    while chunk := await stream.read(_READ_CHUNK):
+        kept += chunk
+        del kept[:-_STDERR_LIMIT_BYTES]
+    return bytes(kept)
+
+
+async def _discard(stream: asyncio.StreamReader) -> None:
+    while await stream.read(_READ_CHUNK):
+        pass
 
 
 class TrackedSubprocessRunner:
@@ -348,8 +402,9 @@ class TrackedSubprocessRunner:
         *,
         env: Mapping[str, str] | None = None,
         cluster_id: str | None = None,
-    ) -> AbstractAsyncContextManager[AsyncIterator[bytes]]:
-        return self._stream(argv, env=env, cluster_id=cluster_id)
+        max_line_bytes: int | None = None,
+    ) -> AbstractAsyncContextManager[LineStream]:
+        return self._stream(argv, env=env, cluster_id=cluster_id, max_line_bytes=max_line_bytes)
 
     @asynccontextmanager
     async def _stream(
@@ -358,6 +413,7 @@ class TrackedSubprocessRunner:
         *,
         env: Mapping[str, str] | None,
         cluster_id: str | None,
+        max_line_bytes: int | None,
     ) -> AsyncIterator[_ProcessLineIterator]:
         merged_env = {**os.environ, **env} if env else None
         process = await asyncio.create_subprocess_exec(
@@ -369,26 +425,35 @@ class TrackedSubprocessRunner:
             start_new_session=True,
         )
         self._manager.register(process, cluster_id=cluster_id)
+        assert process.stdout is not None and process.stderr is not None
+        # Read as it comes: a child whose stderr pipe is full stops writing its output too.
+        stderr = asyncio.ensure_future(_tail_of(process.stderr))
         try:
-            assert process.stdout is not None
-            yield _ProcessLineIterator(process.stdout)
+            yield _ProcessLineIterator(process, stderr, max_line_bytes)
         finally:
             # terminate->kill escalation + final stderr harvest, every exit path
             # (normal end, cancellation, exception) -- contract.py's stream() docstring.
             # v1 harvested stream stderr specifically to log it at watch end
             # (reference-code/seedpod/seedpod/providers/kubernetes.py:1157-1163); logged
             # here too so the diagnostic isn't silently dropped.
-            await self._kill_group(process)
-            if process.stderr is not None:
+            # stdout is read to its end while the child dies: `Process.wait()` does not return while a
+            # pipe is paused with data in it, and a child that writes fast leaves one so.
+            rest = asyncio.ensure_future(_discard(process.stdout))
+            try:
+                await self._kill_group(process)
                 with contextlib.suppress(Exception):
-                    stderr_output = await process.stderr.read()
+                    await rest
+                    stderr_output = await stderr
                     if stderr_output:
                         logger.info(
                             "stream(%s) ended, stderr: %r",
                             argv[0] if argv else "?",
-                            stderr_output[:200],
+                            stderr_output[-200:],
                         )
-            self._manager.unregister(process)
+            finally:
+                rest.cancel()
+                stderr.cancel()
+                self._manager.unregister(process)
 
     async def _kill_group(self, process: asyncio.subprocess.Process) -> None:
         """H16: SIGTERM the process group, grace period, SIGKILL escalation. Mirrors
@@ -469,7 +534,10 @@ class DetachedLaunchRunner:
         *,
         env: Mapping[str, str] | None = None,
         cluster_id: str | None = None,
-    ) -> AbstractAsyncContextManager[AsyncIterator[bytes]]:
-        # No provider ever detach-launches a streaming command (KubeWatchPods is
-        # kubectl-only); every argv here delegates to inner untouched.
-        return self._inner.stream(argv, env=env, cluster_id=cluster_id)
+        max_line_bytes: int | None = None,
+    ) -> AbstractAsyncContextManager[LineStream]:
+        # No provider ever detach-launches a streaming command (both are
+        # kubectl's); every argv here delegates to inner untouched.
+        if max_line_bytes is None:
+            return self._inner.stream(argv, env=env, cluster_id=cluster_id)
+        return self._inner.stream(argv, env=env, cluster_id=cluster_id, max_line_bytes=max_line_bytes)

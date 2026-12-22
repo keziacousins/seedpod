@@ -84,11 +84,13 @@ adapts to the clean v2 contract -- no compatibility shims"):
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import json
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
+from starlette.responses import StreamingResponse
 
 from seedpod.api.auth import require_permission
 from seedpod.api.deps import get_app
@@ -107,6 +109,7 @@ from seedpod.data.repositories import (
 )
 from seedpod.providers.contract import PodDetailsResult
 from seedpod.providers.kube_types import EventInfo, PodDetails, PodInfo
+from seedpod.runtime.log_follow import FollowsClosed, LogFollow, TooManyFollows
 
 __all__ = ["router"]
 
@@ -511,6 +514,87 @@ async def get_pod_logs(
         )
     )
     return {"logs": logs}
+
+
+# A tail from a URL, held to what a follow can take.
+_MAX_FOLLOW_TAIL = 5000
+_FOLLOW_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}  # no buffering on the way
+
+
+def _frame(kind: str, **data: Any) -> str:
+    return f"data: {json.dumps({'type': kind, **data})}\n\n"
+
+
+async def _follow_frames(follow: LogFollow, still_valid: Callable[[], Awaitable[bool]]) -> AsyncIterator[str]:
+    """DR-0074. The key is checked before each frame, as for the event stream (DR-0072)."""
+    while (batch := await follow.next()) is not None:
+        if not await still_valid():
+            return
+        if batch.skipped:
+            yield _frame("skipped", count=batch.skipped)
+        if batch.lines:
+            yield _frame("lines", lines=batch.lines)
+        if batch.ended:
+            yield _frame("ended", reason=batch.ended)
+            return
+        if not batch.lines and not batch.skipped:
+            yield _frame("keepalive")
+
+
+class _FollowResponse(StreamingResponse):
+    """Stops its follow however the response ends, also when the body was never read."""
+
+    def __init__(self, follow: LogFollow, body: AsyncIterator[str]) -> None:
+        super().__init__(body, media_type="text/event-stream", headers=_FOLLOW_HEADERS)
+        self._follow = follow
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self._follow.stop()
+
+
+@router.get("/clusters/{cluster_id}/pods/{namespace}/{pod_name}/logs/follow")
+async def follow_pod_logs(
+    cluster_id: str,
+    namespace: str,
+    pod_name: str,
+    request: Request,
+    container: str | None = None,
+    tail_lines: int = 100,
+    api_key=Depends(require_permission("clusters:read")),  # noqa: B008
+) -> StreamingResponse:
+    """DR-0074. An SSE body that is read with ``fetch``: the key stays in the header. What fails before
+    the first byte is an HTTP error with its reason."""
+    app = get_app(request)
+    cluster_id = (await _cluster_in_scope(app, api_key, cluster_id)).id
+
+    async def still_valid() -> bool:
+        return await app.services.api_keys.is_usable(api_key.id)
+
+    try:
+        follow = app.log_follows.open(api_key.id)
+        try:
+            events = await _provider_read(
+                app.services.clusters.follow_pod_logs(
+                    cluster_id,
+                    namespace,
+                    pod_name,
+                    container=container,
+                    tail_lines=min(max(tail_lines, 0), _MAX_FOLLOW_TAIL),
+                    timeout_s=app.log_follows.time_limit_seconds,
+                )
+            )
+            await _provider_read(follow.start(events, still_valid=still_valid))
+        except BaseException:
+            await follow.stop()
+            raise
+    except TooManyFollows as exc:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
+    except FollowsClosed as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    return _FollowResponse(follow, _follow_frames(follow, still_valid))
 
 
 @router.get("/clusters/{cluster_id}/events")

@@ -3,13 +3,14 @@ import { expect } from "@playwright/test";
 
 /**
  * Opens a page of the app, logged in, against the demo API. Returns `control`, which changes how that API behaves for
- * this test only (see `control` in `demo/world.js`). `before` is a first change, made before the page opens.
+ * this test only (see `control` in `demo/world.js`) and returns what it says. `before` is a first change, made before the page opens.
  */
 export async function openApp(page, path, { theme = "dark", before } = {}) {
   const key = `test-${randomUUID()}`;
   const control = async (data) => {
     const answer = await page.request.post("/demo/control", { data, headers: { Authorization: `Bearer ${key}` } });
     expect(answer.ok(), await answer.text()).toBe(true);
+    return answer.json();
   };
   if (before) await control(before);
   // Only the first time, so that a test can log out or change the theme and load the page again.

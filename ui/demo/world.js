@@ -104,6 +104,9 @@ export function createWorld() {
     ...data,
     streams: new Set(),
     streamDown: false,
+    logs: new Map(), // the logs that have been followed, a list of lines each
+    followers: new Set(), // the connections that follow one now
+    followed: [], // the query of every follow there has been
     permissions: ["*"], // of this world's key
 
     /** Sample data that is asked for again and again, such as the metrics, with its times moved to this moment. */
@@ -111,6 +114,22 @@ export function createWorld() {
 
     write: (res, type, payload) =>
       res.write(`data: ${JSON.stringify({ type, data: payload, timestamp: iso(Date.now()) })}\n\n`),
+    frame: (res, data) => res.write(`data: ${JSON.stringify(data)}\n\n`),
+    /**
+     * What the followed logs do. `lines` are written and `missed` are written while nobody listens (texts; the time is
+     * added). `skip` says that so many were skipped. `end` ends the follows with that reason, and `drop` without one.
+     */
+    log({ lines = [], missed = [], skip, end, drop }) {
+      const stamp = (text) => `${new Date().toISOString().replace("Z", "000001Z")} ${text}`;
+      const [sent, unsent] = [lines.map(stamp), missed.map(stamp)];
+      for (const stored of world.logs.values()) stored.push(...unsent, ...sent);
+      for (const { res } of world.followers) {
+        if (skip) world.frame(res, { type: "skipped", count: skip });
+        if (sent.length) world.frame(res, { type: "lines", lines: sent });
+        if (end) world.frame(res, { type: "ended", reason: end });
+        if (end || drop) res.end();
+      }
+    },
     emit(type, payload) {
       for (const res of world.streams) world.write(res, type, payload);
     },
@@ -146,8 +165,9 @@ export function createWorld() {
      * - `change`: `{clusters: {"dev-stack": {...}}, instances: {...}}`, by slug, without an event.
      * - `many`: so many more instances, to make the list scroll.
      * - `stepMs`: how long provisioning and destroying take.
+     * - `log`: what the followed logs do, see `log` above. To make a follow fail, use `fail` with its path.
      */
-    control({ fail, delay, stream, send, permissions, change = {}, many = 0, stepMs: step }) {
+    control({ fail, delay, stream, send, permissions, change = {}, many = 0, stepMs: step, log }) {
       if (permissions) world.permissions = permissions;
       Object.assign(faults.fail, fail);
       Object.assign(faults.delay, delay);
@@ -164,6 +184,7 @@ export function createWorld() {
       if (stream) world.streamDown = stream === "down";
       if (stream === "drop" || stream === "down") for (const res of world.streams) res.end();
       if (send) world.emit(send.type, send.data);
+      if (log) world.log(log);
     },
   };
   return world;

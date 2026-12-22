@@ -210,6 +210,17 @@ class FakeKubectlBackend:
     watch_lines: list[bytes | str] = field(default_factory=list)
     watch_line_delay_s: float = 0.0  # per-line artificial delay, for heartbeat-timing tests
 
+    # DR-0074 `kubectl logs -f`: what it prints, then how it ends. `log_hold` keeps it running after the
+    # lines; `log_queue` is for a test that writes while it runs (``None`` ends it). `log_exit`/`log_stderr`
+    # are the end of the child. `log_open` counts the children that are running.
+    log_lines: list[bytes] = field(default_factory=list)
+    log_queue: asyncio.Queue[bytes | None] | None = None
+    log_hold: bool = False
+    log_exit: int = 0
+    log_stderr: bytes = b""
+    log_open: int = 0
+    log_line_limits: list[int | None] = field(default_factory=list)
+
     apiserver_url: str = _APISERVER
     call_log: list[tuple[str, ...]] = field(default_factory=list)
     attempt_count: int = 0
@@ -540,15 +551,31 @@ class FakeKubectlTransport:
     # ------------------------------------------------------------------
 
     @asynccontextmanager
+    async def _log_stream(self, limit: int | None) -> AsyncIterator[_LogLineIterator]:
+        self.backend.log_line_limits.append(limit)
+        if Fault.MISSING_SOURCE in self.faults:
+            raise FileNotFoundError("kubectl")
+        self.backend.log_open += 1
+        try:
+            yield _LogLineIterator(self.backend, limit)
+        finally:
+            self.backend.log_open -= 1
+
+    @asynccontextmanager
     async def stream(
         self,
         argv: Sequence[str],
         *,
         env: Mapping[str, str] | None = None,
         cluster_id: str | None = None,
+        max_line_bytes: int | None = None,
     ) -> AsyncIterator[AsyncIterator[bytes]]:
         self.backend.attempt_count += 1
         self.backend.call_log.append(tuple(argv))
+        if len(argv) > 1 and argv[1] == "logs":
+            async with self._log_stream(max_line_bytes) as lines:
+                yield lines
+            return
 
         if Fault.UNREACHABLE in self.faults:
             raise InfrastructureUnreachableError(
@@ -594,6 +621,35 @@ class FakeKubectlTransport:
                 await producer
             except asyncio.CancelledError:
                 pass
+
+
+class _LogLineIterator:
+    def __init__(self, backend: FakeKubectlBackend, limit: int | None) -> None:
+        self._backend = backend
+        self._limit = limit
+        self._lines = list(backend.log_lines)
+
+    def __aiter__(self) -> _LogLineIterator:
+        return self
+
+    async def __anext__(self) -> bytes:
+        if self._lines:
+            line = self._lines.pop(0)
+        elif self._backend.log_queue is not None:
+            line = await self._backend.log_queue.get()
+        elif self._backend.log_hold:
+            await asyncio.Event().wait()
+        else:
+            line = None
+        if line is None:
+            raise StopAsyncIteration
+        # As the real transport does: no more than the limit and one byte, and then no newline.
+        if self._limit is not None and len(line.rstrip(b"\n")) > self._limit:
+            return line[: self._limit + 1]
+        return line
+
+    async def outcome(self) -> SubprocessResult:
+        return SubprocessResult(returncode=self._backend.log_exit, stdout=b"", stderr=self._backend.log_stderr)
 
 
 class _QueueLineIterator:

@@ -64,6 +64,7 @@ if TYPE_CHECKING:
     from seedpod.app.app import App
     from seedpod.core.clock import Clock
     from seedpod.providers.contract import Provider
+    from seedpod.runtime.log_follow import LogFollows
     from seedpod.runtime.sse import SSEHub
 
 __all__ = ["EXIT_REFUSED_TO_START", "build_http_server", "build_server", "main"]
@@ -125,11 +126,13 @@ class _Server(uvicorn.Server):
     ``App.stop()``, which closes the hub, is in that shutdown. So one open browser tab
     held every stop for the whole graceful timeout, and never got ``server_shutdown``."""
 
-    def __init__(self, config: uvicorn.Config, hub: SSEHub) -> None:
+    def __init__(self, config: uvicorn.Config, hub: SSEHub, log_follows: LogFollows) -> None:
         super().__init__(config)
         self._hub = hub
+        self._log_follows = log_follows
 
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        await self._log_follows.close()  # DR-0074: a followed log has no end of its own
         await self._hub.close(grace_period=0)  # uvicorn's own wait lets the last frame out
         await super().shutdown(sockets)
 
@@ -145,7 +148,7 @@ def build_http_server(app: App) -> uvicorn.Server:
         log_config=None,
         timeout_graceful_shutdown=30,
     )
-    return _Server(config, app.hub)
+    return _Server(config, app.hub, app.log_follows)
 
 
 def main() -> int:

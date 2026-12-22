@@ -4,7 +4,8 @@
  *   /fleet, /clusters/:id[/:tab], /clusters/:id/pods/:namespace/:pod[/:tab], /instances/:id[/history]
  *
  * The query of the list (`show`, `q`, `sort`, `dir`) stays in the URL while panels are open. The logs of a pod add their
- * own: `container`, `previous`, `tail`.
+ * own: `container`, `previous`, `tail`, and `live=0` when the log
+ * is not followed.
  */
 import { decode, path, readList, withList } from "../lib/list-query.js";
 
@@ -22,13 +23,14 @@ function withQuery(address, list, more = {}) {
   return withList(address, list, GROUPS, [
     ["container", more.container],
     ["previous", more.previous && "1"],
+    ["live", more.live === false && "0"],
     ["tail", more.tail && String(more.tail)],
   ]);
 }
 
 export const fleetUrl = (list) => withQuery("/fleet", list);
 export const clusterUrl = (id, tab, list) => withQuery(path("clusters", id, ...tabPart(tab)), list);
-/** `logs` is `{container, previous, tail}`, for the logs tab. */
+/** `logs` is `{container, previous, tail, live}`, for the logs tab. */
 export const podUrl = (id, namespace, pod, tab, list, logs) =>
   withQuery(path("clusters", id, "pods", namespace, pod, ...tabPart(tab)), list, tab === "logs" ? logs : undefined);
 export const instanceUrl = (id, tab, list) => withQuery(path("instances", id, ...tabPart(tab)), list);
@@ -52,6 +54,7 @@ export function urlOf({ list, cluster, pod, instance }) {
 const logsOf = (query) => ({
   container: query.get("container") || "",
   previous: query.get("previous") === "1",
+  live: query.get("live") !== "0",
   tail: Number.parseInt(query.get("tail"), 10) || 0,
 });
 

@@ -1,8 +1,9 @@
 import { route as go } from "preact-router";
 import { LogView } from "../../kit/index.js";
 import { sentence } from "../../lib/format.js";
+import { useLogFollow } from "../../lib/useLogFollow.js";
 import { useResource } from "../../lib/useResource.js";
-import { DEFAULT_TAIL, TAILS, containersOf, logsPath } from "./pod.js";
+import { DEFAULT_TAIL, TAILS, containersOf, followPath, logsPath } from "./pod.js";
 
 /** The log of one container. What is shown is in the URL, and a change replaces it (L8). */
 export function Logs({ clusterId, namespace, name, links, pod, resource, base, logs, live, gone }) {
@@ -11,7 +12,10 @@ export function Logs({ clusterId, namespace, name, links, pod, resource, base, l
   const container = logs.container || usual;
   const tail = logs.tail || DEFAULT_TAIL;
   const unknown = Boolean(pod) && !containers.some((item) => item.name === container);
-  const request = useResource(container && !unknown ? logsPath(base, { ...logs, container }) : null, live);
+  const following = logs.live !== false && !logs.previous;
+  const wanted = container && !unknown;
+  const request = useResource(wanted && !following ? logsPath(base, { ...logs, container }) : null, live);
+  const follow = useLogFollow(wanted && following ? followPath(base, { container, tail }) : null);
 
   const change = (part) => {
     const next = { ...logs, ...part };
@@ -21,9 +25,18 @@ export function Logs({ clusterId, namespace, name, links, pod, resource, base, l
   };
 
   let error = null;
+  let status = "";
+  if (following) {
+    if (follow.status === "reconnecting") status = "Reconnecting";
+    else if (follow.status === "ended") status = "The log ended";
+  }
+  const old = follow.lines.length ? follow.asOf : undefined;
   if (gone) error = { message: "This pod is gone. A new deployment replaces its pods." };
   else if (unknown) error = { message: `This pod has no container called ${container}.` };
-  else if (request.error) {
+  else if (following && follow.error) {
+    const onRetry = follow.status === "failed" ? follow.retry : undefined;
+    error = { message: sentence(follow.error.message), onRetry, asOf: old };
+  } else if (request.error) {
     // Kubernetes refuses the previous log of a container that has not restarted, and the API only says "exited 1".
     const none = logs.previous && request.error.status === 400;
     const message = none
@@ -36,7 +49,8 @@ export function Logs({ clusterId, namespace, name, links, pod, resource, base, l
 
   return (
     <LogView
-      lines={request.data?.logs || ""}
+      lines={following ? follow.lines : request.data?.logs || ""}
+      first={following ? follow.first : undefined}
       containers={containers.map((item) => ({ id: item.name, label: item.name }))}
       container={container}
       onContainer={(id) => change({ container: id, previous: false })}
@@ -45,11 +59,18 @@ export function Logs({ clusterId, namespace, name, links, pod, resource, base, l
       onTail={(lines) => change({ tail: lines })}
       previous={logs.previous}
       onPrevious={(previous) => change({ previous })}
-      onRefresh={() => {
-        request.reload();
-        if (!pod) resource.reload();
-      }}
-      loading={request.loading || (!pod && resource.loading)}
+      live={logs.live !== false}
+      onLive={(on) => change({ live: on })}
+      status={status}
+      onRefresh={
+        following
+          ? undefined
+          : () => {
+              request.reload();
+              if (!pod) resource.reload();
+            }
+      }
+      loading={(following ? Boolean(wanted) && follow.status === "connecting" : request.loading) || (!pod && resource.loading)}
       error={error}
     />
   );

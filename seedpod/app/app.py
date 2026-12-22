@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -44,6 +44,7 @@ from seedpod.runtime.effect_executor import EffectExecutor
 from seedpod.runtime.health import HealthMonitor
 from seedpod.runtime.instance_liveness import InstanceLivenessSweep
 from seedpod.runtime.instance_reconcile import InstanceReconciler
+from seedpod.runtime.log_follow import LogFollows
 from seedpod.runtime.metrics import MetricsCollector
 from seedpod.runtime.reconciliation import ReconciliationService
 from seedpod.runtime.sse import SSEHub
@@ -181,6 +182,7 @@ class App:
     #                via the injected Clock, no now()" binds seedpod/api/ handlers just as
     #                much as seedpod/core/, and no existing collaborator exposes a public
     #                accessor for the one it was constructed with.
+    log_follows: LogFollows = field(default_factory=LogFollows)  # DR-0074: the logs being followed
 
     async def start(self) -> None:
         """ALL IO lives here, not in ``build_app()`` (Decision 8). Amended order
@@ -272,6 +274,7 @@ class App:
         # had not elapsed. MUST precede `db.dispose()`, which is why it sits here.
         await self.services.api_keys.stop()
         await self.subprocesses.shutdown()
+        await self.log_follows.close()  # before the subprocesses: each follow ends its own child (DR-0074)
         # Under `seedpod/__main__.py` the hub is closed already, at the stop signal (DR-0072).
         await self.hub.close(grace_period=0.5)
         self.db.dispose()
