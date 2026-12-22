@@ -16,11 +16,14 @@ import { SecretsPage } from "../secrets/SecretsPage.jsx";
 import { parseRoute as secrets } from "../secrets/routes.js";
 import { SnapshotsPage } from "../snapshots/SnapshotsPage.jsx";
 import { parseRoute as snapshots } from "../snapshots/routes.js";
+import { WorkflowsPage } from "../workflows/WorkflowsPage.jsx";
+import { parseRoute as workflows } from "../workflows/routes.js";
 
 /** The rebuilt pages: the item of the nav, the function that reads its URLs, and the component that gets the `route`. */
 const PAGES = [
   { section: "fleet", parse: fleet, Page: FleetPage },
   { section: "deployments", parse: deployments, Page: DeploymentsPage },
+  { section: "workflows", parse: workflows, Page: WorkflowsPage },
   { section: "snapshots", parse: snapshots, Page: SnapshotsPage },
   { section: "secrets", parse: secrets, Page: SecretsPage },
   { section: "presets", parse: presets, Page: PresetsPage },

@@ -1,6 +1,7 @@
 import { route as go } from "preact-router";
 import { Banner, Button, DataTable, Facts, Section } from "../kit/index.js";
 import { clusterUrl } from "../fleet/routes.js";
+import { runUrl } from "../workflows/routes.js";
 import { factsOf, failureTitle, imageRows } from "./model.js";
 
 const IMAGE_COLUMNS = [
@@ -17,6 +18,7 @@ export function Overview({ deployment, name, clusterKnown, links, runs, stuck, h
     profile: (value) => `/config/profiles/${encodeURIComponent(value)}`,
     strategy: (value) => `/config/strategies/${encodeURIComponent(value)}`,
     deployment: (id) => links.deployment(id),
+    run: (id) => runUrl(id),
   };
   return (
     <>

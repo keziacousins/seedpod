@@ -278,9 +278,9 @@ test.describe("loading and live updates", () => {
 });
 
 test.describe("the shell", () => {
-  test("remembers the theme and the collapsed nav, and old pages follow the theme", async ({ page }) => {
-    await openApp(page, "/workflows");
-    const ground = () => page.locator(".sp-old").evaluate((el) => getComputedStyle(el).backgroundColor);
+  test("remembers the theme and the collapsed nav", async ({ page }) => {
+    await openApp(page, "/fleet");
+    const ground = () => page.locator(".sp").evaluate((el) => getComputedStyle(el).backgroundColor);
     const dark = await ground();
     await page.getByRole("button", { name: "Light theme" }).click();
     await page.getByRole("button", { name: "Collapse navigation" }).click();
@@ -299,14 +299,6 @@ test.describe("the shell", () => {
     await expect(page).toHaveTitle("dev-stack, Seedpod");
     await expect(row(page, "dev-stack")).toHaveAttribute("aria-current", "true");
   });
-
-  for (const path of ["/workflows"]) {
-    test(`${path} opens in the shell and only the stage scrolls`, async ({ page }) => {
-      await openApp(page, path);
-      await expect(page.locator(".sp-old .content > *").first()).toBeVisible();
-      await expectNoPageScroll(page);
-    });
-  }
 });
 
 for (const theme of ["dark", "light"]) {
