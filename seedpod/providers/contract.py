@@ -89,6 +89,11 @@ __all__ = [
     "RolloutUndoResult",
     "KubectlOutput",
     "WatchEnded",
+    "LogFollowEnded",
+    "LOG_FOLLOW_STARTED",
+    "LOG_FOLLOW_LINE",
+    "MAX_LOG_LINE_BYTES",
+    "LOG_LINE_CUT",
     "MachineFigures",
     "NodeStats",
     # commands — machine plane
@@ -119,6 +124,7 @@ __all__ = [
     "KubeGetPods",
     "KubeGetPodDetails",
     "KubeGetPodLogs",
+    "KubeFollowPodLogs",
     "KubeApplyManifest",
     "KubeDeleteManifest",
     "KubeGetDeployments",
@@ -140,6 +146,7 @@ __all__ = [
     "Provider",
     "SubprocessResult",
     "SubprocessRunner",
+    "LineStream",
 ]
 
 
@@ -148,6 +155,10 @@ __all__ = [
 # ============================================================================
 
 RESOURCE_ALLOCATED = "resource-allocated"  # the ONE contractual phase name (see §5.5)
+LOG_FOLLOW_STARTED = "pods.logs.started"  # DR-0074
+LOG_FOLLOW_LINE = "pods.logs.line"
+MAX_LOG_LINE_BYTES = 16 * 1024
+LOG_LINE_CUT = " [line cut]"
 # DR-0061: informational, not contractual. DigitalOcean emits it, after RESOURCE_ALLOCATED, when it made the
 # droplet in an equivalent size. ``data`` has preferred_size, size_used, preferred_price_hourly and
 # price_hourly (from the provider's own size list, so each may be None); never a secret.
@@ -401,6 +412,13 @@ class KubectlOutput:
 
 @dataclass(frozen=True)
 class WatchEnded:
+    reason: str
+
+
+@dataclass(frozen=True)
+class LogFollowEnded:
+    # "container_ended" (terminated for good) | "pod_gone" | "timeout" | "stream_closed" (kubectl ended cleanly
+    # and the log is not over, or that could not be read: follow again)
     reason: str
 
 
@@ -723,6 +741,26 @@ class KubeGetPodLogs:
 
 
 @dataclass(frozen=True)
+class KubeFollowPodLogs:
+    """DR-0074: a container's log as it is written, ``kubectl logs -f --timestamps``. First a bounded
+    ``--tail=0`` call, so that a pod or container that is not there, an API server that cannot be reached and
+    a refused key fail exactly as ``KubeGetPodLogs`` does. Then ``Progress(phase=LOG_FOLLOW_STARTED)``, and
+    one ``Progress(phase=LOG_FOLLOW_LINE, data={"line": str})`` for each line, which starts with its
+    timestamp. A line over ``MAX_LOG_LINE_BYTES`` is cut and ends with ``LOG_LINE_CUT``. A ``kubectl`` that
+    exits with success is followed by one read of the pod, for the reason. One that
+    exits with a failure raises: after some output it is always ``InfrastructureUnreachableError``, because
+    a lost connection is not the end of a log. No reconnect: the caller owns that."""
+
+    kubeconfig: str
+    pod_name: str
+    namespace: str = "default"
+    container: str | None = None
+    tail_lines: int = 100
+    timeout_s: float = 3600.0
+    # Result: LogFollowEnded
+
+
+@dataclass(frozen=True)
 class KubeApplyManifest:
     kubeconfig: str
     manifest_yaml: str
@@ -860,6 +898,7 @@ KubectlCommand = (
     | KubeGetPods
     | KubeGetPodDetails
     | KubeGetPodLogs
+    | KubeFollowPodLogs
     | KubeApplyManifest
     | KubeDeleteManifest
     | KubeGetDeployments
@@ -937,6 +976,18 @@ class SubprocessResult:
     output_limit_exceeded: bool = False
 
 
+class LineStream(Protocol):
+    """What ``SubprocessRunner.stream`` gives: the lines, and after the last one how the child ended."""
+
+    def __aiter__(self) -> AsyncIterator[bytes]: ...
+
+    async def __anext__(self) -> bytes: ...
+
+    async def outcome(self) -> SubprocessResult:
+        """Only after ``StopAsyncIteration``: the exit code and the end of stderr (DR-0074)."""
+        ...
+
+
 class SubprocessRunner(Protocol):
     """Injected transport for provider subprocess IO. One bounded attempt per call: no
     internal retry, no internal sleep (§5.4's construction contract — the engine's
@@ -977,11 +1028,16 @@ class SubprocessRunner(Protocol):
         *,
         env: Mapping[str, str] | None = None,
         cluster_id: str | None = None,
-    ) -> AbstractAsyncContextManager[AsyncIterator[bytes]]:
-        """Long-lived subprocess (``KubeWatchPods``): an async-context-managed
+        max_line_bytes: int | None = None,
+    ) -> AbstractAsyncContextManager[LineStream]:
+        """Long-lived subprocess (``KubeWatchPods``, ``KubeFollowPodLogs``): an async-context-managed
         line-oriented byte iterator over the child's stdout. Cancellation — cooperative
         asyncio cancellation per §5.2 — kills the process group (terminate→kill
         escalation, salvaged) before ``CancelledError`` propagates; the context
         manager's ``__aexit__`` is where that cleanup and the final stderr harvest
-        happen, in every exit path (normal end, cancellation, or exception)."""
+        happen, in every exit path (normal end, cancellation, or exception).
+
+        ``max_line_bytes`` (DR-0074): no line is held or yielded past this many bytes. A longer line comes
+        as its first ``max_line_bytes + 1`` bytes, with no newline, as soon as it is that long; the rest of
+        it is read and dropped."""
         ...

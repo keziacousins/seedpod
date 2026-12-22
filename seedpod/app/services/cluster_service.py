@@ -31,7 +31,7 @@ precedent ``ClusterRepository.set_health_failures``/``update_cost`` already set.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from datetime import timedelta
 
 from seedpod.app.services.snapshot_service import SnapshotService
@@ -45,11 +45,13 @@ from seedpod.core.records import ClusterState, Origin
 from seedpod.data.repositories import ClusterRow, Repositories
 from seedpod.data.uow import UnitOfWork
 from seedpod.providers.contract import (
+    KubeFollowPodLogs,
     KubeGetClusterInfo,
     KubeGetEvents,
     KubeGetPodDetails,
     KubeGetPodLogs,
     KubeGetPods,
+    ProviderEvent,
     Result,
 )
 from seedpod.providers.kube_types import EventInfo, PodDetails, PodInfo
@@ -389,6 +391,29 @@ class ClusterService:
                 container=container,
                 tail_lines=tail_lines,
                 previous=previous,
+            )
+        )
+
+    async def follow_pod_logs(
+        self,
+        cluster_id: str,
+        namespace: str,
+        pod_name: str,
+        *,
+        container: str | None = None,
+        tail_lines: int = 100,
+        timeout_s: float = 3600.0,
+    ) -> AsyncIterator[ProviderEvent]:
+        """DR-0074: the provider's stream itself, for ``runtime/log_follow.py`` to read."""
+        kubeconfig = await self._kubeconfig_for(cluster_id)
+        return self._kubectl.execute(
+            KubeFollowPodLogs(
+                kubeconfig=kubeconfig,
+                pod_name=pod_name,
+                namespace=namespace,
+                container=container,
+                tail_lines=tail_lines,
+                timeout_s=timeout_s,
             )
         )
 

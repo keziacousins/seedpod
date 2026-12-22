@@ -7,7 +7,7 @@
  */
 import { createWorld } from "./world.js";
 import { ApiError } from "./respond.js";
-import { answer } from "./routes.js";
+import { answer, followLog } from "./routes.js";
 
 const worlds = new Map();
 function worldOf(key) {
@@ -50,6 +50,23 @@ function openStream(world, req, res) {
   return undefined;
 }
 
+function openLog(world, url, req, res) {
+  const { fail } = world.faultsFor("GET", url.pathname);
+  if (fail) return send(res, fail.status, { detail: fail.detail });
+  const { key, lines } = followLog(world, url);
+  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+  const follower = { key, res, url: url.search };
+  world.followers.add(follower);
+  world.followed.push(url.search);
+  world.frame(res, { type: "lines", lines });
+  const beat = setInterval(() => world.frame(res, { type: "keepalive" }), 15000);
+  res.on("close", () => {
+    clearInterval(beat);
+    world.followers.delete(follower);
+  });
+  return undefined;
+}
+
 async function handle(req, res) {
   const url = new URL(req.url, "http://demo");
   const key = req.headers.authorization?.replace(/^Bearer /, "") || url.searchParams.get("token");
@@ -57,9 +74,10 @@ async function handle(req, res) {
   const world = worldOf(key);
   if (url.pathname === "/demo/control") {
     world.control(await bodyOf(req));
-    return send(res, 200, { ok: true });
+    return send(res, 200, { ok: true, followers: world.followers.size, followed: world.followed });
   }
   if (url.pathname === "/api/events/stream") return openStream(world, req, res);
+  if (url.pathname.endsWith("/logs/follow")) return openLog(world, url, req, res);
 
   const { delay, fail } = world.faultsFor(req.method, url.pathname);
   if (delay) await new Promise((done) => setTimeout(done, delay));

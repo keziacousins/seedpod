@@ -9,6 +9,7 @@ amended-by: coherence-review.md   # Conflicts 5–7, 12 override where they touc
 # DR-0052 adds InstallK3s.k3s_version; edited in place per DR-0001.
 # DR-0061 adds the droplet size equivalents (InstanceCreated.provider_size, CreateBareInstance.equivalents, C-26); edited in place per DR-0001.
 # DR-0063 adds ReadInstanceStats (ssh-k3s plane) and ReadNodeStats (kubernetes plane) and C-27; edited in place per DR-0001.
+# DR-0074 adds KubeFollowPodLogs, the line limit and outcome of SubprocessRunner.stream, and C-28; edited in place per DR-0001.
 # DR-0073 adds DestroyInstance.cluster_uuid, and stuck_resources on tart's failed delete; edited in place per DR-0001.
 ---
 
@@ -442,6 +443,18 @@ class KubeWatchPods:       kubeconfig: str; namespace: str = "default"; timeout_
 # skip non-JSON/non-dict lines, 30s readline heartbeat, stderr harvest at stream end,
 # terminate→kill in finally, CancelledError re-raised. Result: WatchEnded(reason: str).
 @dataclass(frozen=True)
+class KubeFollowPodLogs:                    # DR-0074
+    kubeconfig: str; pod_name: str; namespace: str = "default"
+    container: str | None = None; tail_lines: int = 100; timeout_s: float = 3600.0
+# Result: LogFollowEnded(reason="container_ended" | "pod_gone" | "stream_closed" | "timeout"); after a clean exit
+# one `get pod` gives the reason. pod_name must be a DNS subdomain (else INVALID_INPUT) and goes as `pod/<name>`.
+# First a bounded `logs --tail=0`, so that a follow that cannot start raises as KubeGetPodLogs does; then
+# Progress(phase="pods.logs.started"), and one Progress(phase="pods.logs.line", data={"line": str}) for each line
+# of `logs -f --timestamps`. A line over 16 KiB is cut and marked. A kubectl that fails raises; after output it is
+# always Unreachable. No reconnect.
+# It uses `stream(argv, env=..., max_line_bytes=...)`: no line is held past the limit, stderr is read as it comes,
+# and after the last line `outcome()` gives the exit code and the end of stderr.
+@dataclass(frozen=True)
 class ReadNodeStats:       kubeconfig: str         # DR-0063
 # One `kubectl get nodes -o json`, then one `kubectl get --raw /api/v1/nodes/<node>/proxy/stats/summary`
 # for each node, all at once, each with `--request-timeout=10s`. A node name is checked against the DNS
@@ -458,7 +471,7 @@ K3sCommand     = (ProbeSshPort | CaptureHostKeys | InstallK3s | ProbeK3s | Fetch
 KubectlCommand = (KubeGetClusterInfo | KubeGetNodes | KubeGetPods | KubeGetPodDetails
                   | KubeGetPodLogs | KubeApplyManifest | KubeDeleteManifest | KubeGetDeployments
                   | KubeRestartDeployment | KubeProbeRollout | KubeGetEvents | KubeRolloutUndo
-                  | KubeRun | KubeWatchPods | ReadNodeStats)
+                  | KubeRun | KubeWatchPods | ReadNodeStats | KubeFollowPodLogs)
 DigitalOceanCommand = ApplyFirewalls | AssignToProject   # DO-only, `supported`-set gated (DR-0022 P7/ruling 7)
 ProviderCommand = MachineCommand | DigitalOceanCommand | K3sCommand | KubectlCommand
 ```
@@ -604,6 +617,7 @@ class Harness(Protocol):
 | C-25 | `test_c25_bare_instances` | tart, digitalocean, ssh-k3s | `CreateBareInstance`, `DestroyBareInstance`, `ListBareInstances` and `BootInstance` (DR-0055, DR-0056): the VM is `spi-{slug}`, a second create adopts it, destroy refuses a VM that is not the instance's own |
 | C-26 | `test_c26_size_equivalents` | digitalocean | DR-0061, on the fake API, for `CreateInstance` and `CreateBareInstance`. The preferred size accepted ⇒ one `POST`, no `GET /v2/sizes`. Refused (422) ⇒ one `GET /v2/sizes?per_page=200`, then one `POST` per kept equivalent, in order, each 422 moving to the next. Skipped, with a reason, and never posted: over the cost limit (a price exactly at the limit passes), smaller than the preferred size or than the mapping key or template size, not available, not in the region, not in the list; and no equivalent at all when the preferred size is not in the list. Every size refused or skipped ⇒ `CAPACITY` naming each size. `GET /v2/sizes` answering with an HTTP error, or with no list ⇒ `CAPACITY` that says the sizes could not be read and gives the HTTP status. An unreachable API on the list or on an equivalent's `POST` ⇒ `InfrastructureUnreachableError`, never `CAPACITY`. Any other failure on a `POST` is classified as ever and ends the selection. An adopted droplet reports its own size |
 | C-27 | `test_c27_read_stats` | ssh-k3s, kubectl | DR-0063, for `ReadInstanceStats` and `ReadNodeStats`. Success. The ssh call has strict host keys, the pinned file, `BatchMode`, no agent and no forwarding, `-T`, no stdin, the fixed command and the caller's timeouts; `known_hosts=""` ⇒ Permanent(`INVALID_INPUT`) with zero traffic. Unreachable ⇒ ssh: Transient, kubectl: `InfrastructureUnreachableError`. Auth ⇒ Permanent. A timeout ⇒ ssh: Transient, kubectl: Unreachable, one attempt each. Garbage, empty or non-UTF-8 output, output over the cap (the transport is asked to stop the child at the cap, and an `output_limit_exceeded` result is no data whatever its exit code; the real runner is tested with a child that never stops writing), and numbers out of bounds ⇒ ssh: `Result(None)` (or `None` for the bad field); kubectl: that node's `summary=None`. A node list that is garbage, over the cap or over 64 nodes ⇒ Unreachable(`MALFORMED_RESPONSE`) with no summary read. A node that does not answer ⇒ `summary=None` for it, the others read. A node name that is not a DNS subdomain is never put in a path. Each command is unsupported on the other plane (C-24) |
+| C-28 | `test_c28_follow_logs` | kubectl | DR-0074, `KubeFollowPodLogs`. Started, the lines, then the reason; the command lines. A line over the limit is cut and marked. The time limit ends a quiet follow and the child. Unreachable, auth and a missing pod raise before `started`, one attempt. After a clean exit, one read of the pod says why. A name that is no pod name never reaches `kubectl`, here and in the other pod reads. A child that fails, with or without output, raises and is never a Result. Cancelling ends the child and removes the kubeconfig |
 
 Mined-not-ported: intent expectations from `reference-code/tests/unit/test_tart_provider.py` feed C-13; destroy-vocabulary expectations feed C-12; the `Mock`/`patch` scaffolding stays in `reference-code/`.
 

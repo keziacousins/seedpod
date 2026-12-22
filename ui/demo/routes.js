@@ -99,6 +99,24 @@ function logsOf(world, params, query) {
     .join("\n");
 }
 
+/**
+ * The log of one container as it is followed (DR-0074): a list that stays, so that a new connection gets the same tail.
+ * `POST /demo/control` with `log` adds to it.
+ */
+export function followLog(world, url) {
+  const [, id, ns, pod] = url.pathname.match(/^\/api\/clusters\/([^/]+)\/pods\/([^/]+)\/([^/]+)\/logs\/follow$/).map(decodeURIComponent);
+  const container = url.searchParams.get("container") || "";
+  const key = `${id}/${ns}/${pod}/${container}`;
+  if (!world.logs.has(key)) {
+    const query = new URLSearchParams({ container, tail_lines: "1000" });
+    // The node's time goes before the line, which here begins with the app's own.
+    const lines = logsOf(world, { id, ns, pod }, query).split("\n");
+    world.logs.set(key, lines.map((line) => `${line.slice(0, line.indexOf(" "))} ${line}`));
+  }
+  const tail = Number(url.searchParams.get("tail_lines")) || 100;
+  return { key, lines: world.logs.get(key).slice(-tail) };
+}
+
 function extend(world, id, { ttl_hours }) {
   const row = clusterOf(world, id);
   if (!(ttl_hours > 0)) throw invalid("ttl_hours", "Input should be greater than 0");

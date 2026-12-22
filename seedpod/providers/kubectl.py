@@ -138,6 +138,7 @@ from seedpod.core.metrics import (
     MAX_NODE_LIST_BYTES,
     MAX_SUMMARY_BYTES,
     NodeStats,
+    is_dns_subdomain,
     is_node_name,
     parse_node_capacities,
     parse_node_summary,
@@ -145,9 +146,14 @@ from seedpod.core.metrics import (
 from seedpod.core.tempfiles import TempFileRegistry
 from seedpod.providers.classify import TRANSIENT_STDERR_PHRASES, classify_subprocess
 from seedpod.providers.contract import (
+    LOG_FOLLOW_LINE,
+    LOG_FOLLOW_STARTED,
+    LOG_LINE_CUT,
+    MAX_LOG_LINE_BYTES,
     KubeApplyManifest,
     KubectlOutput,
     KubeDeleteManifest,
+    KubeFollowPodLogs,
     KubeGetClusterInfo,
     KubeGetDeployments,
     KubeGetEvents,
@@ -160,6 +166,7 @@ from seedpod.providers.contract import (
     KubeRolloutUndo,
     KubeRun,
     KubeWatchPods,
+    LogFollowEnded,
     PodDetailsResult,
     Progress,
     ProviderCommand,
@@ -296,6 +303,7 @@ class KubectlProvider:
             KubeGetPods,
             KubeGetPodDetails,
             KubeGetPodLogs,
+            KubeFollowPodLogs,
             KubeApplyManifest,
             KubeDeleteManifest,
             KubeGetDeployments,
@@ -364,6 +372,8 @@ class KubectlProvider:
             return self._get_pod_details(cmd)
         if isinstance(cmd, KubeGetPodLogs):
             return self._get_pod_logs(cmd)
+        if isinstance(cmd, KubeFollowPodLogs):
+            return self._follow_pod_logs(cmd)
         if isinstance(cmd, KubeApplyManifest):
             return self._apply_manifest(cmd)
         if isinstance(cmd, KubeDeleteManifest):
@@ -389,6 +399,16 @@ class KubectlProvider:
     # ------------------------------------------------------------------
     # commands — reads
     # ------------------------------------------------------------------
+
+    def _pod_target(self, pod_name: str, command_name: str) -> str:
+        """``pod/<name>``. The name comes from a URL, and ``kubectl`` reads a bare ``-lapp=web`` as an option:
+        it would answer for other pods than the one asked for."""
+        if not is_dns_subdomain(pod_name):
+            raise PermanentError(
+                f"kubectl.{command_name}: {pod_name!r} is not a pod name",
+                code=ErrorCode.INVALID_INPUT, provider=self.name, command=command_name,
+            )
+        return f"pod/{pod_name}"
 
     async def _get_cluster_info(self, cmd: KubeGetClusterInfo) -> AsyncIterator[ProviderEvent]:
         result = await self._kubectl(
@@ -461,7 +481,7 @@ class KubectlProvider:
 
     async def _get_pod_details(self, cmd: KubeGetPodDetails) -> AsyncIterator[ProviderEvent]:
         result = await self._kubectl(
-            cmd.kubeconfig, ["get", "pod", cmd.pod_name, "-n", cmd.namespace, "-o", "json"],
+            cmd.kubeconfig, ["get", self._pod_target(cmd.pod_name, "get_pod_details"), "-n", cmd.namespace, "-o", "json"],
             timeout=self.config.get_pod_details_timeout_s, command_name="get_pod_details",
         )
         if result.returncode != 0 and not result.timed_out and not result.binary_missing:
@@ -477,7 +497,8 @@ class KubectlProvider:
         yield Result(PodDetailsResult(found=True, details=_parse_pod_details(item, now=self.clock.now())))
 
     async def _get_pod_logs(self, cmd: KubeGetPodLogs) -> AsyncIterator[ProviderEvent]:
-        args = ["logs", cmd.pod_name, "-n", cmd.namespace, f"--tail={cmd.tail_lines}"]
+        target = self._pod_target(cmd.pod_name, "get_pod_logs")
+        args = ["logs", target, "-n", cmd.namespace, f"--tail={cmd.tail_lines}"]
         if cmd.container:
             args += ["-c", cmd.container]
         if cmd.previous:
@@ -486,6 +507,75 @@ class KubectlProvider:
         if result.timed_out or result.binary_missing or result.returncode != 0:
             raise self._classify_failure(kubeconfig=cmd.kubeconfig, result=result, command_name="get_pod_logs")
         yield Result(result.stdout.decode(errors="replace"))
+
+    async def _follow_pod_logs(self, cmd: KubeFollowPodLogs) -> AsyncIterator[ProviderEvent]:
+        """DR-0074. The ``--tail=0`` call is bounded and prints nothing: it is how a log that cannot be
+        followed fails like a log that cannot be read, also for a container that is quiet."""
+        args = ["logs", self._pod_target(cmd.pod_name, "follow_pod_logs"), "-n", cmd.namespace]
+        if cmd.container:
+            args += ["-c", cmd.container]
+        check = await self._kubectl(
+            cmd.kubeconfig, [*args, "--tail=0"], timeout=self.config.logs_timeout_s, command_name="follow_pod_logs"
+        )
+        if check.timed_out or check.binary_missing or check.returncode != 0:
+            raise self._classify_failure(kubeconfig=cmd.kubeconfig, result=check, command_name="follow_pod_logs")
+        yield Progress(phase=LOG_FOLLOW_STARTED)
+
+        argv = ["kubectl", *args, "-f", "--timestamps", f"--tail={cmd.tail_lines}"]
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + cmd.timeout_s
+        written = False
+        with self._tempfiles.file(cmd.kubeconfig, suffix=".yml") as kubeconfig_path:
+            env = {"KUBECONFIG": str(kubeconfig_path)}
+            try:
+                async with self.transport.stream(argv, env=env, max_line_bytes=MAX_LOG_LINE_BYTES) as lines:
+                    while True:
+                        try:
+                            raw = await asyncio.wait_for(lines.__anext__(), timeout=max(deadline - loop.time(), 0))
+                        except TimeoutError:
+                            yield Result(LogFollowEnded(reason="timeout"))
+                            return
+                        except StopAsyncIteration:
+                            break
+                        written = True
+                        yield Progress(phase=LOG_FOLLOW_LINE, data={"line": _log_line(raw)})
+                        if loop.time() >= deadline:  # a log that never pauses still ends
+                            yield Result(LogFollowEnded(reason="timeout"))
+                            return
+                    outcome = await lines.outcome()
+            except FileNotFoundError:
+                outcome = SubprocessResult(returncode=0, stdout=b"", stderr=b"", binary_missing=True)
+        if outcome.binary_missing or outcome.returncode != 0:
+            if written:
+                # It was being read, and now it cannot be. That is not the end of the log.
+                raise InfrastructureUnreachableError(
+                    "kubectl.follow_pod_logs: the log connection was lost",
+                    code=ErrorCode.ENDPOINT_UNREACHABLE,
+                    provider=self.name,
+                    command="follow_pod_logs",
+                    detail={"exit_code": str(outcome.returncode), "stderr": outcome.stderr.decode(errors="replace")},
+                    host=_apiserver_host(cmd.kubeconfig),
+                )
+            raise self._classify_failure(kubeconfig=cmd.kubeconfig, result=outcome, command_name="follow_pod_logs")
+        yield Result(LogFollowEnded(reason=await self._why_ended(cmd)))
+
+    async def _why_ended(self, cmd: KubeFollowPodLogs) -> str:
+        """``kubectl logs -f`` exits with success also when the server closes the stream of a container that runs,
+        and when a container restarts. So one bounded read of the pod says whether the log is over."""
+        result = await self._kubectl(
+            cmd.kubeconfig, ["get", self._pod_target(cmd.pod_name, "follow_pod_logs"), "-n", cmd.namespace, "-o", "json"],
+            timeout=self.config.get_pod_details_timeout_s, command_name="follow_pod_logs",
+        )
+        if result.timed_out or result.binary_missing:
+            return "stream_closed"
+        if result.returncode != 0:
+            gone = _stderr_matches(result.stderr.decode(errors="replace"), _NOT_FOUND_STDERR_PHRASES)
+            return "pod_gone" if gone else "stream_closed"
+        try:
+            pod = json.loads(result.stdout)
+            return "container_ended" if _ended_for_good(pod, cmd.container) else "stream_closed"
+        except (ValueError, AttributeError, TypeError, KeyError, IndexError):
+            return "stream_closed"  # not known, so not ended
 
     async def _get_deployments(self, cmd: KubeGetDeployments) -> AsyncIterator[ProviderEvent]:
         yield Result(await self._fetch_deployments(cmd.kubeconfig, cmd.namespace))
@@ -773,6 +863,39 @@ class KubectlProvider:
 # internals — pure DTO parsing (salvaged field mappings, module-level so they stay trivially
 # unit-testable without a provider instance)
 # ============================================================================
+
+
+def _ended_for_good(pod: Mapping[str, Any], container: str | None) -> bool:
+    """True if the container (without a name, the first) has terminated and will not start again."""
+    spec, status = pod["spec"], pod.get("status") or {}
+    name = container or spec["containers"][0]["name"]
+    for kind in ("containers", "initContainers", "ephemeralContainers"):
+        entry = next((item for item in spec.get(kind) or [] if item.get("name") == name), None)
+        if entry is None:
+            continue
+        statuses = f"{kind[:-1]}Statuses"
+        found = next((item for item in status.get(statuses) or [] if item.get("name") == name), None)
+        terminated = ((found or {}).get("state") or {}).get("terminated")
+        if terminated is None:
+            return False  # it runs, waits to start again, or nothing is known of it
+        if kind == "ephemeralContainers":
+            return True
+        policy = spec.get("restartPolicy") or "Always"
+        succeeded = terminated.get("exitCode") == 0
+        if kind == "initContainers":  # a sidecar (its own policy "Always") starts again; one that succeeded does not
+            return entry.get("restartPolicy") != "Always" and (succeeded or policy == "Never")
+        over = status.get("phase") in ("Succeeded", "Failed") or (pod.get("metadata") or {}).get("deletionTimestamp")
+        return bool(over) or policy == "Never" or (policy == "OnFailure" and succeeded)
+    return False
+
+
+def _log_line(raw: bytes) -> str:
+    """One line of a followed log, without its newline. The transport gives a line that is too long as more
+    than the limit, so it is told apart here."""
+    line = raw.removesuffix(b"\n").removesuffix(b"\r")
+    if len(line) > MAX_LOG_LINE_BYTES:
+        return line[:MAX_LOG_LINE_BYTES].decode(errors="replace") + LOG_LINE_CUT
+    return line.decode(errors="replace")
 
 
 def _parse_node(item: Mapping[str, Any], *, now: datetime) -> NodeInfo:

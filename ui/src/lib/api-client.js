@@ -43,6 +43,14 @@ class ApiClient {
   }
 
   async request(endpoint, options = {}) {
+    const response = await this.open(endpoint, options);
+    // Handle empty responses
+    const text = await response.text();
+    return text ? JSON.parse(text) : null;
+  }
+
+  /** The answer with its body unread, for one that does not end at once. It fails as `request` does. */
+  async open(endpoint, options = {}) {
     const token = this.getToken();
 
     const headers = {
@@ -73,10 +81,7 @@ class ApiClient {
       // The text is for people. A page that treats a 403 or a 404 in its own way reads `status`.
       throw Object.assign(new Error(detail || `HTTP ${response.status}`), { status: response.status });
     }
-
-    // Handle empty responses
-    const text = await response.text();
-    return text ? JSON.parse(text) : null;
+    return response;
   }
 
   async get(endpoint) {
