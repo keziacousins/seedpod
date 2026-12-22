@@ -93,6 +93,11 @@
 .sp-table-openable {
   cursor: pointer;
 }
+.sp-table-wrap {
+  padding-block: 4px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .sp-table-openable:hover td {
   background: var(--raised);
 }
@@ -193,6 +198,15 @@ div.sp-table-name {
 .sp-table-age {
   color: var(--ink2);
 }
+.sp-table-foot {
+  flex: none;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--ink2);
+}
+.sp-table-two small.sp-t-warn {
+  color: var(--warn);
+}
 
 /* Inside an overview: as tall as its rows, and the panel scrolls it */
 .sp-table-embed {
@@ -248,6 +262,7 @@ div.sp-table-name {
 }
 .sp-table-marks .sp-table-two,
 .sp-table-marks .sp-table-error,
+.sp-table-marks .sp-table-foot,
 .sp-table-marks .sp-table-note {
   display: none;
 }

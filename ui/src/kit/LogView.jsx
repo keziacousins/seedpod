@@ -3,6 +3,7 @@ import { Button } from "./Button.jsx";
 import { FilterInput } from "./FilterInput.jsx";
 import { Segments } from "./Segments.jsx";
 import { age } from "./table-data.js";
+import { useSlow } from "./useSlow.js";
 
 /** Only this many of the newest lines are drawn, so that a long log stays fast. The filter looks at all of them. */
 export const LINE_CAP = 2000;
@@ -55,17 +56,6 @@ function useTick(on) {
   }, [on]);
 }
 
-/** True once `on` has lasted 300 ms (E1). */
-function useDelayed(on) {
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    if (!on) return setLate(false);
-    const timer = setTimeout(() => setLate(true), 300);
-    return () => clearTimeout(timer);
-  }, [on]);
-  return on && late;
-}
-
 /**
  * A log in the body of a `flush` panel. `lines` is the text the API sends, or a list of lines. The view follows the
  * newest line until the person scrolls up, and then offers "Jump to newest". While it is paused, the line at the top
@@ -95,7 +85,7 @@ export function LogView({
   const scroller = useRef(null);
   const lastTop = useRef(0);
   const anchor = useRef(null);
-  const waiting = useDelayed(loading && !lines.length);
+  const waiting = useSlow(loading && !lines.length);
 
   const all = useMemo(() => {
     if (typeof lines !== "string") return lines;

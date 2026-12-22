@@ -95,6 +95,11 @@ describe("C2: the filter", () => {
     expect(names()).toEqual(expected);
   });
 
+  it("a column with wrap shows its text in full, on more lines", () => {
+    render(table({ columns: [COLUMNS[0], { key: "text", label: "Text", wrap: true }], rows: [{ id: "a", name: "a", text: "A long text" }] }));
+    expect(screen.getByText("A long text").className).toBe("sp-table-wrap");
+  });
+
   it("says how many of the rows show", () => {
     render(table());
     expect(count()).toBe("3 rows");
@@ -423,6 +428,40 @@ describe("loading and errors", () => {
   it("W2: says less than a minute, not seconds", () => {
     render(table({ error: { ...error, asOf: Date.now() - 20000 } }));
     expect(screen.getByText("These rows are less than a minute old.")).toBeTruthy();
+  });
+});
+
+describe("a list that is not complete", () => {
+  it("a group whose rows are not here yet has no count, and shows Loading after 300 ms", () => {
+    vi.useFakeTimers();
+    render(table({ groups: [GROUPS[0], { id: "late", label: "Late", test: () => false, pending: true }] }));
+    expect(groupButtons()[1]).toBe("Late");
+    fireEvent.click(screen.getByRole("button", { name: "Late" }));
+    expect(screen.queryByText("Loading")).toBeNull();
+    expect(screen.queryByText("Nothing here yet.")).toBeNull();
+    act(() => vi.advanceTimersByTime(300));
+    expect(screen.getByText("Loading")).toBeTruthy();
+    vi.useRealTimers();
+  });
+
+  it("says under the list what is missing", () => {
+    render(table({ notes: ["No figures: the server did not answer."] }));
+    expect(document.querySelector(".sp-table-foot").textContent).toBe("No figures: the server did not answer.");
+  });
+
+  it("S5: a figure that is still being read is blank, not no data", () => {
+    render(table({ rows: [{ ...ROWS[0], cpu: { pending: true } }] }));
+    expect(document.querySelector("tbody").textContent).not.toContain("no data");
+  });
+
+  it("a cell may carry a warning, which the filter finds", () => {
+    const columns = [COLUMNS[0], { key: "state", label: "Status", width: 100 }];
+    const rows = [{ id: "a", name: "a", tone: "warn", state: "Active", stateNote: { text: "Not confirmed", detail: "Last seen 3 h ago" } }, { id: "b", name: "b", state: "Active" }];
+    render(table({ columns, rows }));
+    expect(screen.getByTitle("Last seen 3 h ago").textContent).toBe("Not confirmed");
+    expect(screen.getByTitle("a, Active, Not confirmed")).toBeTruthy();
+    type("confirmed");
+    expect(names()).toEqual(["a"]);
   });
 });
 

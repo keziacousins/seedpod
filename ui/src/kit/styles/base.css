@@ -1,4 +1,5 @@
-/* Reset. `:where` adds no weight, so any single `.sp-` class wins over it. */
+/* Reset. `:where` adds no weight, so any single `.sp-` class wins over it. A page that is not
+   rebuilt yet (`.sp-old`, see `src/styles/app.css`) keeps its own rules, so the reset leaves it alone. */
 .sp {
   font-family: var(--font);
   font-size: 14px;
@@ -8,43 +9,43 @@
   -webkit-font-smoothing: antialiased;
 }
 :where(.sp),
-:where(.sp) * {
+:where(.sp) :where(:not(.sp-old *)) {
   box-sizing: border-box;
 }
-:where(.sp) :where(h1, h2, h3, h4, p, dl, dd, pre, fieldset) {
+:where(.sp) :where(h1, h2, h3, h4, p, dl, dd, pre, fieldset):where(:not(.sp-old *)) {
   margin: 0;
 }
-:where(.sp) :where(h1, h2, h3, h4) {
+:where(.sp) :where(h1, h2, h3, h4):where(:not(.sp-old *)) {
   font-size: inherit;
   line-height: inherit;
   font-weight: 600;
 }
-:where(.sp) :where(b, strong) {
+:where(.sp) :where(b, strong):where(:not(.sp-old *)) {
   font-weight: 600;
 }
-:where(.sp) :where(button, input, select, textarea) {
+:where(.sp) :where(button, input, select, textarea):where(:not(.sp-old *)) {
   font: inherit;
   color: inherit;
   letter-spacing: inherit;
 }
-:where(.sp) :where(button) {
+:where(.sp) :where(button):where(:not(.sp-old *)) {
   cursor: pointer;
 }
-:where(.sp) :where(a) {
+:where(.sp) :where(a):where(:not(.sp-old *)) {
   color: var(--link);
   text-decoration: none;
 }
-:where(.sp) :where(a:hover) {
+:where(.sp) :where(a:hover):where(:not(.sp-old *)) {
   text-decoration: underline;
 }
-:where(.sp) :where(input[type="radio"], input[type="checkbox"]) {
+:where(.sp) :where(input[type="radio"], input[type="checkbox"]):where(:not(.sp-old *)) {
   accent-color: var(--link);
   width: 16px;
   height: 16px;
   margin: 0;
   flex: none;
 }
-:where(.sp) :focus-visible {
+:where(.sp) :focus-visible:where(:not(.sp-old *)) {
   outline: 2px solid var(--link);
   outline-offset: -2px;
 }

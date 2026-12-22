@@ -43,7 +43,7 @@ class ApiClient {
     if (response.status === 401) {
       // Unauthorized - clear token and trigger re-auth
       this.setToken(null);
-      throw new Error('Authentication failed. Please log in again.');
+      throw Object.assign(new Error('Authentication failed. Please log in again.'), { status: 401 });
     }
 
     if (!response.ok) {
@@ -52,7 +52,8 @@ class ApiClient {
       const detail = Array.isArray(error.detail)
         ? error.detail.map((d) => `${(d.loc || []).slice(1).join('.')}: ${d.msg}`).join('; ')
         : error.detail;
-      throw new Error(detail || `HTTP ${response.status}`);
+      // The text is for people. A page that treats a 403 or a 404 in its own way reads `status`.
+      throw Object.assign(new Error(detail || `HTTP ${response.status}`), { status: response.status });
     }
 
     // Handle empty responses

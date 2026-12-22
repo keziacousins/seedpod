@@ -2,7 +2,10 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "./AppShell.jsx";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 const groups = [[{ id: "fleet", label: "Fleet", href: "/fleet" }], [{ id: "secrets", label: "Secrets", href: "/secrets" }]];
 const shell = (props) => (
@@ -63,5 +66,13 @@ describe("AppShell", () => {
     expect(fireEvent.click(link)).toBe(false);
     expect(fireEvent.click(link, { metaKey: true })).toBe(true);
     expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("remembers that the nav is collapsed", () => {
+    render(shell());
+    fireEvent.click(screen.getByRole("button", { name: "Collapse navigation" }));
+    cleanup();
+    render(shell());
+    expect(screen.getByRole("button", { name: "Expand navigation" })).toBeTruthy();
   });
 });

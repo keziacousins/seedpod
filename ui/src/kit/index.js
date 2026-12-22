@@ -9,6 +9,7 @@ export { StateMark } from "./StateMark.jsx";
 export { Tag } from "./Tag.jsx";
 export { UsageLine, usageTone } from "./UsageLine.jsx";
 export { useLayer } from "./useLayer.js";
+export { useSlow } from "./useSlow.js";
 export { useTheme } from "./useTheme.js";
 
 export { DataTable } from "./DataTable.jsx";
