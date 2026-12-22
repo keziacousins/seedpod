@@ -128,6 +128,7 @@
 }
 /* Room for the focus ring, so that it does not run through the letters. */
 .sp .sp-textbtn,
+.sp .sp-facts a,
 .sp .sp-crumbs a {
   padding: 2px 4px;
   margin: -2px -4px;

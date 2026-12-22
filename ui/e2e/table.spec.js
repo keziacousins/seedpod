@@ -21,7 +21,7 @@ for (const theme of ["dark", "light"]) {
 
   test(`covered lists, ${theme}: L1, C5, S7 and K1`, async ({ page }) => {
     await openScreen(page, "FleetList", theme);
-    const link = page.getByRole("link", { name: /^dev-stack|dev-stack Cluster/ }).first();
+    const link = page.getByRole("link", { name: /\bdev-stack\b/ }).first();
     await link.click();
     await expect(page.locator(".sp-table-names")).toBeVisible();
     await expectRules(page);

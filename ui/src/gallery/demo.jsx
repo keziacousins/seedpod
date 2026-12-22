@@ -14,8 +14,8 @@ import {
   Section,
   Tag,
 } from "../kit/index.js";
-import { formatBytes, formatMillicores, formatPercent } from "../lib/metrics.js";
-import { clusterMetrics, lists, logs, metrics, podDetail, podMetrics, pods } from "./sample.js";
+import { formatBytes, formatMillicores } from "../lib/metrics.js";
+import { lists, logs, metrics, podDetail, podMetrics, pods } from "./sample.js";
 
 const nav = (items) => items.map(([id, label]) => ({ id, label, href: `#${id}` }));
 export const NAV = [
@@ -53,6 +53,12 @@ const CONTAINERS = lists.containers.rows.map((row) => ({
   cpu: { ...row.cpu, series: undefined },
   memory: { ...row.memory, series: undefined },
   image: row.image.split("/").pop(),
+}));
+
+// No usage lines here, so the figures need less room and the image can have it.
+const CONTAINER_COLUMNS = lists.containers.columns.map((column) => ({
+  ...column,
+  width: { name: 180, state: 120, cpu: 90, memory: 110, image: 220 }[column.key],
 }));
 
 const ATTENTION = pick(lists.pods, ["name", "state", "restarts", "node", "namespace"]).map((column) => ({
@@ -156,7 +162,7 @@ function PodOverview({ pod, onLogs }) {
       {api && (
         <>
           <Section title="Containers">
-            <Table list={lists.containers} rows={CONTAINERS} embed onOpen={onLogs} />
+            <Table list={{ ...lists.containers, columns: CONTAINER_COLUMNS }} rows={CONTAINERS} embed onOpen={onLogs} />
           </Section>
           <Section title="Labels">
             <div class="sp-gallery-wrap">
