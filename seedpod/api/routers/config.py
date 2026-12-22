@@ -43,7 +43,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from seedpod.api.auth import require_permission
 from seedpod.api.deps import get_app
 from seedpod.app.services import rules_admin
-from seedpod.app.services.profiles import SUPPORTED_RESOLUTION_STRATEGIES
+from seedpod.app.services.profiles import SUPPORTED_RESOLUTION_STRATEGIES, read_profile
+from seedpod.core.errors import PermanentError
 
 __all__ = ["router"]
 
@@ -118,12 +119,18 @@ def _profile_summary(name: str, raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _load_profiles(config_dir: Path) -> dict[str, dict[str, Any]]:
-    profiles_dir = config_dir / "deployment-profiles"
-    return {
-        name: _profile_summary(name, _load_yaml(profiles_dir / f"{name}.yml"))
-        for name in _profile_names(config_dir)
-    }
+def _load_profiles(config_dir: Path) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
+    """The profiles, and for each file no deployment can use, why (DR-0071)."""
+    profiles: dict[str, dict[str, Any]] = {}
+    broken: dict[str, str] = {}
+    for name in _profile_names(config_dir):
+        try:
+            raw, _ = read_profile(config_dir, name)
+        except PermanentError as exc:
+            broken[name] = str(exc)
+        else:
+            profiles[name] = _profile_summary(name, raw)
+    return profiles, broken
 
 
 @router.get("/overview")
@@ -166,8 +173,8 @@ async def list_deployment_profiles(
     request: Request, _api_key=Depends(require_permission("config:read"))  # noqa: B008
 ) -> dict[str, Any]:
     app = get_app(request)
-    profiles = _load_profiles(app.config.config_dir)
-    return {"status": "success", "count": len(profiles), "deployment_profiles": profiles}
+    profiles, broken = _load_profiles(app.config.config_dir)
+    return {"status": "success", "count": len(profiles), "deployment_profiles": profiles, "broken": broken}
 
 
 @router.get("/deployment-profiles/{profile_name}")
@@ -178,7 +185,11 @@ async def get_deployment_profile(
     path = app.config.config_dir / "deployment-profiles" / f"{profile_name}.yml"
     if not path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"profile {profile_name!r} not found")
-    return {"status": "success", "profile_name": profile_name, "config": _load_yaml(path)}
+    try:
+        raw, _ = read_profile(app.config.config_dir, profile_name)
+    except PermanentError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    return {"status": "success", "profile_name": profile_name, "config": raw}
 
 
 @router.get("/resolution-strategies")

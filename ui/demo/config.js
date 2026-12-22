@@ -15,7 +15,7 @@ const RULES = [
     ttl_hours: 1,
     deployment_profile: "exampleco-stack",
   }),
-  rule("release_tags", "A version tag goes to staging.", "exampleco-stack", ["main"], "staging_then_manual", { require_approval: true }, { tag_pattern: "v*.*.*" }),
+  rule("release_tags", "A version tag goes to staging.", "exampleco-stack", ["main"], "staging_then_manual", { owner: "exampleco-web" }, { tag_pattern: "v*.*.*" }),
   rule("web_2", "The standalone web service.", "exampleco-web-2", ["feature/*", "dev"], "create_ephemeral", { deployment_profile: "exampleco-web-2" }),
   rule("docs_branches", "Documentation branches deploy nothing.", "exampleco-*", ["docs/*"], "no_action", {}, { enabled: false }),
 ];
@@ -72,6 +72,7 @@ export const seed = () => ({
   },
   rulesFile: RULES,
   configProfiles: PROFILES,
+  brokenProfiles: {}, // by name, why the server cannot use the file
   configStrategies: STRATEGIES,
 });
 
@@ -87,7 +88,7 @@ function summary({ version, rules, global_ephemeral_enabled }) {
 function setEnabled(world, name, enabled) {
   const found = world.ruleConfig.rules.filter((row) => row.name === name);
   if (!found.length) throw new ApiError(404, `rule '${name}' not found`);
-  for (const row of found) row.enabled = enabled;
+  found[0].enabled = enabled;
   return ok({ status: enabled ? "enabled" : "disabled", rule: name });
 }
 
@@ -112,7 +113,7 @@ export const routes = {
       const { version, description, environment_type, resolution_strategy } = row;
       return [name, { version, description, services: Object.keys(row.services), environment_type, resolution_strategy }];
     });
-    return ok({ status: "success", count: list.length, deployment_profiles: Object.fromEntries(list) });
+    return ok({ status: "success", count: list.length, deployment_profiles: Object.fromEntries(list), broken: world.brokenProfiles });
   },
   "GET /api/config/deployment-profiles/:name": (world, { name }) =>
     ok({ status: "success", profile_name: name, config: own(world.configProfiles, name, "profile") }),

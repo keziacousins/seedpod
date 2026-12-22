@@ -71,6 +71,9 @@ async def _birth_active_snapshot_cluster(
     await app.dispatcher.apply(
         "deployment", result.deployment_id, DeploySucceeded(at=now, actor="engine:run:r1", resolved_images={}),
     )
+    # Before the kubeconfig is there: a run that finds one starts the real `kubectl`, and when that is slow or cannot
+    # connect, the run stays `blocked` for minutes.
+    await _deploy_run_ended(app, result.cluster_id)
     key_class = app.crypto.key_class_for_environment("ephemeral")
     encrypted = app.crypto.encrypt(FAKE_KUBECONFIG, key_class)
     async with app.uow() as tx:
@@ -78,13 +81,12 @@ async def _birth_active_snapshot_cluster(
             text("UPDATE clusters SET encrypted_kubeconfig = :enc, kubeconfig_key_class = :kc WHERE id = :id"),
             {"enc": encrypted, "kc": key_class, "id": result.cluster_id},
         )
-    await _deploy_run_ended(app, result.cluster_id)
     return result.cluster_id, result.deployment_id
 
 
 async def _deploy_run_ended(app, cluster_id: str) -> None:
-    """The executor admits this cluster's real ``deploy-waves`` run in the background. It fails at its first step,
-    because these profiles render no manifests. Until then a restore is refused (DR-0066)."""
+    """The executor admits this cluster's real ``deploy-waves`` run in the background. It fails soon,
+    because the cluster has no kubeconfig. Until then a restore is refused (DR-0066)."""
     async with asyncio.timeout(10):
         while True:
             async with app.uow() as tx:

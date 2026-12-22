@@ -36,13 +36,14 @@ const CANNOT = { tone: "fail", state: "Cannot deploy" };
 export const createsNothing = (rule, config) => rule.action === "create_ephemeral" && !config.global_ephemeral_enabled;
 
 /**
- * Why a rule that would deploy never does: `{off}`, `{absent}` or `{refused, profile}`, else null. Nothing is claimed
+ * Why a rule that would deploy never does: `{off}`, `{broken}`, `{absent}` or `{refused, profile}`, else null. Nothing is claimed
  * about a profile while the profiles, or its strategy, could not be read.
  */
-export function ruleBlock(rule, config, { profiles, strategies, fallback }) {
+export function ruleBlock(rule, config, { profiles, broken, strategies, fallback }) {
   if (createsNothing(rule, config)) return { off: true };
-  const { profile } = ruleEffect(rule, config.defaults);
+  const { profile } = ruleEffect(rule, config);
   if (!profile || !profiles) return null;
+  if (broken && Object.hasOwn(broken, profile)) return { broken: broken[profile], profile };
   if (!Object.hasOwn(profiles, profile)) return { absent: true, profile };
   const refused = refusedStrategy(profiles[profile].resolution_strategy, strategies, fallback);
   return refused === null ? null : { refused, profile };
@@ -53,8 +54,8 @@ export function ruleState(rule, config, known) {
   return ruleBlock(rule, config, known) ? CANNOT : { tone: "ok", state: "Enabled" };
 }
 
-/** The positions, from 1, of the rules with this name. The server does not refuse two of one name. */
-export const positionsOf = (rules, name) => rules.flatMap((rule, i) => (String(rule.name) === name ? [i + 1] : []));
+/** The position, from 1, of the rule with this name. The server refuses a file with two of one name. */
+export const positionOf = (rules, name) => rules.findIndex((rule) => String(rule.name) === name) + 1;
 
 /** Why the server's route to enable and disable cannot be given this rule's name, else "". */
 export function unreachable(rule) {
@@ -68,7 +69,7 @@ const strategyState = (strategy) =>
   strategy.supported ? { tone: "ok", state: "Supported" } : { tone: "idle", state: "Not supported" };
 
 /** One list of the three kinds. Rules come first, in the order the server tries them. */
-export function configRows({ config, profiles, strategies, fallback }) {
+export function configRows({ config, profiles, broken, strategies, fallback }) {
   const rules = config?.rules;
   const row = (kind, name, more) => ({
     ...{ id: `${kind}:${name}`, group: kind, name },
@@ -79,7 +80,7 @@ export function configRows({ config, profiles, strategies, fallback }) {
       row("rules", String(rule.name), {
         ...{ id: `rules:${rule.name}:${i}`, sub: `Rule ${i + 1} of ${rules.length}`, kind: "Rule" },
         ...{ match: matchText(rule), file: RULES_FILE },
-        ...ruleState(rule, config, { profiles, strategies, fallback }),
+        ...ruleState(rule, config, { profiles, broken, strategies, fallback }),
       }),
     ),
     ...Object.entries(profiles || {}).map(([name, profile]) =>
@@ -87,6 +88,9 @@ export function configRows({ config, profiles, strategies, fallback }) {
         ...{ sub: count(profile.services?.length || 0, "service"), kind: "Profile", file: `${name}.yml` },
         ...(refusedStrategy(profile.resolution_strategy, strategies, fallback) === null ? { tone: "none", state: "" } : CANNOT),
       }),
+    ),
+    ...Object.keys(broken || {}).map((name) =>
+      row("profiles", name, { sub: "The file is broken", kind: "Profile", file: `${name}.yml`, ...CANNOT }),
     ),
     ...Object.entries(strategies || {}).map(([name, strategy]) =>
       row("strategies", name, {
@@ -102,32 +106,33 @@ export function summaryNotes(config, fallback) {
   const notes = [];
   if (config) {
     const on = config.rules.filter((rule) => rule.enabled).length;
-    const ttl = config.defaults?.ephemeral?.ttl_hours;
+    const ttl = config.defaults?.ephemeral?.ttl_hours ?? config.default_ttl_hours;
     notes.push(`Rules version ${config.version}: ${on} enabled, ${config.rules.length - on} disabled.`);
     notes.push(
       config.global_ephemeral_enabled
         ? `Ephemeral clusters are on. One lives ${ttl ? `${ttl}h` : "without a time limit"} when its rule sets no time.`
-        : "Ephemeral clusters are off. An enabled rule that creates one stops every update from its repositories, so later rules never run for them.",
+        : "Ephemeral clusters are off. An update that matches a rule that creates one stops there and does nothing.",
     );
   }
   if (fallback) notes.push(`Default strategy: ${fallback}.`);
   return notes;
 }
 
-/** `rules.py`, `_build_config`: the defaults of the action's family, with the rule's own config over them. */
-export function ruleConfig(rule, defaults) {
+/** `rules.py`, `_build_config`: the defaults of the action's family, with the rule's own config over them, and a last resort for the time. */
+export function ruleConfig(rule, { defaults, default_ttl_hours }) {
   let family = null;
   if (rule.action === "create_ephemeral") family = "ephemeral";
   if (["update_environment", "staging_then_manual"].includes(rule.action)) family = "persistent";
-  return { ...defaults?.[family], ...rule.config };
+  const ttl_hours = rule.config?.ttl_hours ?? defaults?.[family]?.ttl_hours ?? default_ttl_hours;
+  return { ...defaults?.[family], ...rule.config, ...(family === "ephemeral" && { ttl_hours }) };
 }
 
 /** What the action of a rule does, and the environment and profile that follow from it. */
-export function ruleEffect(rule, defaults, off = false) {
+export function ruleEffect(rule, server, off = false) {
   if (off && rule.action === "create_ephemeral") {
     return { text: "Nothing is deployed while ephemeral clusters are off.", profile: null };
   }
-  const config = ruleConfig(rule, defaults);
+  const config = ruleConfig(rule, server);
   const profile = config.deployment_profile || DEFAULT_PROFILE;
   const named = !config.deployment_profile ? `${profile} (the rule names none)` : profile;
   const cluster = "It uses the active cluster of that repository and branch, or creates one.";
@@ -170,22 +175,15 @@ const shown = (value) => (value !== null && typeof value === "object" ? JSON.str
 export const configFacts = (config) =>
   Object.entries(config || {}).map(([label, value]) => ({ label, value: shown(value), mono: true }));
 
-export function toggleText(rule, count = 1) {
+export function toggleText(rule) {
   const undo = "Reloading the rules or restarting the server undoes this.";
-  const many = count > 1;
-  const these = count === 2 ? "both" : `all ${count}`;
-  const named = many ? `${count} rules have this name, and the server ${rule.enabled ? "disables" : "enables"} ${these}. ` : "";
   if (rule.enabled) {
-    const skips = many ? "It skips them" : "The server skips this rule";
-    return `${named}${skips} from now on, so an update goes to a later rule, or does nothing. Clusters and deployments stay as they are. ${undo}`;
+    return `The server skips this rule from now on, so an update goes to a later rule, or does nothing. Clusters and deployments stay as they are. ${undo}`;
   }
-  return `${named}${many ? "It uses them again, each in its place" : "The server uses this rule again, in its place"} in the order. ${undo}`;
+  return `The server uses this rule again, in its place in the order. ${undo}`;
 }
 
-export function toggledText(rule, count) {
-  const done = rule.enabled ? "Disabled" : "Enabled";
-  return count > 1 ? `${done} ${count} rules named ${rule.name}.` : `${done} rule ${rule.name}.`;
-}
+export const toggledText = (rule) => `${rule.enabled ? "Disabled" : "Enabled"} rule ${rule.name}.`;
 
 export const RELOAD_TEXT =
   "The server reads deployment-rules.yml again and replaces its rules. A rule enabled or disabled here goes back to what the file says. If the file is not valid, the current rules stay. Profiles and strategies need no reload.";

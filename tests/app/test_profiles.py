@@ -14,11 +14,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import yaml
 
+from seedpod.app.services.deployment_service import _DEFAULT_DEPLOYMENT_PROFILE
 from seedpod.app.services.profiles import load_deployment_profile
 from seedpod.core.environment_config import EnvironmentVariables
 from seedpod.core.errors import PermanentError
+from seedpod.services.rules import RuleEngine
 
 
 def test_load_deployment_profile_parses_the_environment_variables_block(test_config_dir: Path):
@@ -135,22 +136,17 @@ def test_every_shipped_rule_names_a_profile_that_loads():
     existed for it. Nothing caught that, because every rules test to date drives
     ``tests/fixtures/deployment-rules.yml`` rather than the shipped file."""
     config_dir = Path(__file__).resolve().parents[2] / "config"
-    raw = yaml.safe_load((config_dir / "deployment-rules.yml").read_text()) or {}
-    rules = raw.get("rules") or []
-    assert rules, "no shipped rules found -- this test would pass vacuously"
+    engine = RuleEngine.load(config_dir / "deployment-rules.yml")
+    deploying = [rule for rule in engine.config.rules if rule.action != "no_action"]
+    assert deploying, "no shipped rules found -- this test would pass vacuously"
 
-    named = [
-        (rule.get("name"), (rule.get("config") or {}).get("deployment_profile"))
-        for rule in rules
-    ]
-    named = [(rule_name, profile) for rule_name, profile in named if profile]
-    assert named, "no shipped rule names a profile -- this test would pass vacuously"
-
-    for rule_name, profile in named:
+    for rule in deploying:
+        # A rule that names none gets the server's default, which is not shipped (DR-0071).
+        profile = rule.config.get("deployment_profile", _DEFAULT_DEPLOYMENT_PROFILE)
         try:
             load_deployment_profile(config_dir, profile)
         except PermanentError as exc:
-            pytest.fail(f"rule {rule_name!r} names profile {profile!r}, which does not load: {exc}")
+            pytest.fail(f"rule {rule.name!r} uses profile {profile!r}, which does not load: {exc}")
 
 
 def test_every_shipped_profile_pins_a_provider_that_has_config():
