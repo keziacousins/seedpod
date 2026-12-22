@@ -305,6 +305,8 @@ class DeployLoadAudit(Step[DeployLoadAuditParams, DeployLoadAuditOutput]):
     verb = "deploy.load_audit"
     Params = DeployLoadAuditParams
     Output = DeployLoadAuditOutput
+    shown_params = frozenset({"deployment_id"})
+    shown_output = frozenset({"rollout_timeout_seconds", "resolved_images"})
     plane = "domain"
     thin = False
     # gateable/undoable False, idempotent True (Step's own defaults): a
@@ -710,6 +712,7 @@ class PlanWaves(Step[PlanWavesParams, PlanWavesOutput]):
     verb = "deploy.plan_waves"
     Params = PlanWavesParams
     Output = PlanWavesOutput
+    shown_params = frozenset({"rollout_timeout_seconds"})
     plane = "domain"
     thin = False
     # gateable/undoable False, idempotent True (Step's own defaults): a pure
@@ -957,6 +960,7 @@ class DeployPrepareWave(ProviderStep[DeleteJobsParams, EmptyOutput]):
     provider_name: ClassVar[str] = "kubectl"
     Params = DeleteJobsParams
     Output = EmptyOutput
+    shown_params = frozenset({"jobs"})
     undoable = False
     thin = False
 

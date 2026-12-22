@@ -16,9 +16,8 @@ built this way. [ui-contract.md](ui-contract.md) says what the server sends.
 Each rule ends with how it is checked: **auto** is for a test in CI, **eye** is for a comparison with the reference
 screens. **New** marks a rule that no reference screen shows yet.
 
-The shared components in `ui/src/kit/` follow these rules, and CI checks them on made-up screens. The pages do not follow
-them yet. A page follows the rules from the moment it is rebuilt. The checks for L8, and for E2 and E5 with real data,
-come with the first page.
+The shared components in `ui/src/kit/` follow these rules, and CI checks them on made-up screens. Every page follows
+them too, and the browser tests in `ui/e2e/` check that.
 
 ## Layout
 
@@ -139,11 +138,8 @@ uv run python docs/design/ui-reference/shoot.py --serve
 
 ## What the server does not send yet
 
-The reference screens show these. Each one needs an API change before the screen can be built.
+The reference screens show this. It needs an API change before the screen can be built.
 
-- **The steps of a workflow run** (`Run`, `Step`). They are in the `workflow_steps` table, but `GET /api/workflows`
-  returns only the run. Steps that have not started have no row, so they must come from the workflow file. A step's
-  input can hold secrets, which must never be sent.
 - **The pod that made a deployment fail** (`Deployment`). It is only in the text of the failure reason.
 
 `GET /api/metrics` sends the last hour of a pod only when one pod is asked for. The pod list therefore shows current

@@ -8,19 +8,23 @@ cluster_id, instance_id, deployment_id, status, failed_step, error, undo_incompl
 started_at, finished_at`` -- a clean DTO (DR-0002: "we own the UI, so the SPA adapts
 to the clean v2 contract"), not the full ``WorkflowRunRow`` (which also carries
 ``workflow_version``/``dedupe_key``/``args``/``cancel_requested``/``initiated_by``,
-none of which ui-contract's column map for the Workflows-page rewrite names)."""
+none of which ui-contract's column map for the Workflows-page rewrite names).
+
+``GET /api/workflows/{run_id}`` (DR-0070) is one run with its steps. The steps come from
+``engine/run_steps.py``, which sends the value of an input or output field only if the verb lists it."""
 
 from __future__ import annotations
 
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from seedpod.api.auth import require_permission
 from seedpod.api.deps import get_app
 from seedpod.core.environment_scope import ALL_ENVIRONMENTS, environment_admits
 from seedpod.data.repositories import WorkflowRunRow
+from seedpod.engine.run_steps import definition_matches, run_steps
 
 __all__ = ["router"]
 
@@ -64,3 +68,33 @@ async def list_workflows(
                 if environment_admits(api_key.environment, environments.get(r.cluster_id or r.instance_id, ""))
             ]
     return {"workflows": [_serialize(r) for r in rows]}
+
+
+@router.get("/workflows/{run_id}")
+async def get_workflow(
+    run_id: str, request: Request, api_key=Depends(require_permission("workflows:read"))  # noqa: B008
+) -> dict[str, Any]:
+    app = get_app(request)
+    async with app.uow() as t:
+        run = app.repos.workflow_runs.get(t, run_id)
+        if run is not None and api_key.environment != ALL_ENVIRONMENTS:
+            # As in `list_workflows`. A run the key may not see looks the same as one that is not there.
+            owner = (
+                app.repos.clusters.get(t, run.cluster_id)
+                if run.cluster_id is not None
+                else app.repos.instances.get(t, run.instance_id)
+            )
+            if not environment_admits(api_key.environment, owner.environment if owner is not None else ""):
+                run = None
+        if run is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"workflow run {run_id!r} not found")
+        rows = app.workflow_steps.list_for_run(t, run_id)
+    definition = app.workflows.get(run.workflow)
+    return {
+        **_serialize(run),
+        "initiated_by": run.initiated_by,
+        "cancel_requested": run.cancel_requested,
+        "workflow_version": run.workflow_version,
+        "definition_matches": definition_matches(definition, run),
+        "steps": run_steps(definition, run, rows, app.verbs),
+    }

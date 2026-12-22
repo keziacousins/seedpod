@@ -120,6 +120,11 @@
   gap: 14px;
   text-align: left;
 }
+/* A name that wraps makes its row taller. */
+.sp-table-name:has(.sp-table-wrap) {
+  height: auto;
+  min-height: 43px;
+}
 a.sp-table-name:hover {
   text-decoration: none;
 }

@@ -9,6 +9,7 @@ import { routes as presetRoutes } from "./presets.js";
 import { ApiError, invalid, ok } from "./respond.js";
 import { routes as secretRoutes } from "./secrets.js";
 import { addSnapshot, routes as snapshotRoutes } from "./snapshots.js";
+import { routes as workflowRoutes } from "./workflows.js";
 import { iso } from "./world.js";
 
 const HOUR = 3600000;
@@ -273,7 +274,7 @@ const jobEvent = (world, type, run) => {
 function startRun(world, row, workflow, done) {
   const run = {
     ...{ id: randomUUID(), workflow, cluster_id: row.cluster_id, instance_id: null, deployment_id: row.deployment_id },
-    ...{ status: "running", failed_step: null, error: null, undo_incomplete: false },
+    ...{ status: "running", failed_step: null, error: null, undo_incomplete: null },
     ...{ created_at: iso(Date.now()), started_at: iso(Date.now()), finished_at: null },
   };
   world.workflows.unshift(run);
@@ -397,6 +398,7 @@ const ROUTES = {
   ...healthRoutes,
   ...keyRoutes,
   ...presetRoutes,
+  ...workflowRoutes,
 
   "GET /api/clusters": (world, _, query) =>
     ok({
@@ -441,10 +443,6 @@ const ROUTES = {
   "POST /api/deployments/:id/redeploy": (world, { id }) => ok(redeploy(world, id)),
   "POST /api/deployments/:id/retrigger": (world, { id }) => ok(retrigger(world, id)),
   "POST /api/deployments/:id/cancel": (world, { id }) => ok(cancel(world, id)),
-
-  // For the pages that are not rebuilt yet: enough to look at them.
-  "GET /api/workflows": (world) => ok({ workflows: world.workflows }),
-  "GET /api/timers": () => ok({ timers: [] }),
 };
 
 const COMPILED = Object.entries(ROUTES).map(([route, run]) => {

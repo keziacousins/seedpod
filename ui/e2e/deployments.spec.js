@@ -136,8 +136,8 @@ test.describe("the overview", () => {
     await open(page, "/deployments/4c1e9a77");
     await expect(fact(page, "Cluster").getByRole("link", { name: "dev-stack" })).toHaveAttribute("href", "/clusters/c7e1f0a2");
     await expect(fact(page, "Environment")).toHaveText("ephemeral");
-    await expect(fact(page, "Workflow run")).toHaveText("Succeeded, run 1181");
-    await expect(fact(page, "Workflow run").getByRole("link")).toHaveCount(0);
+    await expect(fact(page, "Workflow run")).toHaveText("Succeeded, run 1181c0de");
+    await expect(fact(page, "Workflow run").getByRole("link")).toHaveAttribute("href", "/workflows/1181c0de-5eed-4a1f-9b2d-3f6a00001181");
     await expect(fact(page, "Repository")).toHaveText("exampleco/stack");
     await expect(fact(page, "Branch")).toHaveText("main");
     await expect(fact(page, "Commit")).toContainText("8d7e18e");
@@ -169,7 +169,7 @@ test.describe("the overview", () => {
 
   test("no button to pods on a cluster that has none, or for a rejected one", async ({ page }) => {
     await open(page, "/deployments/2f60d1b8");
-    await expect(fact(page, "Workflow run")).toHaveText("Failed at wave[1].ready, run 1179");
+    await expect(fact(page, "Workflow run")).toHaveText("Failed at wave[1].ready, run 1179c0de");
     await expect(action(page, "Open cluster pods")).toHaveCount(0);
     await page.goto("/deployments/e91a5c3d");
     await expect(panel(page, "e91a5c3d")).toContainText("The deployment was not started");
