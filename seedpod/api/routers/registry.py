@@ -45,6 +45,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from seedpod.api.auth import require_permission
 from seedpod.api.deps import get_app
+from seedpod.core.errors import ProviderError
 
 __all__ = ["router"]
 
@@ -147,7 +148,11 @@ async def list_tags(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="GHCR service not available -- GITHUB_TOKEN is not configured",
         )
-    tags = await app.ghcr.list_tags(repository)
+    try:
+        tags = await app.ghcr.list_tags(repository)
+    except ProviderError as exc:
+        # Always 502, never the registry's own 401 or 403: those would say that the CALLER's key is wrong.
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     tags = sorted(tags, key=lambda t: t.updated_at, reverse=True)[:limit]
     return {
         "repository": repository,

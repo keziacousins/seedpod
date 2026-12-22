@@ -687,7 +687,7 @@ export const permissions = {
   "instances:read": "View your own instances",
   "instances:renew": "Renew your own leases",
   "instances:delete": "Destroy your own instances",
-  "secrets:read": "View secret names, not values",
+  "secrets:read": "List secrets and show their values",
   "secrets:create": "Create secrets",
   "secrets:delete": "Delete secrets",
   "snapshots:read": "View snapshots",

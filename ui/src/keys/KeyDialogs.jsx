@@ -32,14 +32,12 @@ function useChange(request, words, onUnsure) {
 
 export function RevokeKey({ record, standing, onClose, onDone }) {
   const notify = useNotify();
-  const [sure, setSure] = useState(false);
   const { busy, error, send } = useSend(() => {
     onClose();
     notify(`Revoked the key ${keyName(record)}.`);
     if (standing === "not") onDone();
     else leaveIfLoggedOut().then(onDone);
   });
-  const last = standing === "only";
   const revoke = useChange(
     () => apiClient.delete(`/api/keys/${record.id}`),
     { failed: `Could not revoke the key ${keyName(record)}`, maybe: `The key ${keyName(record)} may have been revoked.` },
@@ -50,10 +48,9 @@ export function RevokeKey({ record, standing, onClose, onDone }) {
       <ConfirmDialog
         title={`Revoke ${keyName(record)}?`}
         text={revokeText(record, standing)}
-        tick={last ? { label: "Lock everybody out of key management", checked: sure, onChange: setSure } : undefined}
         confirmLabel="Revoke key"
         busyLabel="Revoking"
-        confirmDisabled={last && !sure}
+        confirmDisabled={standing === "only"}
         destructive
         busy={busy}
         error={error}

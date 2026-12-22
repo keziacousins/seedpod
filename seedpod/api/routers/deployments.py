@@ -65,7 +65,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
-from seedpod.api.auth import require_permission
+from seedpod.api.auth import check_permission, require_permission
 from seedpod.api.deps import get_app
 from seedpod.app.services import rules_admin
 from seedpod.app.services.deployment_service import (
@@ -386,7 +386,11 @@ async def redeploy_deployment(
     app = get_app(request)
     await _deployment_in_scope(app, api_key, deployment_id)  # redeploy copies the environment
     try:
-        result = await app.services.deployments.redeploy(deployment_id, actor=f"api:{api_key.username}")
+        if await app.services.deployments.redeploy_restores(deployment_id):
+            check_permission(api_key, "snapshots:create")  # DR-0068: what the direct restore needs
+        result = await app.services.deployments.redeploy(
+            deployment_id, actor=f"api:{api_key.username}", key_environment=api_key.environment
+        )
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except (InvalidTransition, StaleVersion) as exc:

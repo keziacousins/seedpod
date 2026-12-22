@@ -57,21 +57,20 @@ export function adminStanding(key, keys) {
   return keys.some((other) => other.id !== key.id && usableAdmin(other)) ? "one" : "only";
 }
 
-export const NO_WAY_BACK = "Only a change to the server's database can bring this back.";
+export const NO_WAY_BACK = "Only `seedpod-bootstrap create-admin`, run on the server, can bring this back.";
 
 export function revokeText(key, standing) {
-  const stream = holds(key.permissions, "events:stream") ? " A live event stream that it has open now stays open." : "";
   if (standing === "only") {
-    return `This is the only key that can manage keys, and you are logged in with it. After this nobody can create or revoke keys. Only a change to the server's database can undo it.${stream}`;
+    return "This is the only key that can manage keys, and you are logged in with it. Seedpod does not revoke it. Create another admin key first.";
   }
   const refused = "Whatever uses this key is refused from its next request. This cannot be undone.";
   if (standing === "one") {
-    return `${refused} If you are logged in with it, you are logged out at once: Seedpod does not say which key you use.${stream}`;
+    return `${refused} If you are logged in with it, you are logged out at once: Seedpod does not say which key you use.`;
   }
   if (standing === "unknown") {
-    return `${refused} The other keys could not be read, so this may be your own key, or the last one that can manage keys.${stream}`;
+    return `${refused} The other keys could not be read, so this may be your own key, or the last one that can manage keys.`;
   }
-  return `${refused}${stream}`;
+  return refused;
 }
 
 // ---- permissions ----
@@ -79,7 +78,6 @@ export function revokeText(key, standing) {
 // Where the words of GET /api/permissions say less than the server allows.
 const TRUER = {
   "*": "Everything, also creating and revoking keys",
-  "secrets:read": "List secrets and show their values",
   "secrets:create": "Add secrets and change their values",
   "secrets:*": "All secret permissions, values included",
 };
@@ -175,7 +173,7 @@ export function expiryError(when, now) {
   return time <= now ? "Choose a time in the future. To stop a key now, revoke it." : "";
 }
 
-/** Only what was changed. The server needs a time zone: without one it fails. */
+/** Only what was changed. The server refuses a time without a time zone. */
 export function updateBody(key, { description, when }) {
   const body = {};
   if (description !== (key.description || "")) body.description = description;

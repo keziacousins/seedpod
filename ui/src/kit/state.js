@@ -38,6 +38,7 @@ const TONES = {
     succeeded: "ok",
     failed: "fail",
     cancelled: "idle",
+    unknown: "warn", // only in the restore history: the cluster was lost during the restore
   },
   // A snapshot has no status in the API: one in the list is ready. The others are for the run that makes it.
   snapshot: { ready: "ok", "in-progress": "busy", failed: "fail" },

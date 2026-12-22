@@ -104,13 +104,11 @@ export function serviceRows(preset, profile) {
 export const BRANCH_NOTE =
   "Seedpod uses the images of this branch, unless the profile sets another. A service with none gets an image from the profile's fallback branches.";
 
-/** The address the server asks for when a tag is held. It puts no organisation in front of the repository. */
-export function imageNote(repository, tag) {
-  const unsure = repository.includes("/")
-    ? ""
-    : " That address has no organisation name, so an image of your own organisation is not found there.";
-  return `Seedpod asks for ghcr.io/${repository}:${tag}.${unsure}`;
-}
+/** The image the server asks for when a tag is held. A repository without an owner is one of the organisation's. */
+export const imageNote = (repository, tag) =>
+  repository.includes("/")
+    ? `Seedpod asks for ghcr.io/${repository}:${tag}.`
+    : `Seedpod asks for ${repository}:${tag} of your organisation on ghcr.io.`;
 
 /**
  * Which services get a tag field, and which typed or stored tags the profile has no service for. A service with an
@@ -234,7 +232,7 @@ export function deployTarget(preset, branch, clusters) {
   return coming ? { kind: "second", cluster: coming } : { kind: "new" };
 }
 
-const REJECTED = "If an image cannot be found, the deployment is rejected, but a new cluster is still created.";
+const REJECTED = "If an image cannot be found, nothing is created.";
 
 export function targetText(target, branch, held) {
   if (target.kind === "reuse") {
@@ -276,7 +274,7 @@ function restoreBody(values, snapshot, chosen) {
       },
     };
   }
-  // Without a list the server restores every database, also one that it has no command for.
+  // Without a list the server restores every database, and refuses when it has no command for one.
   const all = chosen.length === (snapshot?.services || []).length;
   return { restore_from_snapshot: values.snapshot, ...(!all && { services: chosen }) };
 }
@@ -300,7 +298,7 @@ export const snapshotLabel = (snapshot) =>
  */
 export function deployOutcome(result) {
   if (result.status === "manifest_resolution_failed" && !result.cluster_id) {
-    return { failure: "Nothing was made. The deployment profile could not be loaded." };
+    return { failure: `Nothing was made. ${sentence(result.message)}` };
   }
   return { id: result.deployment_id };
 }

@@ -525,11 +525,24 @@ class SnapshotRestoreSpec(BaseModel):
     actually attaches a resolved ``SnapshotRestoreSpec`` to some ``Wave.restore``
     in its output list — see ``Wave``'s own docstring below for why that must
     NOT be the same ``Wave`` object as the one carrying the persistence-service
-    ``docs``."""
+    ``docs``.
+
+    ``key_environment`` (DR-0068) is the environment of the API key that asked for
+    the restore. ``DeploymentService`` writes it; the request cannot. "Latest" is
+    resolved in the run, long after the request, so the key's scope has to travel
+    with the criteria. ``None`` means an audit stored before DR-0068:
+    ``deploy.restore_snapshot`` then admits only the target cluster's own
+    environment."""
 
     restore_from_snapshot: str | None = None
     restore_from_latest: RestoreFromLatest | None = None
     services: list[str] | None = None
+    key_environment: str | None = None
+
+    @property
+    def asks_for_data(self) -> bool:
+        """``False`` when neither mode is set, which restores nothing."""
+        return bool(self.restore_from_snapshot) or self.restore_from_latest is not None
 
 
 # ---------------------------------------------------------------------------

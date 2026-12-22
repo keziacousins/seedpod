@@ -8,11 +8,7 @@ import { imageNote } from "./model.js";
 
 /** Why there is no list to choose from, or "". */
 function tagProblem({ data, error }) {
-  if (error) {
-    // The server answers a registry that refuses or fails with a plain 500, which has no text of its own.
-    const why = error.status === 500 ? "the registry refused or did not answer." : sentence(error.message);
-    return `Tags could not be read: ${why} Type a tag.`;
-  }
+  if (error) return `Tags could not be read: ${sentence(error.message)} Type a tag.`;
   if (data && !data.tags.length) return "The registry lists no tags for this. Type a tag.";
   return "";
 }

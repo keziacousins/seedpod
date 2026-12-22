@@ -176,7 +176,7 @@ test.describe("create", () => {
     await expect(form(page).locator("datalist option[value='1.4.0']")).toBeAttached();
     expect(requests("GET /api/registry/tags/exampleco-api?limit=50")).toBe(1);
     await field(form(page), tagLabel("api")).fill("1.4.0");
-    await expect(form(page).getByText("Seedpod asks for ghcr.io/exampleco-api:1.4.0. That address has no organisation name")).toBeVisible();
+    await expect(form(page).getByText("Seedpod asks for exampleco-api:1.4.0 of your organisation on ghcr.io.")).toBeVisible();
     await expectOneFilledButton(page);
     await expectAxeClean(page);
 
@@ -249,7 +249,7 @@ test.describe("create", () => {
 test.describe("tags the registry cannot list", () => {
   const cases = [
     [{ status: 503, detail: "GHCR service not available -- GITHUB_TOKEN is not configured" }, "GITHUB_TOKEN is not configured. Type a tag."],
-    [500, "the registry refused or did not answer."],
+    [{ status: 502, detail: "ghcr.list_tags: auth failed (401)" }, "Tags could not be read: ghcr.list_tags: auth failed (401). Type a tag."],
     [{ status: 403, detail: "No permission" }, "Tags could not be read: No permission. Type a tag."],
   ];
   for (const [fail, text] of cases) {
@@ -437,8 +437,8 @@ test.describe("deploy", () => {
   test("to a new cluster: says the cost, sends the fields, and opens the deployment", async ({ page }) => {
     await openForm(page, "Deploy");
     await expect(form(page)).toContainText("Seedpod creates a new cluster. It can cost money");
-    await expect(form(page)).toContainText("a new cluster is still created");
-    await expect(form(page)).toContainText("This preset holds keycloak at 26.0. Seedpod asks for ghcr.io/keycloak:26.0.");
+    await expect(form(page)).toContainText("If an image cannot be found, nothing is created.");
+    await expect(form(page)).toContainText("This preset holds keycloak at 26.0.");
     await expect(form(page)).toContainText("Held tags are not checked.");
     await expect(field(form(page), "Branch")).toHaveValue("main");
     await expect(field(form(page), "Time to live, in hours")).toHaveValue("8");
@@ -518,11 +518,11 @@ test.describe("deploy", () => {
 
   test("opens a rejected deployment, and stays when nothing was made", async ({ page }) => {
     await open(page, "/presets/1");
-    let answer = { status: "manifest_resolution_failed", deployment_id: "x", cluster_id: null };
+    let answer = { status: "manifest_resolution_failed", deployment_id: "x", cluster_id: null, message: "no image for api" };
     await page.route("**/api/presets/1/deploy", (route) => route.fulfill({ json: answer }));
     await press(page, "Deploy");
     await press(form(page), "Deploy");
-    await expect(form(page).getByRole("alert")).toContainText("Nothing was made.");
+    await expect(form(page).getByRole("alert")).toContainText("Nothing was made. no image for api.");
     answer = { ...answer, deployment_id: "e91a5c3d", cluster_id: "c7e1f0a2" };
     await press(form(page), "Deploy");
     await expect(page).toHaveURL(/\/deployments\/e91a5c3d$/);
@@ -607,7 +607,7 @@ test.describe("deploy", () => {
     await expect(form(page)).toContainText("If this deploys to a running cluster: Tables that are in the snapshot");
   });
 
-  test("does not offer a database that has no restore command, and then names the others", async ({ page }) => {
+  test("does not choose a database that needs a restore command, and then names the others", async ({ page }) => {
     const databases = ["postgres", "cache"].map((name) => ({
       service_name: name,
       persistence_type: name === "cache" ? "redis" : name,
@@ -619,7 +619,7 @@ test.describe("deploy", () => {
     await openForm(page, "Deploy");
     await field(form(page), "Start with data from a snapshot").check();
     await field(form(page), "Which snapshot").selectOption("r1");
-    await expect(field(form(page), "cache")).toBeDisabled();
+    await expect(form(page)).toContainText("Needs a restore command in the profile");
     await expect(field(form(page), "cache")).not.toBeChecked();
     const body = sent(page, "POST");
     await press(form(page), "Deploy");

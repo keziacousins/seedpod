@@ -203,9 +203,9 @@ test.describe("add", () => {
     await submit(page);
     await expect(form(page)).toContainText("Give the secret a name.");
     await expect(form(page)).toContainText("Give a value.");
-    await fill(page, "a/b", "typed-secret");
+    await fill(page, "..", "typed-secret");
     await submit(page);
-    await expect(form(page)).toContainText('Do not use "/"');
+    await expect(form(page)).toContainText('Do not use "." or ".." alone.');
     await fill(page, "  NEW_TOKEN ", "typed-secret");
     await page.keyboard.press("Escape");
     await expect(form(page)).toBeVisible(); // K2: it has changes
@@ -319,12 +319,25 @@ test.describe("change and delete", () => {
     await expect(panel(page, "NOPE")).toContainText("There is no secret with this name in staging.");
     await expect(action(page, "Delete")).toHaveCount(0);
     const token = await page.evaluate(() => localStorage.getItem("auth_token"));
-    await page.request.post("/api/secrets", { data: { environment: "staging", key_name: "a/b", value: "v" }, headers: { Authorization: `Bearer ${token}` } });
-    await page.goto("/secrets/staging/a%2Fb");
-    await expect(panel(page, "a/b")).toContainText("This secret cannot be shown or deleted here");
+    await page.request.post("/api/secrets", { data: { environment: "staging", key_name: "..", value: "v" }, headers: { Authorization: `Bearer ${token}` } });
+    await page.goto("/secrets?show=staging");
+    await link(page, "..").click();
+    await expect(panel(page, "..")).toContainText("This secret cannot be shown or deleted here");
     await expect(action(page, "Show")).toHaveCount(0);
     await expect(action(page, "Delete")).toHaveCount(0);
     await expect(action(page, "Change value")).toBeVisible();
+  });
+
+  test('a secret with a "/" in its name can be shown and deleted', async ({ page }) => {
+    await open(page, "/secrets?show=staging");
+    const token = await page.evaluate(() => localStorage.getItem("auth_token"));
+    await page.request.post("/api/secrets", { data: { environment: "staging", key_name: "a/b", value: VALUE }, headers: { Authorization: `Bearer ${token}` } });
+    await page.goto("/secrets/staging/a%2Fb");
+    await action(page, "Show").click();
+    await expect(shown(page, "a/b")).toHaveValue(VALUE);
+    await action(page, "Delete").click();
+    await action(page, "Delete secret").click();
+    await expect(notice(page)).toContainText("Deleted a/b.");
   });
 
   test("L9 and K2: at 901 px, and Escape closes the panel", async ({ page }) => {

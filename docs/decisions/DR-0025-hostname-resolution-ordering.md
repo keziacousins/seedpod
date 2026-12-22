@@ -4,7 +4,7 @@ type: decision
 status: active
 created: 2026-08-04
 updated: 2026-08-04
-amended-by: DR-0025 Erratum E1 (self, 2026-08-04); DR-0025 Erratum E2 (self, 2026-08-06)
+amended-by: DR-0025 Erratum E1 (self, 2026-08-04); DR-0025 Erratum E2 (self, 2026-08-06); DR-0067
 ---
 
 # DR-0025: post-provision hostnames — fail loudly now, re-resolve in the deploy verbs

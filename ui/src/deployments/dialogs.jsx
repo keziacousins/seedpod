@@ -1,6 +1,7 @@
 import { route as go } from "preact-router";
 import { ConfirmDialog } from "../kit/index.js";
 import { apiClient } from "../lib/api-client.js";
+import { sentence } from "../lib/format.js";
 import { useSend } from "../lib/useSend.js";
 import { useNotify } from "../shell/context.js";
 import { Overlay } from "../shell/Shell.jsx";
@@ -10,14 +11,14 @@ const post = (deployment, action) =>
   apiClient.post(`/api/deployments/${encodeURIComponent(deployment.deployment_id)}/${action}`);
 
 /**
- * The answer to a retrigger can say that nothing was made: no rule matched, or the profile could not be loaded. The ID
+ * The answer to a retrigger can say that nothing was made: no rule matched, or an image was not found. The ID
  * in it then belongs to no deployment, so this is shown in the dialog instead.
  */
 async function retrigger(deployment) {
   const result = await post(deployment, "retrigger");
   if (result.status === "no_action") throw new Error(`Nothing was started. ${result.message}`);
   if (result.status === "manifest_resolution_failed" && !result.cluster_id) {
-    throw new Error("Nothing was started. The deployment profile could not be loaded.");
+    throw new Error(`Nothing was started. ${sentence(result.message)}`);
   }
   return result;
 }

@@ -35,13 +35,13 @@ export function chooseEnvironment({ show, open, environments }) {
 /** The groups of the list: the environments that the server names. Without that list, the one that is shown. */
 export const environmentGroups = (environments, chosen) => environments || (chosen ? [{ name: chosen }] : []);
 
-/** The API can only reach a secret by name in the path of a URL, where a "/" ends the name. */
-export const unreachable = (name) => name.includes("/") || name === "." || name === "..";
+/** The API reaches a secret by its name in a URL, and a browser takes "." and ".." out of one. */
+export const unreachable = (name) => name === "." || name === "..";
 
 export function nameError(name) {
   if (!name) return "Give the secret a name.";
   if (name.length > 255) return "Use at most 255 characters.";
-  if (unreachable(name)) return 'Do not use "/", or "." or ".." alone. Seedpod could not show or delete the secret.';
+  if (unreachable(name)) return 'Do not use "." or ".." alone. Seedpod could not show or delete the secret.';
   return "";
 }
 

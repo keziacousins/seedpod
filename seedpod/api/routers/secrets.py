@@ -29,6 +29,8 @@ secrets.py`` (``list_secrets`` :64, ``create_secret`` :103, ``reveal_secret`` :1
 - DR-0054: every route checks the key's environment against the secret's. Before
   it, ``?environment=`` or a path segment let a ``staging`` key reveal a
   ``production`` secret.
+- ``{key_name:path}``: a name may hold a ``/``, and the server decodes ``%2F`` before
+  it matches a route, so a plain ``{key_name}`` never matched such a secret.
 """
 
 from __future__ import annotations
@@ -106,7 +108,7 @@ async def create_secret(
     return {"environment": body.environment, "key_name": body.key_name, "status": "created"}
 
 
-@router.get("/{environment}/{key_name}/reveal")
+@router.get("/{environment}/{key_name:path}/reveal")
 async def reveal_secret(
     environment: str,
     key_name: str,
@@ -124,7 +126,7 @@ async def reveal_secret(
     return {"environment": environment, "key_name": key_name, "value": value}
 
 
-@router.delete("/{environment}/{key_name}")
+@router.delete("/{environment}/{key_name:path}")
 async def delete_secret(
     environment: str,
     key_name: str,

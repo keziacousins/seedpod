@@ -144,7 +144,7 @@ def _add_keys(subparsers: argparse._SubParsersAction) -> None:
     p = actions.add_parser("patch", help="update an API key's description/expiry")
     p.add_argument("key_id", type=int)
     p.add_argument("--description")
-    p.add_argument("--expires-at", help="ISO-8601 timestamp")
+    p.add_argument("--expires-at", help="ISO-8601 time with a zone, e.g. 2027-01-31T00:00:00Z")
     p.set_defaults(func=_keys_patch)
 
     p = actions.add_parser("delete", help="revoke an API key")

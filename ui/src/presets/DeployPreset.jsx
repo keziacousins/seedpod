@@ -18,7 +18,6 @@ import {
   deployTarget,
   deployValues,
   findProfile,
-  imageNote,
   isDirty,
   list,
   providerOf,
@@ -40,16 +39,11 @@ const ON_RUNS = {
 const LOST =
   "Tables that are in the snapshot are deleted and made again from it, so what is in them now is lost. Other tables stay. Take a snapshot of the cluster first if you may need that data.";
 
-/** The held tags of the preset, and the addresses that the server asks for. */
-function heldText(preset, profile) {
+/** The held tags of the preset. */
+function heldText(preset) {
   const tags = Object.entries(tagsOf(preset.service_overrides));
   if (!tags.length) return "";
-  const held = `This preset holds ${list(tags.map(([name, tag]) => `${name} at ${tag}`))}.`;
-  const unsure = tags.flatMap(([name, tag]) => {
-    const service = profile?.services.find((item) => item.name === name);
-    return service && !service.repository.includes("/") ? [imageNote(service.repository, tag)] : [];
-  });
-  return [held, ...unsure].join(" ");
+  return `This preset holds ${list(tags.map(([name, tag]) => `${name} at ${tag}`))}.`;
 }
 
 /** The data to start with: one snapshot, or the newest that matches when the deployment runs. */
@@ -66,7 +60,7 @@ function Restore({ values, set, errors, snapshots, chosenServices, reuse, mayOve
         onChange={set("restore")}
         hint={
           values.restore
-            ? "The deployment fails if the profile lacks a database that is in the snapshot. It also fails if the profile has no database."
+            ? "The deployment fails if the profile lacks a database that is in the snapshot. It also fails if the profile has no database, or if a database that is restored has no restore command."
             : undefined
         }
       />
@@ -133,7 +127,7 @@ function Restore({ values, set, errors, snapshots, chosenServices, reuse, mayOve
                 value={values.maxAge}
                 onChange={set("maxAge")}
                 error={errors.maxAge}
-                hint="This can be a snapshot of any profile or environment. If none matches, the deployment goes on without data."
+                hint="This can be a snapshot of any profile, from any environment that your key can use. If none matches, the deployment goes on without data."
               />
             </>
           )}
@@ -292,7 +286,7 @@ export function DeployPreset({ preset, data, onClose, onDone }) {
         placeholder={preset.default_branch || "main"}
         value={values.branch}
         onChange={set("branch")}
-        hint={[BRANCH_NOTE, heldText(preset, profile)].filter(Boolean).join(" ")}
+        hint={[BRANCH_NOTE, heldText(preset)].filter(Boolean).join(" ")}
       />
       <SelectField
         label="Provider"

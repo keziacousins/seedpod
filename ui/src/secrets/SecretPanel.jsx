@@ -64,7 +64,7 @@ export function SecretPanel({ environment, name, back, reload }) {
               <Banner
                 tone="warn"
                 title="This secret cannot be shown or deleted here"
-                text='Its name cannot be part of an address of the API, because of "/" or because it is only dots.'
+                text="Its name cannot be part of an address of the API, because it is only dots."
               />
             )}
             <Facts
