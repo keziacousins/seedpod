@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 import { ConfirmDialog, FormPanel, TextArea, TextField } from "../../kit/index.js";
 import { apiClient } from "../../lib/api-client.js";
 import { Overlay } from "../../shell/Shell.jsx";
-import { EXTEND_HOURS, destroyQuery, destroyText, extendNote } from "./rows.js";
+import { EXTEND_HOURS, destroyBlocked, destroyQuery, destroyText, extendNote, rehabilitateBlocked, rehabilitateText } from "./rows.js";
 
 /** Sends one change. `error` is the API's own text; the dialog stays open with it. */
 function useSend(done) {
@@ -77,6 +77,7 @@ export function SnapshotForm({ cluster, onClose, onDone }) {
 
 export function DestroyDialog({ cluster, onClose, onDone }) {
   const [snapshot, setSnapshot] = useState(false);
+  const blocked = destroyBlocked(cluster);
   const { busy, error, send } = useSend(() =>
     onDone(snapshot ? `Taking a snapshot of ${cluster.slug}, then destroying it.` : `Destroying ${cluster.slug}.`),
   );
@@ -87,10 +88,11 @@ export function DestroyDialog({ cluster, onClose, onDone }) {
         text={destroyText(cluster)}
         confirmLabel={snapshot ? "Snapshot, then destroy" : "Destroy cluster"}
         busyLabel="Destroying"
+        confirmDisabled={blocked}
         destructive
         busy={busy}
         error={error}
-        tick={{
+        tick={!blocked && {
           label: "Take a snapshot first",
           detail: "Keeps the databases, so you can restore them. If the snapshot fails, the cluster is still destroyed.",
           checked: snapshot,
@@ -129,15 +131,16 @@ export function ExtendDialog({ cluster, now, onClose, onDone }) {
   );
 }
 
-export function RehabilitateDialog({ cluster, onClose, onDone }) {
+export function RehabilitateDialog({ cluster, now, onClose, onDone }) {
   const { busy, error, send } = useSend(() => onDone(`Rehabilitated ${cluster.slug}.`));
   return (
     <Overlay>
       <ConfirmDialog
         title={`Rehabilitate ${cluster.slug}?`}
-        text="This marks the cluster as active again. Its machines must still be running and reachable."
+        text={rehabilitateText(cluster, Math.max(now, Date.now()))}
         confirmLabel="Rehabilitate"
         busyLabel="Rehabilitating"
+        confirmDisabled={rehabilitateBlocked(cluster, Math.max(now, Date.now()))}
         busy={busy}
         error={error}
         onConfirm={() => send(() => apiClient.post(`${path(cluster)}/rehabilitate`))}

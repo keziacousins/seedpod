@@ -1,8 +1,8 @@
 import { Banner, Button, DataTable, Facts, Gauges, Section, useSlow } from "../../kit/index.js";
 import { useMetrics } from "../../hooks/useMetrics.js";
 import { PRESSURE_LIMITS, hasFigures, metricsUrl } from "../../lib/metrics.js";
-import { machineUsage, metricsNotes, staleNote, timeLeft } from "../data.js";
-import { costText, currentDeployment, formatWhen, needsAttention, podRows, usageDetails } from "./rows.js";
+import { formatWhen, machineUsage, metricsNotes, staleNote, timeLeft } from "../data.js";
+import { costText, currentDeployment, needsAttention, podRows, usageDetails } from "./rows.js";
 
 const USAGE = [
   { key: "cpu", label: "CPU" },
@@ -38,40 +38,43 @@ function Usage({ metrics, now }) {
   const entry = metrics.data?.clusters?.[0];
   const figures = machineUsage(entry, metrics.data, metrics.loading);
   const details = usageDetails(entry);
+  const notes = metricsNotes(metrics, now);
+  if (entry && !hasFigures(entry.current) && entry.sampled_at) notes.push(`Last tried ${formatWhen(entry.sampled_at)}.`);
+  return (
+    <Section title="Usage, last hour">
+      {metrics.loading ? (
+        <Loading />
+      ) : (
+        <Gauges
+          items={USAGE.map(({ key, label, limits }) => ({
+            label: key === "pressure" ? "Memory pressure" : label,
+            ...figures[key],
+            limits,
+            detail: details[key],
+          }))}
+        />
+      )}
+      {notes.map((text) => (
+        <p key={text} class="sp-intro">
+          {text}
+        </p>
+      ))}
+    </Section>
+  );
+}
+
+function Nodes({ metrics }) {
+  const entry = metrics.data?.clusters?.[0];
   const nodes = (entry?.nodes || []).map((node) => ({
     id: node.name,
     name: node.name,
     ...machineUsage(node, metrics.data, false),
   }));
-  const notes = metricsNotes(metrics, now);
-  if (entry && !hasFigures(entry.current) && entry.sampled_at) notes.push(`Last tried ${formatWhen(entry.sampled_at)}.`);
+  if (!nodes.length) return null;
   return (
-    <>
-      <Section title="Usage, last hour">
-        {metrics.loading ? (
-          <Loading />
-        ) : (
-          <Gauges
-            items={USAGE.map(({ key, label, limits }) => ({
-              label: key === "pressure" ? "Memory pressure" : label,
-              ...figures[key],
-              limits,
-              detail: details[key],
-            }))}
-          />
-        )}
-        {notes.map((text) => (
-          <p key={text} class="sp-intro">
-            {text}
-          </p>
-        ))}
-      </Section>
-      {nodes.length > 0 && (
-        <Section title="Nodes">
-          <DataTable label="Nodes" columns={NODE_COLUMNS} rows={nodes} embed />
-        </Section>
-      )}
-    </>
+    <Section title="Nodes">
+      <DataTable label="Nodes" columns={NODE_COLUMNS} rows={nodes} embed />
+    </Section>
   );
 }
 
@@ -180,8 +183,9 @@ export function Overview({ id, cluster, pods, deployments, links, now, refreshEr
           knows it.
         </p>
       )}
-      <Usage metrics={metrics} now={now} />
+      {!gone && <Usage metrics={metrics} now={now} />}
       <Attention cluster={cluster} pods={pods} metrics={metrics} links={links} id={id} />
+      <Nodes metrics={metrics} />
       {current && <Current deployment={current} links={links} id={id} />}
     </>
   );

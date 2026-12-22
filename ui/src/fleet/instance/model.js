@@ -1,14 +1,8 @@
 /** What the instance panel and the create form work out. No requests and no clock in here. */
 import { formatDuration, parseUTC } from "../../lib/time-utils.js";
+import { formatWhen } from "../data.js";
 
 const HOUR = 3600;
-
-/** "22 Dec 2026, 14:05", in the browser's own zone. */
-export function formatExact(iso) {
-  const date = parseUTC(iso);
-  if (!date) return "";
-  return date.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-}
 
 export const gib = (memory_mb) => `${Math.round((memory_mb / 1024) * 10) / 10} GB`;
 export const price = (hourly) => (hourly === null || hourly === undefined ? "" : `$${hourly}/h`);
@@ -31,10 +25,10 @@ export function renewal({ lease_seconds, expires_at, hard_expires_at }, now) {
 /** The text of the renew dialog (F3). */
 export function renewText(instance, now) {
   const { kind, ends, atLimit } = renewal(instance, now);
-  const at = (ms) => formatExact(new Date(ms).toISOString());
+  const at = (ms) => formatWhen(new Date(ms).toISOString());
   const left = (ms) => formatDuration(Math.floor((ms - now) / 60000) * 60);
   const lease = formatDuration(instance.lease_seconds);
-  const limit = formatExact(instance.hard_expires_at);
+  const limit = formatWhen(instance.hard_expires_at);
   const start = `Seedpod destroys ${instance.slug} when its lease ends.`;
   if (kind === "over") return `${start} The lease ended at ${at(ends)}, so it cannot be renewed.`;
   if (kind === "nothing") {

@@ -35,11 +35,13 @@ function LoadError({ error, hasRows }) {
 /**
  * Every list is this table (C2).
  *
- * `columns`: `{key, label, kind: name|usage|text|mono|link|tags, width, sortValue, render, limits, wrap}`; the first is the
- * name. `wrap` shows a long text in full, on more lines. `groups`: `{id, label, test, columns, pending}`; the first is chosen at the start. `pending` is for a group whose
- * rows are read only when it is chosen: until they are here it has no count, and shows "Loading". The sort, the filter
- * text and the group are `{sort: {key, dir: "asc"|"desc"}, filter, group}`, kept here unless `view` and `onViewChange`
- * are given. `notes` are sentences under the list, about something that is missing in it.
+ * `columns`: `{key, label, kind: name|usage|text|mono|link|tags, width, sortValue, render, limits, wrap}`; the first is
+ * the name. `wrap` shows a long text in full, on more lines. `groups`: `{id, label, test, columns, pending, unknown}`;
+ * the first is chosen at the start. `pending` is for a group whose rows are read only when it is chosen: until they are
+ * here it has no count, and shows "Loading". `unknown` is for one whose rows did not all come: it has no count, and never
+ * says it is empty. The sort, the filter text and the group are `{sort: {key, dir: "asc"|"desc"}, filter, group}`, kept
+ * here unless `view` and `onViewChange` are given. `notes` are sentences under the list, about something that is missing
+ * in it.
  *
  * `cover` says how much of a list still shows beside a panel: all of it, the names, or the state marks (L2, L3).
  * `embed` is a short table inside an overview, with no filter bar and no scroll area of its own.
@@ -89,12 +91,13 @@ export function DataTable({
   const hasRows = rows.length > 0;
   const known = hasRows || (!loading && !error);
   const pending = Boolean(group?.pending);
+  const unknown = Boolean(group?.unknown);
   const slow = useSlow(pending ? !error : Boolean(loading) && !hasRows);
 
   let note = null;
   if (slow) note = "Loading";
   else if (known && !loading && !pending && !sorted.length) {
-    note = filter.trim() && hasRows ? `Nothing matches "${filter}".` : emptyText;
+    note = filter.trim() && hasRows ? `Nothing matches "${filter}".` : unknown ? null : emptyText;
   }
 
   const keyOf = typeof rowKey === "function" ? rowKey : (row) => row[rowKey];
@@ -139,7 +142,7 @@ export function DataTable({
               options={groups.map((option) => ({
                 id: option.id,
                 label: option.label,
-                count: known && !option.pending
+                count: known && !option.pending && !option.unknown
                   ? rows.filter((row) => option.test(row) && matches(row, option.columns || columns, filter)).length
                   : undefined,
               }))}
@@ -149,6 +152,7 @@ export function DataTable({
             <span class="sp-table-count sp-num">
               {known &&
                 !pending &&
+                !(unknown && !inGroup.length) &&
                 (sorted.length === inGroup.length
                   ? `${inGroup.length} ${inGroup.length === 1 ? "row" : "rows"}`
                   : `${sorted.length} of ${inGroup.length}`)}

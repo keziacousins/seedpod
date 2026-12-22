@@ -3,9 +3,9 @@ import { useMetrics } from "../../hooks/useMetrics.js";
 import { Banner, Button, Facts, Gauges, Section, useSlow } from "../../kit/index.js";
 import { NO_SWAP, PRESSURE_LIMITS, formatLoad, formatUsedOfTotal, metricsUrl, num } from "../../lib/metrics.js";
 import { formatDuration } from "../../lib/time-utils.js";
-import { metricsNotes, timeLeft } from "../data.js";
+import { formatWhen, metricsNotes, timeLeft } from "../data.js";
 import { useMinute } from "../useMinute.js";
-import { failureTitle, formatExact, price, sizeText } from "./model.js";
+import { failureTitle, price, sizeText } from "./model.js";
 
 function factsOf(instance, now) {
   const over = ["destroying", "destroyed"].includes(instance.status);
@@ -24,11 +24,11 @@ function factsOf(instance, now) {
     { label: "Owner", value: instance.owner_key_id === null ? "" : `Key ${instance.owner_key_id}` },
     { label: "Environment", value: instance.environment },
     { label: "Lease length", value: formatDuration(instance.lease_seconds) },
-    { label: "Lease ends", value: formatExact(instance.expires_at) },
-    { label: "Hard limit ends", value: formatExact(instance.hard_expires_at) },
-    { label: "Created", value: formatExact(instance.created_at) },
-    { label: "Updated", value: formatExact(instance.updated_at) },
-    instance.destroyed_at && { label: "Destroyed", value: formatExact(instance.destroyed_at) },
+    { label: "Lease ends", value: formatWhen(instance.expires_at) },
+    { label: "Hard limit ends", value: formatWhen(instance.hard_expires_at) },
+    { label: "Created", value: formatWhen(instance.created_at) },
+    { label: "Updated", value: formatWhen(instance.updated_at) },
+    instance.destroyed_at && { label: "Destroyed", value: formatWhen(instance.destroyed_at) },
     { label: "ID", value: instance.id, mono: true, copy: true },
   ].filter(Boolean);
 }
@@ -58,7 +58,7 @@ function Usage({ instance }) {
   const slow = useSlow(metrics.loading);
   const entry = metrics.data?.instances[0];
   const notes = metricsNotes(metrics, Math.max(now, metrics.lastOkAt || 0));
-  if (entry && !entry.current && entry.sampled_at) notes.push(`The last try to read them was at ${formatExact(entry.sampled_at)}.`);
+  if (entry && !entry.current && entry.sampled_at) notes.push(`The last try to read them was at ${formatWhen(entry.sampled_at)}.`);
   return (
     <Section title="Usage, last hour">
       {slow && <p class="sp-intro">Loading</p>}

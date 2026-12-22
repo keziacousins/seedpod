@@ -63,6 +63,15 @@ test.describe("the list", () => {
     await expect(panel(page, "dev-stack")).toBeVisible();
   });
 
+  test("S5: clusters that did not load are not counted as none", async ({ page }) => {
+    await openApp(page, "/fleet?show=clusters", { before: { fail: { "/api/clusters": { status: 500, detail: "Broken" } } } });
+    await expect(page.getByRole("alert")).toContainText("Could not load the clusters");
+    await expect(page.getByRole("button", { name: "Clusters", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "All", exact: true })).toBeVisible();
+    await expect(page.getByText("There are no clusters.")).toHaveCount(0);
+    await expect(page.getByText("0 rows")).toHaveCount(0);
+  });
+
   test("a key that may see one kind only sees that kind", async ({ page }) => {
     await openApp(page, "/fleet", { before: { fail: { "/api/instances": { status: 403, detail: "No permission: instances:read" } } } });
     await expect(row(page, "dev-stack")).toBeVisible();

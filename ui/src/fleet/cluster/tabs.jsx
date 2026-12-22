@@ -14,7 +14,7 @@ const failed = (resource, what) =>
 const unreachable = (what) => `${what} can only be read from an active cluster.`;
 
 const POD_COLUMNS = [
-  named("Pod"),
+  named("Pod", 200),
   column("state", "Status", 142),
   column("ready", "Ready", 60),
   column("restarts", "Restarts", 76),
@@ -90,7 +90,7 @@ export function DeploymentsTab({ deployments, now, view, onViewChange }) {
 const eventColumns = (links, id) => [
   named("Reason", 200),
   column("type", "Type", 80),
-  column("object", "Object", 260, {
+  column("object", "Object", 218, {
     render: (row) =>
       row.pod ? (
         <a class="sp-table-link sp-clip" href={links.pod(id, row.pod.namespace, row.pod.name)} title={row.object}>
@@ -102,7 +102,7 @@ const eventColumns = (links, id) => [
         </div>
       ),
   }),
-  column("message", "Message", 360, { wrap: true }),
+  column("message", "Message", 330, { wrap: true }),
   column("count", "Count", 66),
   column("when", "Last seen", 96, { sortValue: (row) => row.whenAt }),
 ];

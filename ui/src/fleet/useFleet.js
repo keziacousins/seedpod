@@ -39,8 +39,15 @@ export function useFleet({ destroyed = false } = {}) {
   const { error, notes } = listProblems(parts);
   const reload = () => Promise.all([clusters.reload(), instances.reload(), gone.reload()]);
 
+  // What did not come is not "none" (S5). A kind this key may not see is missing only in its own group.
+  const missing = ({ error: failure, data }) => Boolean(failure) && !data;
+  const lost = [clusters, instances].some((part) => missing(part) && part.error.status !== 403);
+  const both = missing(clusters) && missing(instances);
+  const unknown = { clusters: missing(clusters), instances: missing(instances), all: lost || both, attention: lost || both };
+
   return {
     rows,
+    unknown,
     loading,
     error,
     notes: loading ? [] : [...notes, ...metricsNotes(metrics, Date.now())],

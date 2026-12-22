@@ -10,11 +10,14 @@ import {
   destroyText,
   eventRows,
   extendNote,
-  formatWhen,
+  rehabilitateBlocked,
+  rehabilitateText,
+  destroyBlocked,
   podRows,
   restoreRows,
   usageDetails,
 } from "./rows.js";
+import { formatWhen } from "../data.js";
 
 const NOW = Date.parse("2026-12-22T09:00:00+00:00");
 const at = (minutes) => new Date(NOW + minutes * 60000).toISOString().replace("Z", "+00:00");
@@ -26,7 +29,7 @@ describe("actionsFor", () => {
     ["new", []],
     ["provisioning", ["extend"]],
     ["active", ["snapshot", "extend", "destroy"]],
-    ["destroy-scheduled", ["destroy"]],
+    ["destroy-scheduled", []],
     ["destroying", []],
     ["destroyed", ["rehabilitate"]],
     ["destroy-failed", ["destroy", "rehabilitate"]],
@@ -55,6 +58,20 @@ test("destroy: force for a discovered cluster only, and the snapshot when ticked
     "This deletes the cluster, its 3 nodes and all their data. You cannot undo it.",
   );
   expect(destroyText({ origin: "discovered", node_count: 1 })).toContain("Seedpod did not create this cluster");
+});
+
+test("a production cluster is not destroyed from here, and the text says how it can be", () => {
+  const live = { origin: "managed", environment: "production", slug: "prod-main", node_count: 3 };
+  expect(destroyBlocked(live)).toBe(true);
+  expect(destroyText(live)).toContain("seedpodctl clusters destroy prod-main --force");
+  expect(destroyBlocked({ ...live, environment: "ephemeral" })).toBe(false);
+});
+
+test("a cluster whose time ran out is not rehabilitated: the server would destroy it at once", () => {
+  expect(rehabilitateBlocked(cluster("destroy-failed", { expires_at: at(-1) }), NOW)).toBe(true);
+  expect(rehabilitateText(cluster("destroy-failed", { expires_at: at(-1) }), NOW)).toContain("would destroy it again at once");
+  expect(rehabilitateBlocked(cluster("failed"), NOW)).toBe(false);
+  expect(rehabilitateBlocked(cluster("failed", { expires_at: null }), NOW)).toBe(false);
 });
 
 test("cost and usage words leave out what the API does not send", () => {

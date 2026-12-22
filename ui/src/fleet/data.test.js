@@ -104,6 +104,10 @@ describe("finding a row from the URL", () => {
   it("links to a gone cluster by its id, because its slug may be another's by now", () => {
     expect(rows.map(urlId)).toEqual(["old", "web", "web"]);
   });
+  it("links by id when a failed cluster and a live one share a slug", () => {
+    const two = [rows[1].record, { ...rows[1].record, id: "failed-one", status: "failed" }];
+    expect(fleetRows({ clusters: two, metrics: {}, now: NOW }).map(urlId)).toEqual(["new", "failed-one"]);
+  });
   it("adds only the clusters that are gone to the list", () => {
     expect(goneClusters([old, live, { id: "x", status: "active" }], [live]).map(({ id }) => id)).toEqual(["old"]);
   });

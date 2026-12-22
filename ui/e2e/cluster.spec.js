@@ -59,7 +59,7 @@ test.describe("overview", () => {
     await expect(rows(page)).toHaveCount(2);
     expect(requests("GET /api/clusters/dev-stack/pods")).toBe(0);
     expect(requests("GET /api/clusters/dev-stack/events")).toBe(0);
-    expect(requests("GET /api/snapshots/clusters/dev-stack/restore-history")).toBe(0);
+    expect(requests("GET /api/snapshots/clusters/c7e1f0a2/restore-history")).toBe(0);
   });
 
   test("a failed cluster says why, and leads to the history", async ({ page }) => {
@@ -183,7 +183,7 @@ test.describe("tabs", () => {
 
   test("restores that may not be read say so", async ({ page }) => {
     await openApp(page, "/clusters/dev-stack/history", {
-      before: { fail: { "/api/snapshots/clusters/dev-stack/restore-history": { status: 403, detail: "No permission: snapshots:read" } } },
+      before: { fail: { "/api/snapshots/clusters/c7e1f0a2/restore-history": { status: 403, detail: "No permission: snapshots:read" } } },
     });
     await expect(rows(page)).toHaveCount(2);
     await panel(page).getByRole("button", { name: /^Snapshot restores/ }).click();
@@ -247,7 +247,7 @@ test.describe("live", () => {
     const requests = watchRequests(page);
     const control = await openApp(page, "/clusters/dev-stack/history");
     await expect(rows(page)).toHaveCount(2);
-    const restores = "GET /api/snapshots/clusters/dev-stack/restore-history";
+    const restores = "GET /api/snapshots/clusters/c7e1f0a2/restore-history";
     await control({ send: { type: "snapshot_restore_completed", data: { cluster_id: "c7e1f0a2" } } });
     await expect.poll(() => requests(restores)).toBe(2);
     await control({ send: { type: "deployment_status_changed", data: { cluster_id: "c7e1f0a2" } } });
@@ -346,6 +346,24 @@ test.describe("actions", () => {
     await button(ask, "Snapshot, then destroy").click();
     expect((await sent).url()).toMatch(/\/api\/clusters\/c7e1f0a2\?force=true&snapshot_before_destroy=true$/);
     await expect(notice(page, "Taking a snapshot of dev-stack, then destroying it.")).toBeVisible();
+  });
+
+  test("does not offer what the server refuses or undoes: production, and time that ran out", async ({ page }) => {
+    await openApp(page, "/clusters/dev-stack", { before: change("dev-stack", { environment: "production" }) });
+    await button(panel(page), "Destroy").click();
+    const ask = dialog(page, "Destroy dev-stack?");
+    await expect(ask).toContainText("seedpodctl clusters destroy dev-stack --force");
+    await expect(button(ask, "Destroy cluster")).toBeDisabled();
+    await expect(ask.getByRole("checkbox")).toHaveCount(0);
+  });
+
+  test("a cluster whose time ran out cannot be rehabilitated", async ({ page }) => {
+    const past = new Date(Date.now() - 3600000).toISOString();
+    await openApp(page, "/clusters/dev-stack", { before: change("dev-stack", { status: "destroy-failed", expires_at: past }) });
+    await button(panel(page), "Rehabilitate").click();
+    const ask = dialog(page, "Rehabilitate dev-stack?");
+    await expect(ask).toContainText("would destroy it again at once");
+    await expect(button(ask, "Rehabilitate")).toBeDisabled();
   });
 
   test("rehabilitate: an error, then active again", async ({ page }) => {

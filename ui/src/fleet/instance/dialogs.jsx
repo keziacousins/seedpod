@@ -3,8 +3,9 @@ import { ConfirmDialog } from "../../kit/index.js";
 import { apiClient } from "../../lib/api-client.js";
 import { useNotify } from "../../shell/context.js";
 import { Overlay } from "../../shell/Shell.jsx";
+import { formatWhen } from "../data.js";
 import { useMinute } from "../useMinute.js";
-import { formatExact, renewText, renewal } from "./model.js";
+import { renewText, renewal } from "./model.js";
 
 /** Sends one request, however often the button is pressed. A failure stays in the dialog, in the API's words (F4). */
 function useSend(request, done) {
@@ -35,7 +36,7 @@ export function RenewDialog({ instance, onClose, onDone }) {
     (renewed) => {
       onClose();
       onDone();
-      notify(`Renewed the lease of ${instance.slug}. It ends at ${formatExact(renewed.expires_at)}.`);
+      notify(`Renewed the lease of ${instance.slug}. It ends at ${formatWhen(renewed.expires_at)}.`);
     },
   );
   const at = Math.max(minute, Date.now());

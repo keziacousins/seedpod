@@ -2,6 +2,7 @@ import { route as go } from "preact-router";
 import { useEffect, useState } from "preact/hooks";
 import { Banner, Button, Panel, stateOf, useSlow } from "../../kit/index.js";
 import { useResource } from "../useResource.js";
+import { useSettled } from "../useSettled.js";
 import { DestroyDialog, RenewDialog } from "./dialogs.jsx";
 import { History } from "./History.jsx";
 import { Overview } from "./Overview.jsx";
@@ -27,6 +28,7 @@ export function InstancePanel({ id, tab, onName, row, links, reload }) {
   });
   const instance = resource.data || row?.record;
   const [asking, setAsking] = useState(null); // "renew" or "destroy"
+  useSettled(instance?.status);
   const slow = useSlow(!instance && resource.loading);
   useEffect(() => {
     if (instance) onName(instance.slug);

@@ -347,7 +347,9 @@ const ROUTES = {
 
   "GET /api/snapshots": (world) => ok({ snapshots: world.snapshots }),
   "POST /api/snapshots": (world, _, __, body) => ({ status: 201, body: createSnapshot(world, body) }),
-  "GET /api/snapshots/clusters/:id/restore-history": (world, { id }) => ok({ restore_history: restoreHistory(world, id) }),
+  "GET /api/snapshots/clusters/:id/restore-history": (world, { id }) => 
+    // As in the server, the name of a cluster finds nothing here: only its ID does.
+    ok({ restore_history: world.clusters.some((row) => row.id === id) ? restoreHistory(world, id) : [] }),
   "GET /api/snapshots/:id": (world, { id }) => found(world.snapshots, id),
 
   "GET /api/instances": (world) => ok({ instances: world.instances }),

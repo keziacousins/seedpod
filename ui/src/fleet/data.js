@@ -32,6 +32,14 @@ export function timeLeft(iso, now, never = "Never") {
   return { left: formatLeft(minutes), leftMinutes: minutes, leftTone: minutes < SOON ? "warn" : undefined };
 }
 
+/** "20 Dec 2026, 09:25", in the time of the browser. */
+export function formatWhen(iso) {
+  const date = parseUTC(iso);
+  if (!date) return "";
+  const day = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return `${day}, ${date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+}
+
 /** How long ago, in its largest unit: "5h ago". */
 export function formatAgo(iso, now) {
   const minutes = minutesLeft(iso, now);
@@ -137,7 +145,10 @@ export function fleetRows({ clusters = [], instances = [], metrics, now }) {
   return [
     ...clusters.map((record) => clusterRow(record, ofClusters.get(record.id), metrics, now)),
     ...instances.map((record) => instanceRow(record, ofInstances.get(record.id), metrics, now)),
-  ].map((row) => ({ ...row, attention: attention(row) }));
+  ].map((row, _, rows) => {
+    const slugShared = rows.some((other) => other !== row && !other.gone && other.kind === row.kind && other.slug === row.slug);
+    return { ...row, attention: attention(row), slugShared };
+  });
 }
 
 /** The clusters in `all` (the answer with destroyed ones) that `live` does not have. */
@@ -152,8 +163,8 @@ export function findRow(rows, kind, idOrSlug) {
   return named.find((row) => row.id === idOrSlug) || named.find((row) => !row.gone) || named[0];
 }
 
-/** What to put in the URL: the name people know, or the id where the name may mean another cluster by now. */
-export const urlId = (row) => (row.kind === "cluster" && row.gone ? row.id : row.slug);
+/** What to put in the URL: the name people know, or the id where the name may mean another cluster. */
+export const urlId = (row) => (row.slugShared || (row.kind === "cluster" && row.gone) ? row.id : row.slug);
 
 /** A sentence from the API as the end of ours, with one full stop. */
 export const sentence = (text) => `${String(text).replace(/[.\s]+$/, "")}.`;

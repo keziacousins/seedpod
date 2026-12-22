@@ -2,34 +2,25 @@
 import { stateOf } from "../../kit/state.js";
 import { formatBytes, formatMillicores, formatUsedOfTotal, num } from "../../lib/metrics.js";
 import { parseUTC } from "../../lib/time-utils.js";
-import { formatAgo, formatLeft, minutesLeft } from "../data.js";
+import { formatAgo, formatLeft, formatWhen, minutesLeft } from "../data.js";
 import { splitPodName } from "../pod-name.js";
-
-/** "20 Dec 2026, 09:25", in the time of the browser. */
-export function formatWhen(iso) {
-  const date = parseUTC(iso);
-  if (!date) return "";
-  const day = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-  return `${day}, ${date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
-}
 
 const when = (iso) => ({ when: formatWhen(iso), whenAt: parseUTC(iso)?.getTime() ?? null });
 
-const NO_EXTEND = ["destroying", "destroyed", "zombie", "unmanaged"];
+const DESTROYABLE = ["active", "failed", "destroy-failed"];
 const EXTENDABLE = ["active", "provisioning"];
 const REHABILITATABLE = ["destroyed", "destroy-failed", "zombie", "failed"];
 
 /**
  * Which buttons the header has. A button is there when the old page allowed the action and the server does not always
  * refuse it: it takes no extension outside active and provisioning, none for production or a cluster with no end, and
- * no destroy of one that is still being made.
+ * no destroy of one that is still being made. It ignores a second destroy while one is scheduled.
  */
 export function actionsFor({ status, expires_at, environment }) {
-  const gone = NO_EXTEND.includes(status);
   return {
     snapshot: status === "active",
     extend: EXTENDABLE.includes(status) && Boolean(expires_at) && environment !== "production",
-    destroy: !gone && !["new", "provisioning"].includes(status),
+    destroy: DESTROYABLE.includes(status),
     rehabilitate: REHABILITATABLE.includes(status),
   };
 }
@@ -52,10 +43,34 @@ export function destroyQuery({ origin }, snapshot) {
   return text ? `?${text}` : "";
 }
 
-export function destroyText({ origin, node_count }) {
+/**
+ * The server destroys a managed production cluster only with force. The page does not send that by itself: it is a
+ * guard, and no answer to a dialog.
+ */
+export const destroyBlocked = ({ origin, environment }) => origin !== "discovered" && environment === "production";
+
+export function destroyText(cluster) {
+  const { origin, node_count, slug } = cluster;
+  if (destroyBlocked(cluster)) {
+    return `This is a production cluster, and Seedpod destroys it only when it is forced. You cannot do that here. Use the command line: seedpodctl clusters destroy ${slug} --force`;
+  }
   const nodes = node_count > 1 ? `its ${node_count} nodes` : node_count === 1 ? "its node" : "its machines";
   const lost = `This deletes the cluster, ${nodes} and all their data. You cannot undo it.`;
   return origin === "discovered" ? `Seedpod did not create this cluster, so it forces the destroy. ${lost}` : lost;
+}
+
+/** Rehabilitating keeps the old end, so Seedpod would destroy a cluster whose time ran out again at once. */
+export const rehabilitateBlocked = ({ expires_at }, now) => (minutesLeft(expires_at, now) ?? 1) <= 0;
+
+export function rehabilitateText(cluster, now) {
+  if (rehabilitateBlocked(cluster, now)) {
+    return `The time of this cluster ran out at ${formatWhen(cluster.expires_at)}. Seedpod would destroy it again at once, so it cannot be rehabilitated.`;
+  }
+  const checked =
+    cluster.status === "failed"
+      ? "Seedpod first checks that it can reach the cluster."
+      : "Seedpod does not check that its machines still run, so make sure of that first.";
+  return `This marks the cluster as active again. ${checked}`;
 }
 
 export function costText({ cost_per_hour, total_cost }) {

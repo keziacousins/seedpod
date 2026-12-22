@@ -1,6 +1,6 @@
 import { DataTable, stateOf } from "../../kit/index.js";
 import { useResource } from "../useResource.js";
-import { formatExact } from "./model.js";
+import { formatWhen } from "../data.js";
 
 const COLUMNS = [
   { key: "name", label: "State", kind: "name", width: 260 },
@@ -23,7 +23,7 @@ function rowsOf(audit) {
         from: entry.from_state ? stateOf("instance", entry.from_state).label : "",
         event: entry.event,
         actor: entry.actor,
-        when: formatExact(entry.created_at),
+        when: formatWhen(entry.created_at),
         at: entry.created_at,
       };
     })

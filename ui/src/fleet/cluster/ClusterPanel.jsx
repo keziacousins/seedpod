@@ -6,6 +6,7 @@ import { clusterState } from "../data.js";
 import { CLUSTER_TABS } from "../routes.js";
 import { useMinute } from "../useMinute.js";
 import { useResource } from "../useResource.js";
+import { useSettled } from "../useSettled.js";
 import { DestroyDialog, ExtendDialog, RehabilitateDialog, SnapshotForm } from "./dialogs.jsx";
 import { Loading, Overview } from "./Overview.jsx";
 import { actionsFor, countOf } from "./rows.js";
@@ -44,7 +45,8 @@ export function ClusterPanel({ id, tab, pod, covered, row, links, onName, reload
   const deployments = useResource(cluster ? `${url}/deployments` : null, events("cluster_state_changed", "deployment_status_changed"));
   const audit = useResource(cluster ? `${url}/audit` : null, events("cluster_state_changed", "deployment_status_changed"));
   const restores = useResource(
-    cluster && open("history") ? `/api/snapshots/clusters/${encodeURIComponent(id)}/restore-history` : null,
+    // This address takes only the ID, not the name.
+    cluster && open("history") ? `/api/snapshots/clusters/${encodeURIComponent(cluster.id)}/restore-history` : null,
     events("cluster_state_changed", "workflow_progress", "snapshot_restore_completed"),
   );
 
@@ -65,6 +67,7 @@ export function ClusterPanel({ id, tab, pod, covered, row, links, onName, reload
 
   const now = useMinute();
   const notify = useNotify();
+  useSettled(cluster?.status);
   const [doing, setDoing] = useState(null);
   const done = (message) => {
     setDoing(null);
