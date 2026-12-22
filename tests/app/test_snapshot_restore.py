@@ -37,7 +37,12 @@ from pathlib import Path
 import pytest
 
 from seedpod.app.services.snapshot_service import SnapshotService
-from seedpod.data.repositories import ClusterRow, SnapshotRepository, SnapshotRow
+from seedpod.data.repositories import (
+    ClusterRow,
+    DeploymentAuditRepository,
+    SnapshotRepository,
+    SnapshotRow,
+)
 from seedpod.providers.contract import SubprocessResult
 from seedpod.providers.kubectl import KubectlConfig, KubectlProvider
 from tests.conformance.fake_kubectl import FakeKubectlBackend, FakeKubectlTransport
@@ -154,6 +159,7 @@ async def _build(tmp_path, uow, repos, crypto, clock, snapshot_repo, *, dump_nam
         snapshots=snapshot_repo, repos=repos, deployments=repos.deployments, crypto=crypto,
         kubectl_provider=KubectlProvider(KubectlConfig(), transport), uow=uow, clock=clock,
         id_gen=lambda: SNAPSHOT_ID, config_dir=tmp_path, storage_dir=tmp_path / "snapshots",
+        deployment_audits=DeploymentAuditRepository(crypto),
     )
     return service, transport
 

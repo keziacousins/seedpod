@@ -140,6 +140,7 @@ from pydantic import BaseModel, SecretStr
 from seedpod.app.services.snapshot_service import (
     SnapshotIncompatible,
     SnapshotNotFound,
+    SnapshotNotRestorable,
     SnapshotService,
 )
 from seedpod.core.clock import Clock
@@ -214,8 +215,9 @@ class DeployRestoreSnapshot(Step[RestoreSnapshotParams, EmptyOutput]):
                 # currently does anything.
                 run_migrations=False,
                 actor="system:deploy",
+                run_id=str(ctx.run_id),  # this run holds the cluster, so it is not in its own way (DR-0066)
             )
-        except SnapshotIncompatible:
+        except (SnapshotIncompatible, SnapshotNotRestorable):
             # DR-0030 fix 2: ``SnapshotIncompatible`` IS already a
             # ``PermanentError`` (``seedpod/app/services/snapshot_service.py``'s
             # own class definition) -- an explicit pass-through here, not a
@@ -225,7 +227,8 @@ class DeployRestoreSnapshot(Step[RestoreSnapshotParams, EmptyOutput]):
             # ``FAIL`` immediately) -- a snapshot whose services have no
             # persistence counterpart on the target profile can never
             # succeed no matter how many of this step's ~180s of retry
-            # attempts it burns.
+            # attempts it burns. ``SnapshotNotRestorable`` (DR-0066) likewise:
+            # no attempt will find a command that nobody wrote.
             raise
         except SnapshotNotFound as exc:
             # A stale/typo'd explicit id, or a cluster_id with no matching

@@ -5,7 +5,7 @@ const STATUSES = {
   cluster: "new provisioning active destroy-scheduled destroying destroyed destroy-failed failed zombie unmanaged",
   instance: "new provisioning active failed destroying destroyed destroy-failed zombie",
   deployment: "new pending deploying active failed superseded cancelled rejected destroyed",
-  workflow: "pending running blocked compensating succeeded failed cancelled",
+  workflow: "pending running blocked compensating succeeded failed cancelled unknown",
 };
 const KNOWN = Object.entries(STATUSES).flatMap(([kind, list]) => list.split(" ").map((status) => [kind, status]));
 
@@ -25,6 +25,7 @@ describe("stateOf (S1, S2)", () => {
     ["deployment", "superseded", "idle"],
     ["workflow", "running", "busy"],
     ["workflow", "compensating", "warn"],
+    ["workflow", "unknown", "warn"],
     ["snapshot", "ready", "ok"],
     ["pod", "Running", "ok"],
     ["pod", "Completed", "ok"],

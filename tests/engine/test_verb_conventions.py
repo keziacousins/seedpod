@@ -173,7 +173,7 @@ def registry(tmp_path) -> StepRegistry:
     kubectl_provider = KubectlProvider(KubectlConfig(), TrackedSubprocessRunner(SubprocessManager()), clock=clock)
     snapshots = SnapshotService(
         SnapshotRepository(), repos, repos.deployments, crypto, kubectl_provider, uow, clock,
-        lambda: "snapshot-id", tmp_path, tmp_path / "snapshots",
+        lambda: "snapshot-id", tmp_path, tmp_path / "snapshots", DeploymentAuditRepository(crypto),
     )
     return _build_step_registry(
         uow=uow,

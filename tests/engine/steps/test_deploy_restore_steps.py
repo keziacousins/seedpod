@@ -79,10 +79,10 @@ class _FakeSnapshots:
         ]
         return sorted(matched, key=lambda s: s.created_at, reverse=True)
 
-    async def restore(self, snapshot_id: str, *, cluster_id: str, services, run_migrations: bool, actor: str):
+    async def restore(self, snapshot_id: str, *, cluster_id: str, services, run_migrations: bool, actor: str, run_id: str):
         self.restore_calls.append(
             {"snapshot_id": snapshot_id, "cluster_id": cluster_id, "services": services,
-             "run_migrations": run_migrations, "actor": actor}
+             "run_migrations": run_migrations, "actor": actor, "run_id": run_id}
         )
         if self._restore_error is not None:
             raise self._restore_error
@@ -124,14 +124,13 @@ async def test_explicit_restore_from_snapshot_calls_restore_with_that_id():
     step = DeployRestoreSnapshot(snapshots=snapshots, clock=FrozenClock(NOW))
     spec = SnapshotRestoreSpec(restore_from_snapshot="snap-explicit-1")
 
-    await step.execute(
-        RestoreSnapshotParams(kubeconfig=_KUBECONFIG, spec=spec), make_step_context(cluster_id="c-explicit")
-    )
+    ctx = make_step_context(cluster_id="c-explicit")
+    await step.execute(RestoreSnapshotParams(kubeconfig=_KUBECONFIG, spec=spec), ctx)
 
     assert snapshots.list_calls == []  # explicit id needs no lookup (DR-0028 decision 3)
     assert snapshots.restore_calls == [
         {"snapshot_id": "snap-explicit-1", "cluster_id": "c-explicit", "services": None,
-         "run_migrations": False, "actor": "system:deploy"}
+         "run_migrations": False, "actor": "system:deploy", "run_id": str(ctx.run_id)}
     ]
 
 
