@@ -18,7 +18,6 @@ import {
   deployTarget,
   deployValues,
   findProfile,
-  imageNote,
   isDirty,
   list,
   providerOf,
@@ -40,16 +39,11 @@ const ON_RUNS = {
 const LOST =
   "Tables that are in the snapshot are deleted and made again from it, so what is in them now is lost. Other tables stay. Take a snapshot of the cluster first if you may need that data.";
 
-/** The held tags of the preset, and the addresses that the server asks for. */
-function heldText(preset, profile) {
+/** The held tags of the preset. */
+function heldText(preset) {
   const tags = Object.entries(tagsOf(preset.service_overrides));
   if (!tags.length) return "";
-  const held = `This preset holds ${list(tags.map(([name, tag]) => `${name} at ${tag}`))}.`;
-  const unsure = tags.flatMap(([name, tag]) => {
-    const service = profile?.services.find((item) => item.name === name);
-    return service && !service.repository.includes("/") ? [imageNote(service.repository, tag)] : [];
-  });
-  return [held, ...unsure].join(" ");
+  return `This preset holds ${list(tags.map(([name, tag]) => `${name} at ${tag}`))}.`;
 }
 
 /** The data to start with: one snapshot, or the newest that matches when the deployment runs. */
@@ -292,7 +286,7 @@ export function DeployPreset({ preset, data, onClose, onDone }) {
         placeholder={preset.default_branch || "main"}
         value={values.branch}
         onChange={set("branch")}
-        hint={[BRANCH_NOTE, heldText(preset, profile)].filter(Boolean).join(" ")}
+        hint={[BRANCH_NOTE, heldText(preset)].filter(Boolean).join(" ")}
       />
       <SelectField
         label="Provider"

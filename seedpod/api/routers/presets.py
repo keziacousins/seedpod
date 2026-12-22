@@ -29,10 +29,10 @@ presets.py`` (``create_preset`` :121, ``list_presets`` :186, ``update_preset``
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from seedpod.api.auth import check_permission, require_permission
 from seedpod.api.deps import get_app
@@ -69,13 +69,19 @@ def _no_naming_strategy(value: dict[str, Any] | None) -> dict[str, Any] | None:
     return value
 
 
+PresetName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+# The most a cluster takes (`core/cluster_spec.py`). 0 means "none of its own": `null` in a PUT
+# means "no change", so 0 is how the UI clears it.
+DefaultTtlHours = Annotated[int, Field(ge=0, le=8760)]
+
+
 class PresetCreateRequest(BaseModel):
-    name: str = Field(..., min_length=1, max_length=100)
+    name: PresetName
     description: str | None = None
     profile_name: str
     service_overrides: dict[str, dict[str, str]] | None = None
     default_branch: str | None = None
-    default_ttl_hours: int | None = None
+    default_ttl_hours: DefaultTtlHours | None = None
     default_provider: str | None = None  # DR-0046: the provider this preset pins
     # DR-0038 decision 2: accepted only as `null`. v2 derives every cluster slug
     # deterministically (`_slugify`), so a stored naming_strategy did nothing but
@@ -87,12 +93,12 @@ class PresetCreateRequest(BaseModel):
 
 
 class PresetUpdateRequest(BaseModel):
-    name: str | None = None
+    name: PresetName | None = None
     description: str | None = None
     profile_name: str | None = None
     service_overrides: dict[str, dict[str, str]] | None = None
     default_branch: str | None = None
-    default_ttl_hours: int | None = None
+    default_ttl_hours: DefaultTtlHours | None = None
     default_provider: str | None = None  # DR-0046
     naming_strategy: dict[str, Any] | None = None
 
@@ -115,7 +121,7 @@ class DeployFromPresetRequest(BaseModel):
     branch: str | None = None
     service_overrides: dict[str, dict[str, str]] | None = None
     provider_override: str | None = None
-    ttl_hours: float | None = None
+    ttl_hours: float | None = Field(default=None, ge=0, le=8760, allow_inf_nan=False)
     cluster_name: str | None = None
     data_initialization: DataInitialization | None = None
 
