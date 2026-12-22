@@ -437,6 +437,13 @@ describe("loading and errors", () => {
     expect(screen.getByText("These rows are 5m old.")).toBeTruthy();
   });
 
+  it("K3: focus on Try again goes to the filter when the error goes, not to the page", () => {
+    const view = render(table({ error }));
+    screen.getByRole("button", { name: "Try again" }).focus();
+    view.rerender(table({}));
+    expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+  });
+
   it("W2: says less than a minute, not seconds", () => {
     render(table({ error: { ...error, asOf: Date.now() - 20000 } }));
     expect(screen.getByText("These rows are less than a minute old.")).toBeTruthy();

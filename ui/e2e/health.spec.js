@@ -35,6 +35,7 @@ test("marks stopped parts and given-up work", async ({ page }) => {
   });
   await openApp(page, "/health");
   await expect(row(page, "Work queue")).toContainText("Stopped");
+  await expect(row(page, "Live updates")).toContainText("Connected, but the work queue sends no changes.");
   await expect(row(page, "Given-up work")).toContainText("gave up on 1 request");
   await expect(row(page, "Timers")).toContainText("they go on costing money");
   await expect(row(page, "Reconciler")).toContainText("No pass yet.");
@@ -49,8 +50,10 @@ test("E4: says that the request failed, keeps the last answer as old, and recove
   await expect(row(page, "API")).toContainText("Failing");
   await expect(row(page, "Work queue")).toContainText("As of ");
   await control({ fail: { [`GET ${URL}`]: null } });
-  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByRole("button", { name: "Try again" }).focus();
+  await page.keyboard.press("Enter");
   await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByLabel("Filter components")).toBeFocused(); // K3
   await expect(row(page, "Work queue")).not.toContainText("As of ");
 });
 

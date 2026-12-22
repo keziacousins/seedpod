@@ -36,7 +36,8 @@ describe("the rows of the health", () => {
     expect(found.dead).toMatchObject({ tone: "warn", state: "Needs attention" });
     expect(found.dead.detail).toContain("2 requests");
     expect(found.timers.tone).toBe("fail");
-    expect(found.reconciler).toMatchObject({ tone: "warn", detail: "Machines that are lost or left over are not noticed. No pass yet." });
+    expect(found.reconciler).toMatchObject({ tone: "warn", state: "Stopped" });
+    expect(found.reconciler.detail).toContain("SEEDPOD_BACKGROUND_TASKS");
     expect(found.live).toMatchObject({ tone: "warn", state: "Reconnecting" });
   });
 
@@ -44,6 +45,22 @@ describe("the rows of the health", () => {
     expect(rows(answer({ timers: { running: true, next_fire_at: "2026-12-22T11:50:00+00:00" } })).timers).toMatchObject({ tone: "warn", state: "Late" });
     expect(rows(answer({ timers: { running: true, next_fire_at: "2026-12-22T11:59:30+00:00" } })).timers.tone).toBe("ok");
     expect(rows(answer({ timers: { running: true, next_fire_at: null } })).timers.detail).toBe("Nothing is scheduled.");
+  });
+
+  it("calls a reconciler late after 30 minutes without a pass, by the server's clock", () => {
+    const at = (last_sync) => rows(answer({ reconciler: { running: true, last_sync } })).reconciler;
+    expect(at("2026-12-22T11:30:00+00:00")).toMatchObject({ tone: "ok", state: "Running" });
+    expect(at("2026-12-22T11:29:00+00:00")).toMatchObject({ tone: "warn", state: "Late" });
+    expect(at("2026-12-20T12:00:00+00:00").detail).toContain("Last pass 2d ago.");
+  });
+
+  it("does not say that pages change when the work queue is stopped", () => {
+    const stopped = answer({ executor: { running: false, pending_outbox: 0, dead_outbox: 0 } });
+    expect(rows(stopped).live).toMatchObject({ tone: "warn", state: "Connected", detail: "Connected, but the work queue sends no changes." });
+  });
+
+  it("says that a key may not get live updates", () => {
+    expect(rows(answer(), {}, "denied").live).toMatchObject({ tone: "warn", state: "Not allowed", detail: "This key may not get live updates. Reload a page to see changes." });
   });
 
   it("keeps the last answer, without its marks, when a request fails", () => {

@@ -22,8 +22,8 @@ async function open(page, path = "/activity", options) {
 test("E3, L1, C5: says what it is, and starts empty", async ({ page }) => {
   await open(page);
   await expect(page.getByText("No events yet. They show here as they happen.")).toBeVisible();
-  await expect(notes(page)).toContainText("not a stored history");
-  await expect(notes(page)).toContainText("A key for one environment gets the changes of that environment only.");
+  await expect(notes(page)).toContainText("Live events of this tab only.");
+  await expect(notes(page)).toContainText("A key for one environment also gets the workflow steps");
   await expectNoPageScroll(page);
   await expectOneFilledButton(page);
 });
@@ -70,6 +70,27 @@ test("C2, L8: leaves out the noisy types until asked, with groups, filter and so
   await page.reload();
   await expect(page.getByLabel("Filter events")).toHaveValue("workflow_progress");
   await expect(group(page, "All")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a long name ends in an ellipsis, and the title has it whole with the ID", async ({ page }) => {
+  const long = "a-preview-cluster-with-a-very-long-name-indeed";
+  const control = await open(page, "/activity", { before: { change: { clusters: { "dev-stack": { slug: long } } } } });
+  await control({ send: change(DEV, "provisioning", "active") });
+  const link = rowOf(page, "cluster_state_changed").getByRole("link", { name: long }).last();
+  await expect(link).toHaveAttribute("title", `${long}, ${DEV}`);
+  expect(await link.evaluate((el) => [getComputedStyle(el).textOverflow, el.scrollWidth > el.clientWidth])).toEqual(["ellipsis", true]);
+});
+
+test("a pause stays while another page is open", async ({ page }) => {
+  const control = await open(page);
+  await page.getByRole("button", { name: "Pause" }).click();
+  await page.getByRole("link", { name: "Health" }).click();
+  await control({ send: change(DEV, "provisioning", "active") });
+  await page.getByRole("link", { name: "Activity" }).click();
+  await expect(notes(page)).toContainText("Paused. 1 event waiting.");
+  await expect(table(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Resume" }).click();
+  await expect(table(page)).toHaveCount(1);
 });
 
 test("pause keeps the rows and counts what waits, and clear empties", async ({ page }) => {
@@ -154,8 +175,9 @@ test("says when older events were dropped, and stays usable", async ({ page }) =
 
 test("says when the names cannot be read", async ({ page }) => {
   const control = await openApp(page, "/activity", { before: { fail: { "GET /api/clusters": { status: 403, detail: "No" } } } });
-  await expect(notes(page)).toContainText("The names of clusters could not be read, so IDs are shown.");
+  await expect(notes(page)).not.toContainText("could not be read"); // no ID is on screen yet
   await control({ send: change(DEV, "provisioning", "active") });
+  await expect(notes(page)).toContainText("The names of clusters could not be read, so IDs are shown.");
   await expect(rowOf(page, "Cluster is active").getByRole("link", { name: DEV })).toBeVisible();
 });
 
