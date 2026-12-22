@@ -1,0 +1,255 @@
+/* Reset. `:where` adds no weight, so any single `.sp-` class wins over it. */
+.sp {
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink);
+  background: var(--ground);
+  -webkit-font-smoothing: antialiased;
+}
+:where(.sp),
+:where(.sp) * {
+  box-sizing: border-box;
+}
+:where(.sp) :where(h1, h2, h3, h4, p, dl, dd, pre, fieldset) {
+  margin: 0;
+}
+:where(.sp) :where(h1, h2, h3, h4) {
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: 600;
+}
+:where(.sp) :where(b, strong) {
+  font-weight: 600;
+}
+:where(.sp) :where(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+:where(.sp) :where(button) {
+  cursor: pointer;
+}
+:where(.sp) :where(a) {
+  color: var(--link);
+  text-decoration: none;
+}
+:where(.sp) :where(a:hover) {
+  text-decoration: underline;
+}
+:where(.sp) :where(input[type="radio"], input[type="checkbox"]) {
+  accent-color: var(--link);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+}
+:where(.sp) :focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: -2px;
+}
+/* A layer takes focus itself so that a screen reader reads its name. It needs no ring. */
+.sp [data-sp-layer]:focus-visible {
+  outline: none;
+}
+
+/* Text */
+.sp-title {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+}
+.sp-mono {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+.sp-num {
+  font-variant-numeric: tabular-nums;
+}
+.sp-clip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* For screen readers only */
+.sp-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Tones, for marks, lines and words. A usage figure takes one only when it is warn or fail, or has no data. */
+.sp-t-ok { color: var(--ok); }
+.sp-t-busy { color: var(--busy); }
+.sp-t-warn { color: var(--warn); }
+.sp-t-fail { color: var(--fail); }
+.sp-t-idle { color: var(--idle); }
+.sp-t-none { color: var(--ink3); }
+
+/* Put this on anything with the --select background. The palest greys are below 4.5 to 1 there, so they step up. */
+.sp-selected {
+  --ink3: var(--ink2);
+  --idle: var(--ink2);
+}
+
+/* Marks and icons */
+.sp-mark {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: block;
+}
+.sp-icon {
+  flex: none;
+  display: block;
+}
+
+/* Buttons */
+.sp-btn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--r1);
+  border: 1px solid var(--line2);
+  background: transparent;
+  color: var(--ink);
+  font-weight: 500;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+}
+.sp-btn:hover {
+  background: var(--raised);
+  text-decoration: none;
+}
+.sp-btn-primary,
+.sp-btn-primary:hover {
+  background: var(--link);
+  border-color: var(--link);
+  color: var(--on);
+  font-weight: 600;
+}
+.sp-btn-fill,
+.sp-btn-fill:hover {
+  background: var(--fail);
+  border-color: var(--fail);
+  color: var(--on);
+  font-weight: 600;
+}
+/* A ring inside a filled button would not show. */
+.sp-btn-primary:focus-visible,
+.sp-btn-fill:focus-visible {
+  outline-offset: 2px;
+}
+.sp-btn-danger {
+  border-color: var(--fail);
+  color: var(--fail);
+}
+.sp-btn-quiet {
+  border-color: transparent;
+  color: var(--ink2);
+}
+.sp-btn-icon {
+  width: 32px;
+  padding: 0;
+}
+.sp-btn:disabled {
+  background: transparent;
+  border: 1px dashed var(--line2);
+  color: var(--ink3);
+  cursor: not-allowed;
+}
+
+/* The look of a field. Labels, hints and errors are in forms.css. */
+.sp-field {
+  height: 32px;
+  min-width: 0;
+  padding: 0 10px;
+  border-radius: var(--r1);
+  border: 1px solid var(--line2);
+  background: var(--field);
+}
+.sp-field::placeholder {
+  color: var(--ink3);
+  opacity: 1;
+}
+
+/* Segments */
+.sp-seg {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--ground);
+}
+.sp-seg-item {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--ink2);
+  white-space: nowrap;
+}
+.sp-seg-item:hover {
+  color: var(--ink);
+}
+.sp-seg-item[aria-pressed="true"] {
+  background: var(--chosen);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Tags */
+.sp-tag {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: var(--r1);
+  background: var(--raised);
+  color: var(--ink2);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+/* Usage lines */
+.sp-line {
+  display: block;
+  flex: none;
+}
+.sp-line-cell {
+  width: 72px;
+  height: 22px;
+}
+.sp-line-gauge {
+  width: 100%;
+  height: 48px;
+}
+.sp-line-stroke {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.sp-line-area {
+  fill: currentColor;
+  opacity: 0.13;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sp *,
+  .sp *::before,
+  .sp *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

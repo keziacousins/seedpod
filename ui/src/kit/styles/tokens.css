@@ -1,0 +1,63 @@
+/* The design tokens. This is the only file that may hold a colour (S7). Colour means state (S1). */
+.sp {
+  --font: "Atkinson Hyperlegible Next Variable", "Helvetica Neue", Arial, sans-serif;
+  --mono: "Atkinson Hyperlegible Mono Variable", ui-monospace, Menlo, monospace;
+  --row: 44px;
+  --index: 248px;
+  --spine: 44px;
+  --bar: 48px;
+  --r1: 4px;
+  --r2: 8px;
+}
+
+.sp.dark {
+  color-scheme: dark;
+  --ground: #08191f;
+  --surface: #0e242c;
+  --raised: #16323b;
+  --line: #1c3a44;
+  --line2: #34596490;
+  --edge: #4d747f;
+  --ink: #e4eeef;
+  --ink2: #a5bcc1;
+  --ink3: #86a1a7;
+  --link: #7cc0f5;
+  --select: #143f55;
+  --on: #06151b;
+  --field: #08191f;
+  --chosen: #16323b;
+  --ok: #a9c24a;
+  --busy: #5cc9bd;
+  --warn: #f2a451;
+  --fail: #ff8375;
+  --idle: #86a1a7;
+  --shadow: -16px 0 32px rgba(0, 0, 0, 0.38);
+  --shadow-dialog: 0 20px 48px rgba(0, 0, 0, 0.35);
+  --shadow-note: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+.sp.light {
+  color-scheme: light;
+  --ground: #e6edef;
+  --surface: #fbfdfd;
+  --raised: #edf3f4;
+  --line: #d9e3e5;
+  --line2: #bccbcf;
+  --edge: #7b9299;
+  --ink: #0f252c;
+  --ink2: #3f585f;
+  --ink3: #566e75;
+  --link: #0a62a3;
+  --select: #d3e8f6;
+  --on: #ffffff;
+  --field: #ffffff;
+  --chosen: #ffffff;
+  --ok: #5a6e08;
+  --busy: #0a6a61;
+  --warn: #a14e00;
+  --fail: #bd2a1f;
+  --idle: #566e75;
+  --shadow: -16px 0 32px rgba(15, 50, 62, 0.14);
+  --shadow-dialog: 0 20px 48px rgba(0, 0, 0, 0.35);
+  --shadow-note: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
