@@ -11,6 +11,56 @@ updated: 2026-12-22
 Releases follow semver (DR-0060). The public surface is the HTTP API, seedpodctl, and the config
 repository's format. Each entry has a **Config changes** section: start an upgrade there.
 
+## 3.0.0 — 2026-12-22
+
+A new UI, and stricter checks of the rules file, keys and presets. It is a major version because it needs Python
+3.15, refuses some rules files that 2.4.2 loads, and answers some API requests differently.
+
+### Added
+- **A new UI** (DR-0064). Every page has a new design in a light and a dark theme, and lists open in panels to the
+  right. One Fleet list replaces the Clusters, Instances and Metrics pages. Old links redirect.
+- `GET /api/workflows/{run_id}` gives one run with its steps, also those that have not started (DR-0070). A step's
+  input or output value is sent only if its verb lists the field as safe.
+- `GET /api/config/deployment-profiles` has a `broken` map, from the name of a profile that does not load to the
+  reason. One broken file no longer hides the others (DR-0071).
+- The `job_completed` and `job_failed` events have a `status`, which tells a cancelled run from a failed one.
+
+### Changed
+- **Python 3.15 is required** (DR-0041 erratum E5).
+- **Restores** (DR-0068). A deploy or redeploy that restores data needs `snapshots:create`, and a key that admits
+  the environment of the snapshot. `deployments:*` does not include that permission.
+- **Snapshots** (DR-0066). A restore is refused with 400 if a database has no restore command, and with 409 if the
+  cluster is not active or has an active run. A snapshot in use cannot be deleted (409). An empty dump fails the
+  create. A restore whose result is not known has the status `unknown`.
+- **API keys** (DR-0069). The last usable admin key cannot be revoked (409). A key with an empty name, an unknown
+  permission or an expiry that is not positive is refused (422). `config:*` and `events:*` are unknown permissions.
+- **Presets** (DR-0067). A deploy that is rejected because an image is missing creates no cluster. If there is no
+  active cluster, there is also no deployment record: the answer says why. A time limit is 0 to 8760 hours.
+- **Rules** (DR-0071). `global_ephemeral_enabled: false` stops only the updates that match the branch or tag of a
+  `create_ephemeral` rule. A cluster from a rule with no time limit ends after `default_ttl_hours`, or 8 hours.
+- **Event stream** (DR-0072). A key for one environment gets no events of runs in others. A stream ends when its key
+  stops working, or when the reader is 100 events behind.
+- A cluster that is rehabilitated has at least one hour (DR-0065). Before, one that had expired was destroyed again
+  at once.
+
+### Fixed
+- A stop took 30 seconds while a browser tab was open.
+- A held image tag in a preset lost the name of the organisation, so the image was not found.
+- An error of `kubectl apply` could store parts of a manifest. Errors stored before this release do not change.
+- Several bad values gave a 500. They give a 422 or a 400 with the reason.
+- `vite` and `opentelemetry-api` are updated for security.
+
+### Config changes
+- **Install Python 3.15 on the host first.** On a Mac that runs tart VMs, also do the detached Local Network test in
+  `docs/guides/tart-local-dev.md` with that Python.
+- **`config/deployment-rules.yml`: remove `require_approval: true`.** No version read it, so it gave no approval step.
+  3.0.0 does not start with it. 2.4.2 starts without it, so this can be done before the upgrade.
+- 3.0.0 also does not start if two rules have one name, a pattern is not text (write `"1.0"`, not `1.0`), or
+  `default_ttl_hours` is not valid.
+- For a rule whose clusters must have no time limit, write `ttl_hours: 0`.
+- A script that deploys with a restore needs a key with `snapshots:create`.
+- No workflow file changes and no migration runs. To go back to 2.4.2, stop seedpod and install it.
+
 ## 2.4.2 — 2026-12-22
 
 ### Changed
