@@ -11,6 +11,23 @@ updated: 2026-12-22
 Releases follow semver (DR-0060). The public surface is the HTTP API, seedpodctl, and the config
 repository's format. Each entry has a **Config changes** section: start an upgrade there.
 
+## 3.0.1 — 2026-12-22
+
+Changes to the UI after the first look at 3.0.0 on a real deployment.
+
+### Changed
+- In a list, every cell starts on the line of its row's name, and the first column stays in view when the list
+  scrolls sideways.
+- Copy, show and hide are icons.
+- "Needs attention" in Fleet holds what is in a bad state or close to running out of memory. A busy CPU does not count.
+
+### Fixed
+- Copy failed when Seedpod was opened by plain http.
+- A cluster showed a cost of $0. Seedpod does not record the cost of a cluster, so it shows none.
+
+### Config changes
+- None.
+
 ## 3.0.0 — 2026-12-22
 
 A new UI, and stricter checks of the rules file, keys and presets. It is a major version because it needs Python
