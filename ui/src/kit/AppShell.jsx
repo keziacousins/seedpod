@@ -1,8 +1,8 @@
-import { useState } from "preact/hooks";
 import { Button } from "./Button.jsx";
 import { Icon } from "./Icon.jsx";
 import { onPlainClick } from "./link.js";
 import { StateMark } from "./StateMark.jsx";
+import { useSaved } from "./useSaved.js";
 
 const LOGO = [
   "matrix(0.20268 -0.17007 0.17007 0.20268 0 20)",
@@ -71,11 +71,13 @@ function Crumbs({ crumbs }) {
  * The nav, the top bar and the stage. `groups` is a list of groups of `{id, label, icon?, href?, onClick?}`; `current`
  * is the id of the section on screen; `crumbs` is `{label, href?, onClick?}`, the last one being where you are.
  * `live` is "on" or "reconnecting" (E5). Everything that belongs to the whole app is at the bottom of the nav (L7).
+ * Whether the nav is collapsed is remembered in the browser.
  *
  * `overlay` is where forms and dialogs go: over the stage, beside what is in it, and in no scroll area (F1).
  */
 export function AppShell({ groups = [], current, crumbs = [], live = "on", theme, onTheme, onLogout, overlay, children }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [nav, setNav] = useSaved("seedpod_nav", ["open", "collapsed"]);
+  const collapsed = nav === "collapsed";
   const lost = live === "reconnecting";
   const liveText = lost ? "Reconnecting" : "Live";
   return (
@@ -114,7 +116,7 @@ export function AppShell({ groups = [], current, crumbs = [], live = "on", theme
             class="sp-nav-item sp-nav-toggle"
             title={collapsed ? "Expand navigation" : "Collapse navigation"}
             aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
-            onClick={() => setCollapsed(!collapsed)}
+            onClick={() => setNav(collapsed ? "open" : "collapsed")}
           >
             <Icon name={collapsed ? "expand" : "collapse"} />
             <span class="sp-nav-text">Collapse</span>

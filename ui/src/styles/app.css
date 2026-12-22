@@ -1,4 +1,6 @@
-:root {
+/* The pages that are not rebuilt yet. Everything here is for what is inside `.sp-old`, and nothing leaves it: the kit
+   (`src/kit/styles`) has its own classes, which all start with `sp-`. */
+.sp-old {
     /* ========================================
        DESIGN TOKENS - Layer 1: Primitives
        ======================================== */
@@ -93,57 +95,61 @@
     --gray-dark: var(--color-gray-dark);
 }
 
-@media (prefers-color-scheme: dark) {
-    :root {
-        /* ========================================
-           SEMANTIC TOKENS - Dark Mode
-           ======================================== */
+.dark .sp-old {
+    /* ========================================
+       SEMANTIC TOKENS - Dark Mode
+       ======================================== */
 
-        /* Colors - Semantic layer (dark mode overrides) */
-        --color-primary: var(--blue);
-        --color-primary-dark: #1e6fa8;
-        --color-danger: var(--red);
-        --color-danger-dark: #b02626;
-        --color-success: var(--green);
-        --color-warning: var(--yellow);
+    /* Colors - Semantic layer (dark mode overrides) */
+    --color-primary: var(--blue);
+    --color-primary-dark: #1e6fa8;
+    --color-danger: var(--red);
+    --color-danger-dark: #b02626;
+    --color-success: var(--green);
+    --color-warning: var(--yellow);
 
-        /* UI Colors - Dark mode */
-        --color-text: var(--base2);
-        --color-text-muted: var(--base1);
-        --color-text-on-accent: var(--base3); /* Text on bright accent colors */
-        --color-bg: var(--base03);
-        --color-bg-subtle: var(--base02);
-        --color-bg-hover: var(--base02);
-        --color-border: var(--base01);
-        --color-gray: var(--base0);
-        --color-gray-light: var(--base02);
-        --color-gray-dark: var(--base2);
+    /* UI Colors - Dark mode */
+    --color-text: var(--base2);
+    --color-text-muted: var(--base1);
+    --color-text-on-accent: var(--base3); /* Text on bright accent colors */
+    --color-bg: var(--base03);
+    --color-bg-subtle: var(--base02);
+    --color-bg-hover: var(--base02);
+    --color-border: var(--base01);
+    --color-gray: var(--base0);
+    --color-gray-light: var(--base02);
+    --color-gray-dark: var(--base2);
 
-        /* Legacy aliases (for gradual migration) */
-        --primary: var(--color-primary);
-        --primary-dark: var(--color-primary-dark);
-        --danger: var(--color-danger);
-        --danger-dark: var(--color-danger-dark);
-        --success: var(--color-success);
-        --warning: var(--color-warning);
-        --text: var(--color-text);
-        --text-light: var(--color-text-muted);
-        --bg: var(--color-bg);
-        --bg-hover: var(--color-bg-hover);
-        --border: var(--color-border);
-        --gray: var(--color-gray);
-        --gray-light: var(--color-gray-light);
-        --gray-dark: var(--color-gray-dark);
-    }
+    /* Legacy aliases (for gradual migration) */
+    --primary: var(--color-primary);
+    --primary-dark: var(--color-primary-dark);
+    --danger: var(--color-danger);
+    --danger-dark: var(--color-danger-dark);
+    --success: var(--color-success);
+    --warning: var(--color-warning);
+    --text: var(--color-text);
+    --text-light: var(--color-text-muted);
+    --bg: var(--color-bg);
+    --bg-hover: var(--color-bg-hover);
+    --border: var(--color-border);
+    --gray: var(--color-gray);
+    --gray-light: var(--color-gray-light);
+    --gray-dark: var(--color-gray-dark);
 }
 
-* {
+:where(.sp-old) * {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
 }
 
-body {
+.sp-old {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    font-size: 16px;
+    -webkit-font-smoothing: auto;
+    color-scheme: normal;
     font-family:
         -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     color: var(--text);
@@ -151,87 +157,7 @@ body {
     line-height: 1.5;
 }
 
-.app {
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-}
-
-/* Top Navigation */
-.top-nav {
-    background: var(--bg);
-    border-bottom: 1px solid var(--border);
-    padding: 0.75rem 1.5rem;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    position: sticky;
-    top: 0;
-    z-index: 100;
-}
-
-.nav-left,
-.nav-right {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-}
-
-.logo {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-    font-weight: 600;
-    font-size: var(--text-md);
-}
-
-.logo-icon {
-    width: 32px;
-    height: 32px;
-    display: block;
-    margin-right: -10px; /* Trim visual whitespace on right side */
-}
-
-.user-info {
-    color: var(--text-light);
-    font-size: var(--text-sm);
-}
-
-/* Tab Navigation - Top-level routing tabs */
-.tab-nav {
-    background: var(--bg);
-    border-bottom: 1px solid var(--border);
-    padding: 0 1.5rem;
-    display: flex;
-    gap: var(--space-5);
-    position: sticky;
-    top: 57px; /* Height of top-nav (when HUD closed) */
-    z-index: 98;
-    transition: top 0.3s ease-out;
-}
-
 /* When HUD is visible, adjust TabNav position */
-.app.hud-visible .tab-nav {
-    top: 220px; /* top-nav (57px) + HUD actual height (163px) */
-}
-
-.tab-link {
-    padding: 0.5rem 0;
-    color: var(--text-light);
-    text-decoration: none;
-    border-bottom: 2px solid transparent;
-    transition: all 0.2s;
-}
-
-.tab-link:hover {
-    color: var(--text);
-}
-
-.tab-link.active {
-    color: var(--primary);
-    border-bottom-color: var(--primary);
-}
-
 /* Page-level tabs (controlled tabs within a page) */
 .tab-container {
     display: flex;
@@ -280,7 +206,7 @@ body {
 }
 
 /* Buttons */
-button {
+:where(.sp-old) button {
     padding: 0.375rem 0.75rem;
     border-radius: var(--radius-md);
     border: none;
@@ -323,18 +249,7 @@ button {
     background: var(--danger-dark);
 }
 
-.btn-logout {
-    background: transparent;
-    color: var(--text-light);
-    padding: 0.25rem 0.75rem;
-}
-
-.btn-logout:hover {
-    color: var(--text);
-    background: var(--gray-light);
-}
-
-button:disabled {
+:where(.sp-old) button:disabled {
     opacity: 0.5;
     cursor: not-allowed;
 }
@@ -1035,82 +950,6 @@ button:disabled {
    Connection Status Button & Event HUD
    ======================================== */
 
-/* Connection Status Button (clickable) */
-.connection-status-button {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-    background: transparent;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    cursor: pointer;
-    transition: all 0.2s;
-    font-size: var(--text-sm);
-    color: var(--text);
-}
-
-.connection-status-button:hover {
-    background: var(--bg-hover);
-    border-color: var(--primary);
-}
-
-.connection-status-indicator {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    flex-shrink: 0;
-    transition: opacity 0.2s ease-in-out;
-}
-
-.connection-status-indicator.pulse {
-    animation: pulse 0.8s ease-in-out;
-}
-
-@keyframes pulse {
-    0% {
-        background: var(--green);
-    }
-    25% {
-        background: transparent;
-    }
-    50% {
-        background: #ffffff;
-    }
-    75% {
-        background: transparent;
-    }
-    100% {
-        background: var(--green);
-    }
-}
-
-.connection-status-text {
-    white-space: nowrap;
-    font-weight: 600;
-    min-width: 18px;
-    text-align: center;
-}
-
-/* Mini Event HUD Container - handles open/close animation */
-.mini-event-hud-container {
-    max-height: 0;
-    opacity: 0;
-    overflow: hidden;
-    transition:
-        max-height 0.3s ease-out,
-        opacity 0.3s ease-out;
-    position: sticky;
-    top: 57px; /* Height of top-nav */
-    z-index: 99;
-    background: var(--bg);
-}
-
-.mini-event-hud-container.visible {
-    max-height: 200px;
-    opacity: 1;
-}
-
 /* Mini Event HUD */
 .mini-event-hud {
     background: var(--bg);
@@ -1170,6 +1009,10 @@ button:disabled {
     color: var(--text-light);
     font-size: var(--text-sm);
     font-style: italic;
+}
+
+.activity-page .mini-event-hud-events {
+    height: calc(100vh - 240px);
 }
 
 .mini-event-hud-events {
@@ -1661,6 +1504,3 @@ button:disabled {
     font-size: var(--text-base);
 }
 
-.figure-link {
-    color: var(--blue);
-}

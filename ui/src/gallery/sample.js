@@ -192,7 +192,8 @@ function machine(seed, ramGib, cpu, memory, swap, pressure) {
   };
 }
 
-function workload(seed, cpu_millicores, memoryMib, withSeries) {
+/** The figures of a pod or a container. The demo API makes its own with it. */
+export function workload(seed, cpu_millicores, memoryMib, withSeries) {
   const current = { cpu_millicores, memory_bytes: memoryMib * MIB, swap_bytes: 0 };
   return { current, sampled_at: at(-0.1), ...(withSeries && { series: seriesOf(seed, current) }) };
 }
@@ -254,7 +255,7 @@ export const metrics = answer({
 const POD_ROWS = [
   ["api-6d9f7c8b5-x2k4q", "default", "Running", "2/2", 0, 118, 410, "worker-1", "api:2.14.0"],
   ["web-5b7d4c6f9-9zqtl", "default", "Running", "1/1", 0, 24, 96, "worker-2", "web:2.14.0"],
-  ["worker-7f58d9cbb-abc7p", "default", "CrashLoopBackOff", "0/1", 14, 6, 212, "worker-2", "worker:2.14.0"],
+  ["worker-7f58d9cbb-bcd7p", "default", "CrashLoopBackOff", "0/1", 14, 6, 212, "worker-2", "worker:2.14.0"],
   ["scheduler-66c9f7d5b-4hv2m", "default", "Running", "1/1", 1, 9, 140, "worker-1", "worker:2.14.0"],
   ["keycloak-0", "auth", "Running", "1/1", 0, 61, 702, "worker-1", "keycloak:26.0"],
   ["postgres-0", "data", "Running", "1/1", 0, 88, 1240, "cp-1", "postgres:17"],
@@ -397,8 +398,8 @@ const kubeEvent = (minutes, type, reason, kind, name, message, count) => ({
 
 /** GET /api/clusters/{id}/events */
 export const kubeEvents = [
-  kubeEvent(2, "Warning", "BackOff", "Pod", "worker-7f58d9cbb-abc7p", "Back-off restarting failed container", 14),
-  kubeEvent(12, "Warning", "Unhealthy", "Pod", "worker-7f58d9cbb-abc7p", "Readiness probe failed: connection refused", 6),
+  kubeEvent(2, "Warning", "BackOff", "Pod", "worker-7f58d9cbb-bcd7p", "Back-off restarting failed container", 14),
+  kubeEvent(12, "Warning", "Unhealthy", "Pod", "worker-7f58d9cbb-bcd7p", "Readiness probe failed: connection refused", 6),
   kubeEvent(40, "Normal", "Pulled", "Pod", "api-6d9f7c8b5-x2k4q", "Image is already on the node", 1),
   kubeEvent(40, "Normal", "ScalingReplicaSet", "Deployment", "api", "Scaled up replica set to 1", 1),
   kubeEvent(41, "Normal", "Created", "Pod", "web-5b7d4c6f9-9zqtl", "Created container web", 1),

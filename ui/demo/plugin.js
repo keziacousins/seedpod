@@ -1,0 +1,76 @@
+/**
+ * A made-up Seedpod API inside the vite dev server, with the shapes of `seedpod/api/routers/`.
+ *
+ * Any key logs in, and each key has a world of its own, so tests that run at the same time do not meet. A world lives in
+ * memory until the server stops. `POST /demo/control` with the same key changes how it behaves; see `control` in
+ * `world.js`.
+ */
+import { createWorld } from "./world.js";
+import { ApiError, answer } from "./routes.js";
+
+const worlds = new Map();
+function worldOf(key) {
+  if (!worlds.has(key)) worlds.set(key, createWorld());
+  return worlds.get(key);
+}
+
+async function bodyOf(req) {
+  let text = "";
+  for await (const chunk of req) text += chunk;
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    throw new ApiError(422, "The body is not JSON");
+  }
+}
+
+function send(res, status, body) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json");
+  res.end(body === undefined ? "" : JSON.stringify(body));
+}
+
+function openStream(world, req, res) {
+  if (world.streamDown) return send(res, 503, { detail: "The stream is down" });
+  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+  res.write("retry: 200\n\n"); // the real server leaves this to the browser, which waits a few seconds
+  world.streams.add(res);
+  const beat = setInterval(() => world.write(res, "keepalive", {}), 30000);
+  req.on("close", () => {
+    clearInterval(beat);
+    world.streams.delete(res);
+  });
+  return undefined;
+}
+
+async function handle(req, res) {
+  const url = new URL(req.url, "http://demo");
+  const key = req.headers.authorization?.replace(/^Bearer /, "") || url.searchParams.get("token");
+  if (!key) throw new ApiError(401, "Invalid or expired API key");
+  const world = worldOf(key);
+  if (url.pathname === "/demo/control") {
+    world.control(await bodyOf(req));
+    return send(res, 200, { ok: true });
+  }
+  if (url.pathname === "/api/events/stream") return openStream(world, req, res);
+
+  const { delay, fail } = world.faultsFor(req.method, url.pathname);
+  if (delay) await new Promise((done) => setTimeout(done, delay));
+  if (fail) throw new ApiError(fail.status, fail.detail);
+  const { status = 200, body } = answer(world, req.method, url, req.method === "GET" ? {} : await bodyOf(req));
+  return send(res, status, body);
+}
+
+export const demoApi = () => ({
+  name: "seedpod-demo-api",
+  apply: "serve",
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      if (!/^\/(api|demo)\//.test(req.url) || /^\/demo\/[^?]*\.js/.test(req.url)) return next();
+      return handle(req, res).catch((error) => {
+        if (!error.status) console.error(error);
+        send(res, error.status || 500, { detail: error.detail || String(error) });
+      });
+    });
+  },
+});

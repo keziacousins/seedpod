@@ -12,10 +12,11 @@ const DASH = "–";
  * only the mark shows, and the name is its label.
  */
 export function NameCell({ column, row, href, onOpen, cover, labelMark, keepMarkSpace }) {
+  const state = [row.state, row.stateNote?.text].filter(Boolean).join(", ");
   const content = (
     <>
       {row.tone && row.tone !== "none" ? (
-        <StateMark tone={row.tone} label={labelMark ? row.state : undefined} />
+        <StateMark tone={row.tone} label={labelMark ? state : undefined} />
       ) : (
         keepMarkSpace && <span class="sp-table-nomark" />
       )}
@@ -31,7 +32,7 @@ export function NameCell({ column, row, href, onOpen, cover, labelMark, keepMark
   );
   const props = {
     class: "sp-table-name",
-    title: row.state ? `${row.name}, ${row.state}` : row.name,
+    title: state ? `${row.name}, ${state}` : row.name,
     "aria-label": cover === "marks" ? row.name : undefined,
   };
   if (href) {
@@ -51,9 +52,12 @@ export function NameCell({ column, row, href, onOpen, cover, labelMark, keepMark
   return <div {...props}>{content}</div>;
 }
 
-/** `figureChars` is the longest figure of the column, so that its figures and lines line up. */
+/**
+ * Empty while the figures are read for the first time (`pending`), since "no data" is an answer (S5). `figureChars` is the
+ * longest figure of the column, so that its figures and lines line up. */
 function UsageCell({ column, row, figureChars }) {
   const usage = row[column.key];
+  if (usage?.pending) return null;
   const value = num(usage?.value);
   const limits = column.limits ?? (usage?.max === "auto" ? null : undefined);
   const tone = value === null ? "none" : usageTone(value, limits);
@@ -83,7 +87,10 @@ function UsageCell({ column, row, figureChars }) {
   );
 }
 
-/** Every column but the first. A row may give a tone for a text cell as `<key>Tone`. */
+/**
+ * Every column but the first. A row may give a tone for a text cell as `<key>Tone`, and a warning under its text as
+ * `<key>Note`: `{text, detail}`, with the detail as its tooltip.
+ */
 export function Cell({ column, row, figureChars }) {
   if (column.render) return column.render(row);
   if (column.kind === "usage") return <UsageCell column={column} row={row} figureChars={figureChars} />;
@@ -110,9 +117,19 @@ export function Cell({ column, row, figureChars }) {
   const shown = text === undefined || text === null || text === "" ? DASH : String(text);
   const tone = row[`${column.key}Tone`];
   const classes = ["sp-clip", column.kind === "mono" && "sp-mono", tone && `sp-t-${tone}`];
-  return (
+  const cell = (
     <div class={classes.filter(Boolean).join(" ")} title={shown}>
       {shown}
+    </div>
+  );
+  const note = row[`${column.key}Note`];
+  if (!note) return cell;
+  return (
+    <div class="sp-table-two">
+      {cell}
+      <small class="sp-clip sp-t-warn" title={note.detail || note.text}>
+        {note.text}
+      </small>
     </div>
   );
 }
