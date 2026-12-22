@@ -12,7 +12,11 @@ const STRATEGIES = { [FALLBACK]: { supported: true }, strict_branch: { supported
 
 describe("the list", () => {
   const rows = m.configRows({
-    rules: [rule(), rule({ name: "off", enabled: false, tag_pattern: "v*" })],
+    config: {
+      global_ephemeral_enabled: true,
+      defaults: DEFAULTS,
+      rules: [rule({ config: { deployment_profile: "good" } }), rule({ name: "off", enabled: false, tag_pattern: "v*" })],
+    },
     profiles: {
       good: { services: ["a"], resolution_strategy: null },
       strict: { services: [], resolution_strategy: "strict_branch" },
@@ -44,7 +48,7 @@ describe("the list", () => {
       "Ephemeral clusters are on. One lives 8h when its rule sets no time.",
       `Default strategy: ${FALLBACK}.`,
     ]);
-    expect(m.summaryNotes({ ...config, global_ephemeral_enabled: false }, "")[1]).toBe("Ephemeral clusters are off.");
+    expect(m.summaryNotes({ ...config, global_ephemeral_enabled: false }, "")[1]).toContain("Ephemeral clusters are off. An enabled rule");
   });
 });
 
@@ -89,6 +93,46 @@ describe("a rule", () => {
   });
 });
 
+describe("a rule that can never deploy", () => {
+  const profiles = { good: {}, strict: { resolution_strategy: "strict_branch" }, blank: { resolution_strategy: "" } };
+  const config = { global_ephemeral_enabled: true, defaults: DEFAULTS };
+  const state = (deployment_profile, more, known = { profiles, strategies: STRATEGIES, fallback: FALLBACK }) =>
+    m.ruleState(rule({ config: deployment_profile ? { deployment_profile } : {}, ...more }), { ...config }, known).state;
+
+  it("says so, unless it is disabled or the profiles are not known", () => {
+    expect(state("good")).toBe("Enabled");
+    for (const name of ["gone", "strict", "blank", ""]) expect(state(name)).toBe("Cannot deploy"); // "" is the fallback profile
+    expect(state("gone", { enabled: false })).toBe("Disabled");
+    expect(state("gone", {}, {})).toBe("Enabled");
+    expect(state("strict", {}, { profiles })).toBe("Enabled");
+    expect(state("gone", { action: "no_action" })).toBe("Enabled");
+    const off = { ...config, global_ephemeral_enabled: false };
+    expect(m.ruleState(rule(), off, { profiles }).state).toBe("Cannot deploy");
+    expect(m.ruleEffect(rule(), DEFAULTS, true)).toEqual({ text: "Nothing is deployed while ephemeral clusters are off.", profile: null });
+  });
+
+  it("refuses an empty strategy, also while the default is not known", () => {
+    expect(m.refusedStrategy("", STRATEGIES, "")).toBe("");
+    expect(m.refusedStrategy(null, STRATEGIES, "")).toBeNull();
+    expect(m.strategyName("")).toBe('"" (empty)');
+  });
+});
+
+describe("the name of a rule", () => {
+  it("is compared as text, and may be given twice", () => {
+    expect(m.positionsOf([rule({ name: 2024 }), rule(), rule({ name: "2024" })], "2024")).toEqual([1, 3]);
+    expect(m.toggleText(rule(), 2)).toContain("2 rules have this name, and the server disables both.");
+    expect(m.toggleText(rule({ enabled: false }), 3)).toContain("enables all 3.");
+    expect(m.toggledText(rule(), 2)).toBe("Disabled 2 rules named r.");
+  });
+
+  it("cannot always be sent to the server", () => {
+    expect(m.unreachable(rule({ name: 2024 }))).toContain("not text");
+    for (const name of ["a/b", ".", ".."]) expect(m.unreachable(rule({ name }))).toContain("from here");
+    expect(m.unreachable(rule({ name: "v1.2" }))).toBe("");
+  });
+});
+
 describe("a profile", () => {
   const profile = {
     cluster_spec: { node_specification: { cpu_cores: 2, memory_gb: 4 }, cluster_config: { node_count: 3 } },
@@ -102,11 +146,16 @@ describe("a profile", () => {
 
   it("has the services as the file has them, with the server's defaults", () => {
     expect(m.serviceRows(profile)).toEqual([
-      { id: "api", name: "api", sub: "api", image: "Built from the branch", port: 8000, replicas: 1, wave: 3 },
-      { id: "jobs", name: "jobs", sub: "jobs", image: "Built from stable", port: "", replicas: 0, wave: 2 },
+      { id: "api", name: "api", sub: "api", image: "Built from the branch, else a fallback branch", port: 8000, replicas: 1, wave: 3 },
+      { id: "jobs", name: "jobs", sub: "jobs", image: "Built from stable, else a fallback branch", port: "", replicas: 0, wave: 2 },
       { id: "db", name: "db", sub: "db", image: "postgres:16", port: "", replicas: "", wave: 3 },
-      { id: "cache", name: "cache", sub: "cache", image: "Built from the branch", port: "", replicas: "", wave: 3 },
+      { id: "cache", name: "cache", sub: "cache", image: "Built from the branch, else a fallback branch", port: "", replicas: "", wave: 3 },
     ]);
+  });
+
+  it("reads only what the server reads", () => {
+    const [row] = m.serviceRows({ services: { a: { image: "x:1", external: true, branch_override: "b", deploy_wave: null } } });
+    expect(row).toMatchObject({ image: "", wave: "null (refused)" });
   });
 
   it("has the cluster and the fallback branches", () => {

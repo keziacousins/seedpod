@@ -24,34 +24,68 @@ export const matchText = (rule) =>
 
 /** The strategy a profile names, when this server refuses it; else null. `strategies` is undefined while unknown. */
 export function refusedStrategy(name, strategies, fallback) {
-  if (name === null || name === undefined || !strategies || name === fallback) return null;
-  return strategies[name]?.supported ? null : name;
+  if (name === null || name === undefined || !strategies || (fallback && name === fallback)) return null;
+  return Object.hasOwn(strategies, name) && strategies[name].supported ? null : name;
 }
 
-const ruleState = (rule) => (rule.enabled ? { tone: "ok", state: "Enabled" } : { tone: "idle", state: "Disabled" });
+/** A strategy's name as it is shown: the server refuses an empty one, so it must be seen. */
+export const strategyName = (name) => (name === "" ? '"" (empty)' : name);
+
+const CANNOT = { tone: "fail", state: "Cannot deploy" };
+
+export const createsNothing = (rule, config) => rule.action === "create_ephemeral" && !config.global_ephemeral_enabled;
+
+/**
+ * Why a rule that would deploy never does: `{off}`, `{absent}` or `{refused, profile}`, else null. Nothing is claimed
+ * about a profile while the profiles, or its strategy, could not be read.
+ */
+export function ruleBlock(rule, config, { profiles, strategies, fallback }) {
+  if (createsNothing(rule, config)) return { off: true };
+  const { profile } = ruleEffect(rule, config.defaults);
+  if (!profile || !profiles) return null;
+  if (!Object.hasOwn(profiles, profile)) return { absent: true, profile };
+  const refused = refusedStrategy(profiles[profile].resolution_strategy, strategies, fallback);
+  return refused === null ? null : { refused, profile };
+}
+
+export function ruleState(rule, config, known) {
+  if (!rule.enabled) return { tone: "idle", state: "Disabled" };
+  return ruleBlock(rule, config, known) ? CANNOT : { tone: "ok", state: "Enabled" };
+}
+
+/** The positions, from 1, of the rules with this name. The server does not refuse two of one name. */
+export const positionsOf = (rules, name) => rules.flatMap((rule, i) => (String(rule.name) === name ? [i + 1] : []));
+
+/** Why the server's route to enable and disable cannot be given this rule's name, else "". */
+export function unreachable(rule) {
+  if (typeof rule.name !== "string") return "A rule whose name is not text cannot be enabled or disabled.";
+  if (rule.name.includes("/") || rule.name === "." || rule.name === "..") {
+    return "A rule with a / in its name, or the name . or .., cannot be enabled or disabled from here.";
+  }
+  return "";
+}
 const strategyState = (strategy) =>
   strategy.supported ? { tone: "ok", state: "Supported" } : { tone: "idle", state: "Not supported" };
 
 /** One list of the three kinds. Rules come first, in the order the server tries them. */
-export function configRows({ rules, profiles, strategies, fallback }) {
+export function configRows({ config, profiles, strategies, fallback }) {
+  const rules = config?.rules;
   const row = (kind, name, more) => ({
     ...{ id: `${kind}:${name}`, group: kind, name },
     ...more,
   });
   return [
     ...(rules || []).map((rule, i) =>
-      row("rules", rule.name, {
+      row("rules", String(rule.name), {
         ...{ id: `rules:${rule.name}:${i}`, sub: `Rule ${i + 1} of ${rules.length}`, kind: "Rule" },
         ...{ match: matchText(rule), file: RULES_FILE },
-        ...ruleState(rule),
+        ...ruleState(rule, config, { profiles, strategies, fallback }),
       }),
     ),
     ...Object.entries(profiles || {}).map(([name, profile]) =>
       row("profiles", name, {
         ...{ sub: count(profile.services?.length || 0, "service"), kind: "Profile", file: `${name}.yml` },
-        ...(refusedStrategy(profile.resolution_strategy, strategies, fallback)
-          ? { tone: "fail", state: "Cannot deploy" }
-          : { tone: "none", state: "" }),
+        ...(refusedStrategy(profile.resolution_strategy, strategies, fallback) === null ? { tone: "none", state: "" } : CANNOT),
       }),
     ),
     ...Object.entries(strategies || {}).map(([name, strategy]) =>
@@ -73,7 +107,7 @@ export function summaryNotes(config, fallback) {
     notes.push(
       config.global_ephemeral_enabled
         ? `Ephemeral clusters are on. One lives ${ttl ? `${ttl}h` : "without a time limit"} when its rule sets no time.`
-        : "Ephemeral clusters are off.",
+        : "Ephemeral clusters are off. An enabled rule that creates one stops every update from its repositories, so later rules never run for them.",
     );
   }
   if (fallback) notes.push(`Default strategy: ${fallback}.`);
@@ -89,14 +123,18 @@ export function ruleConfig(rule, defaults) {
 }
 
 /** What the action of a rule does, and the environment and profile that follow from it. */
-export function ruleEffect(rule, defaults) {
+export function ruleEffect(rule, defaults, off = false) {
+  if (off && rule.action === "create_ephemeral") {
+    return { text: "Nothing is deployed while ephemeral clusters are off.", profile: null };
+  }
   const config = ruleConfig(rule, defaults);
   const profile = config.deployment_profile || DEFAULT_PROFILE;
   const named = !config.deployment_profile ? `${profile} (the rule names none)` : profile;
   const cluster = "It uses the active cluster of that repository and branch, or creates one.";
   if (rule.action === "create_ephemeral") {
     const ttl = config.ttl_hours ? `${config.ttl_hours}h` : "No limit";
-    return { text: `Deploys the branch to an ephemeral cluster. ${cluster}`, environment: "ephemeral", ttl, profile, named };
+    const only = "The time to live is for a new cluster: a deployment to an active one does not move its end.";
+    return { text: `Deploys the branch to an ephemeral cluster. ${cluster} ${only}`, environment: "ephemeral", ttl, profile, named };
   }
   if (rule.action === "update_environment") {
     return { text: `Deploys to the ${config.environment} environment. ${cluster}`, environment: config.environment, profile, named };
@@ -121,7 +159,7 @@ export function unreadKeys(rule) {
 export function matchSentences(rule) {
   return [
     "Rules are tried from the top. The first enabled rule that matches decides, and the rest are not tried.",
-    "In a pattern, * stands for any text, slashes too, and ? for one character. Capital letters count in branches and tags, not in repositories.",
+    "In a pattern, * stands for any text, slashes too, ? for one character, and [ab] for one of the characters in it. Capital letters count in branches and tags, not in repositories.",
     rule.tag_pattern
       ? "An update with a tag is matched on the tag only, whatever its branch. An update without a tag is matched on the branch."
       : "A tag on an update changes nothing: this rule looks at the branch.",
@@ -132,12 +170,21 @@ const shown = (value) => (value !== null && typeof value === "object" ? JSON.str
 export const configFacts = (config) =>
   Object.entries(config || {}).map(([label, value]) => ({ label, value: shown(value), mono: true }));
 
-export function toggleText(rule) {
-  const file = "The rules file does not change: a reload of the rules or a restart of the server goes back to what the file says.";
+export function toggleText(rule, count = 1) {
+  const undo = "Reloading the rules or restarting the server undoes this.";
+  const many = count > 1;
+  const these = count === 2 ? "both" : `all ${count}`;
+  const named = many ? `${count} rules have this name, and the server ${rule.enabled ? "disables" : "enables"} ${these}. ` : "";
   if (rule.enabled) {
-    return `The server skips this rule from now on, so an update it matched goes to a later rule, or does nothing. Clusters and deployments stay as they are. ${file}`;
+    const skips = many ? "It skips them" : "The server skips this rule";
+    return `${named}${skips} from now on, so an update goes to a later rule, or does nothing. Clusters and deployments stay as they are. ${undo}`;
   }
-  return `The server uses this rule again, in its place in the order. ${file}`;
+  return `${named}${many ? "It uses them again, each in its place" : "The server uses this rule again, in its place"} in the order. ${undo}`;
+}
+
+export function toggledText(rule, count) {
+  const done = rule.enabled ? "Disabled" : "Enabled";
+  return count > 1 ? `${done} ${count} rules named ${rule.name}.` : `${done} rule ${rule.name}.`;
 }
 
 export const RELOAD_TEXT =
@@ -146,8 +193,14 @@ export const RELOAD_TEXT =
 export const reloadedText = ({ total, enabled }) => `Reloaded the rules: ${count(total, "rule")}, ${enabled} enabled.`;
 
 /** A failure with no status, or 500 and up, may still have been done. */
+const unsure = (error) => !error.status || error.status >= 500;
+
+/** For a change that failed after its dialog was gone. `words` is `{failed, maybe}`. */
+export const failureText = (error, { failed, maybe }) =>
+  unsure(error) ? `No sure answer came: ${error.message}. ${maybe}` : `${failed}: ${error.message}`;
+
 export function mayBeDone(error) {
-  if (error.status && error.status < 500) return error;
+  if (!unsure(error)) return error;
   return Object.assign(new Error(`${error.message}. It may have been done: look at the list.`), { status: error.status });
 }
 
@@ -191,15 +244,19 @@ export function profileFacts(profile, strategy) {
 export function serviceRows(profile) {
   return Object.entries(profile.services || {}).map(([name, service]) => {
     const s = service || {};
-    const override = s.image_override || s.image;
-    let image = override || (s.external ? "" : "Built from the branch");
-    if (!override && s.branch_override) image = `Built from ${s.branch_override}`;
+    const built = `Built from ${s.branch_override || "the branch"}, else a fallback branch`;
+    const image = s.image_override || (s.external ? "" : built);
+    // The server takes 3 only when the key is absent, and refuses what is not a whole number from 0.
+    const wave = s.deploy_wave === undefined ? 3 : s.deploy_wave;
+    const sound = Number.isInteger(wave) && wave >= 0;
     return {
       ...{ id: name, name, sub: s.repository || name, image },
-      ...{ port: s.port || "", replicas: s.replicas ?? "", wave: s.deploy_wave ?? 3 },
+      ...{ port: s.port || "", replicas: s.replicas ?? "", wave: sound ? wave : `${JSON.stringify(wave)} (refused)` },
     };
   });
 }
+
+export const NO_DEPLOYMENT = "With no active cluster, no deployment is recorded.";
 
 export const NOT_FOUND = {
   rules: "There is no rule with this name on this server. The rules file may have changed since the link was made.",

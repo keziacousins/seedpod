@@ -18,7 +18,7 @@ export function useConfig() {
   const known = strategies.data?.strategies;
   const fallback = overview.data?.resolution_strategies?.default || "";
   const rows = useMemo(
-    () => configRows({ rules: config?.rules, profiles: byName, strategies: known, fallback }),
+    () => configRows({ config, profiles: byName, strategies: known, fallback }),
     [config, byName, known, fallback],
   );
 

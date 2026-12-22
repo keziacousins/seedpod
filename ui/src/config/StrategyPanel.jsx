@@ -1,5 +1,6 @@
 import { Banner, Facts, Section } from "../kit/index.js";
 import { ItemPanel } from "./ItemPanel.jsx";
+import { NO_DEPLOYMENT } from "./model.js";
 
 const yes = (value) => (value ? "Yes" : "No");
 
@@ -10,7 +11,7 @@ function Overview({ strategy, fallback }) {
         <Banner
           tone="warn"
           title="This server does not support this strategy"
-          text="Every deployment of a profile that names it fails. What follows is what the file says it would do."
+          text={`Every deployment of a profile that names it fails. ${NO_DEPLOYMENT} What follows is what the file says it would do.`}
         />
       )}
       {strategy.description && <p class="sp-intro">{strategy.description}</p>}
@@ -22,11 +23,12 @@ function Overview({ strategy, fallback }) {
           { label: "Allow external fallback", value: yes(strategy.allow_external_fallback) },
         ]}
       />
-      <p class="sp-intro">
-        {strategy.supported
-          ? "A deployment takes its fallback branches from its profile, not from here. The server does not read the two yes or no settings."
-          : "The server does not act on these settings."}
-      </p>
+      {strategy.supported && (
+        <p class="sp-intro">
+          A deployment takes its fallback branches from its profile, not from here. The server does not read the two yes or
+          no settings.
+        </p>
+      )}
       {strategy.explanation && (
         <Section title="How the file describes it">
           <p class="sp-intro">{strategy.explanation}</p>

@@ -22,6 +22,14 @@ describe("the URLs of the Config page", () => {
     expect(createLinks(NONE).list()).toBe("/config");
   });
 
+  it("keeps a name of dots from being a step in the path", () => {
+    for (const name of [".", ".."]) {
+      const url = itemUrl("rules", name, "", NONE);
+      expect(new URL(url, "http://x").pathname).toBe(url);
+      expect(parseRoute(url).item.name).toBe(name);
+    }
+  });
+
   it("mends an address that names nothing, and leaves other pages alone", () => {
     expect(parseRoute("/config/other/x?q=a")).toEqual({ redirect: "/config?q=a" });
     expect(parseRoute("/config/rules")).toEqual({ redirect: "/config" });

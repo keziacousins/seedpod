@@ -1,7 +1,7 @@
 import { Banner, Button, DataTable, Facts, Section } from "../kit/index.js";
 import { useResource } from "../lib/useResource.js";
 import { ItemPanel } from "./ItemPanel.jsx";
-import { clusterFacts, profileFacts, profileYaml, refusedStrategy, serviceRows } from "./model.js";
+import { NO_DEPLOYMENT, clusterFacts, profileFacts, profileYaml, refusedStrategy, serviceRows, strategyName } from "./model.js";
 
 // The repository is the second line of the name, so that the table still fits a narrow panel.
 const COLUMNS = [
@@ -13,21 +13,21 @@ const COLUMNS = [
 ];
 
 function Overview({ profile, data, links }) {
-  const name = profile.resolution_strategy || data.fallback;
+  const name = profile.resolution_strategy ?? data.fallback;
   const strategies = data.strategies.data?.strategies;
   const refused = refusedStrategy(profile.resolution_strategy, strategies, data.fallback);
-  const href = name && links.item("strategies", name);
+  const href = name ? links.item("strategies", name) : undefined;
   return (
     <>
-      {refused && (
+      {refused !== null && (
         <Banner
           title="This profile cannot be deployed"
-          text={`It names the strategy ${refused}, which this server does not support. Every deployment of it fails.`}
-          action={<Button href={href}>Open strategy</Button>}
+          text={`It names the strategy ${strategyName(refused)}, which this server does not support. Every deployment of it fails. ${NO_DEPLOYMENT}`}
+          action={href && <Button href={href}>Open strategy</Button>}
         />
       )}
       {profile.description && <p class="sp-intro">{profile.description}</p>}
-      <Facts items={profileFacts(profile, { label: "Resolution strategy", value: name, href, mono: true })} />
+      <Facts items={profileFacts(profile, { label: "Resolution strategy", value: strategyName(name), href, mono: true })} />
       <Section title="Cluster">
         <Facts items={clusterFacts(profile)} />
       </Section>
@@ -43,7 +43,7 @@ function Overview({ profile, data, links }) {
 export function ProfilePanel({ item, data, links }) {
   const resource = useResource(`/api/config/deployment-profiles/${encodeURIComponent(item.name)}`);
   const config = resource.data?.config;
-  const refused = config && refusedStrategy(config.resolution_strategy, data.strategies.data?.strategies, data.fallback);
+  const refused = refusedStrategy(config?.resolution_strategy, data.strategies.data?.strategies, data.fallback);
   return (
     <ItemPanel
       item={item}
@@ -51,7 +51,7 @@ export function ProfilePanel({ item, data, links }) {
       resource={resource}
       record={config}
       yaml={profileYaml}
-      {...(refused && { tone: "fail", state: "Cannot deploy" })}
+      {...(refused !== null && { tone: "fail", state: "Cannot deploy" })}
     >
       {(profile) => <Overview profile={profile} data={data} links={links} />}
     </ItemPanel>

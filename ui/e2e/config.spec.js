@@ -153,7 +153,7 @@ test.describe("a rule", () => {
     await changeRules(page, (body) => (body.global_ephemeral_enabled = false));
     await open(page, `/config/rules/${RULE}`);
     await expect(panel(page, RULE)).toContainText("stops here and does nothing, whatever its branch");
-    await expect(page.getByText("Ephemeral clusters are off.", { exact: true })).toBeAttached();
+    await expect(page.getByText("Ephemeral clusters are off. An enabled rule")).toBeAttached();
   });
 
   test("has the parsed YAML on a tab with its own URL", async ({ page }) => {
@@ -172,7 +172,7 @@ test.describe("a rule", () => {
     await open(page, `/config/rules/${RULE}`);
     const box = panel(page, RULE);
     await press(box, "Disable rule");
-    await expect(dialog(page)).toContainText("a reload of the rules or a restart of the server goes back to what the file says");
+    await expect(dialog(page)).toContainText("Reloading the rules or restarting the server undoes this.");
     await expectOneFilledButton(page);
     await expectAxeClean(page);
     await press(dialog(page), "Disable rule");
@@ -207,6 +207,113 @@ test.describe("a rule", () => {
     await open(page, "/config/rules/gone");
     await expect(panel(page, "gone")).toContainText("There is no rule with this name on this server.");
     await expect(panel(page, "gone").getByRole("button", { name: /able rule/ })).toHaveCount(0);
+  });
+});
+
+test.describe("a rule that can never deploy", () => {
+  test("is not marked enabled, in the list or in its panel", async ({ page }) => {
+    await open(page, "/config/rules/release_tags");
+    await expect(row(page, "release_tags").getByRole("img", { name: "Cannot deploy" })).toBeAttached();
+    await expect(panel(page, "release_tags").locator(".sp-head-state")).toHaveText("Cannot deploy");
+    await expect(panel(page, "release_tags")).toContainText("With no active cluster, no deployment is recorded.");
+    await press(panel(page, "release_tags"), "Close panel");
+    await expect(row(page, "release_tags")).toContainText("Cannot deploy");
+    await expect(row(page, "docs_branches")).toContainText("Disabled");
+  });
+
+  test("claims nothing while the profiles could not be read", async ({ page }) => {
+    await open(page, "/config", { before: { fail: { "/api/config/deployment-profiles": 500 } } });
+    await expect(row(page, "release_tags")).toContainText("Enabled");
+  });
+
+  test("because its strategy is empty", async ({ page }) => {
+    await page.route("**/api/config/deployment-profiles**", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const profile = body.config || body.deployment_profiles["exampleco-stack"];
+      profile.resolution_strategy = "";
+      await route.fulfill({ response, json: body });
+    });
+    await open(page, "/config/profiles/exampleco-stack");
+    const box = panel(page, "exampleco-stack");
+    await expect(box).toContainText('It names the strategy "" (empty)');
+    await expect(fact(box, "Resolution strategy")).toHaveText('"" (empty)');
+    await expect(row(page, RULE).getByRole("img", { name: "Cannot deploy" })).toBeAttached();
+  });
+
+  test("because ephemeral clusters are off says nothing about deploying", async ({ page }) => {
+    await changeRules(page, (body) => (body.global_ephemeral_enabled = false));
+    await open(page, `/config/rules/${RULE}`);
+    await expect(panel(page, RULE)).toContainText("Nothing is deployed while ephemeral clusters are off.");
+    await expect(panel(page, RULE)).not.toContainText("Deploys the branch");
+    await expect(page.getByText("stops every update from its repositories")).toBeAttached();
+  });
+});
+
+test.describe("two rules of one name", () => {
+  test("are said to be changed together", async ({ page }) => {
+    await changeRules(page, (body) => body.rules.push({ ...body.rules[0] }));
+    await open(page, `/config/rules/${RULE}`);
+    const box = panel(page, RULE);
+    await expect(box).toContainText("2 rules have this name. Enable and disable change both.");
+    await expect(box).toContainText("They are rules 1 and 5 of 5. This panel shows the first.");
+    await press(box, "Disable rule");
+    await expect(dialog(page)).toContainText("2 rules have this name, and the server disables both.");
+    await press(dialog(page), "Disable rule");
+    await expect(notice(page)).toContainText(`Disabled 2 rules named ${RULE}.`);
+  });
+
+  test("a name that is a number opens, with no button", async ({ page }) => {
+    await changeRules(page, (body) => (body.rules[0].name = 2024));
+    await open(page, "/config/rules/2024");
+    await expect(panel(page, "2024")).toContainText("A rule whose name is not text cannot be enabled or disabled.");
+    await expect(panel(page, "2024").getByRole("button", { name: /able rule/ })).toHaveCount(0);
+  });
+
+  test("a name of one dot opens, with no button", async ({ page }) => {
+    await changeRules(page, (body) => (body.rules[0].name = "."));
+    await open(page);
+    await row(page, ".").getByRole("link").click();
+    await expect(panel(page, ".")).toContainText("cannot be enabled or disabled from here");
+    await page.reload();
+    await expect(panel(page, ".")).toBeVisible();
+  });
+});
+
+test.describe("a change and its dialog", () => {
+  test("closes without waiting for the list to be read again", async ({ page }) => {
+    const control = await open(page, `/config/rules/${RULE}`);
+    await control({ delay: { "GET /api/config/rules": 5000 } });
+    await press(panel(page, RULE), "Disable rule");
+    await press(dialog(page), "Disable rule");
+    await expect(dialog(page)).toBeHidden({ timeout: 2000 });
+    await expect(panel(page, RULE).locator(".sp-head-state")).toHaveText("Disabled", { timeout: 10000 });
+  });
+
+  for (const [what, status, text] of [
+    ["refused", 403, `Could not disable the rule ${RULE}: Not allowed`],
+    ["unsure", 500, `The rule ${RULE} may have been disabled.`],
+  ]) {
+    test(`is told when it is ${what} after the dialog is gone`, async ({ page }) => {
+      const control = await open(page);
+      await row(page, RULE).getByRole("link").click();
+      await control({ delay: { "POST /api/rules/*": 1000 }, fail: { "POST /api/rules/*": { status, detail: "Not allowed" } } });
+      await press(panel(page, RULE), "Disable rule");
+      await press(dialog(page), "Disable rule");
+      await page.goBack();
+      await expect(dialog(page)).toBeHidden();
+      await expect(notice(page)).toContainText(text);
+    });
+  }
+
+  test("shows each line of a refused rules file on a line of its own", async ({ page }) => {
+    const control = await open(page);
+    const detail = "Rule validation errors:\n  - Rule 'x' missing action\n  - Rule 'y' missing action";
+    await control({ fail: { "POST /api/rules/reload": { status: 400, detail } } });
+    await press(page, "Reload rules");
+    await press(dialog(page), "Reload rules");
+    await expect(dialog(page).getByRole("alert").locator("br")).toHaveCount(2);
+    expect((await dialog(page).getByRole("alert").innerText()).split("\n")).toHaveLength(3);
   });
 });
 
@@ -249,7 +356,7 @@ test.describe("a profile", () => {
     await expect(fact(box, "Memory")).toHaveText("4 GB");
     const service = (name) =>
       page.locator(".sp-table-embed tbody tr").filter({ has: page.locator("b").getByText(name, { exact: true }) });
-    await expect(service("api")).toContainText("Built from the branch");
+    await expect(service("api")).toContainText("Built from the branch, else a fallback branch");
     await expect(service("api")).toContainText("exampleco-api");
     await expect(service("postgres")).toContainText("postgres:16-alpine");
     await checks(page);
