@@ -15,7 +15,7 @@ const known = (data) => ({
 
 function Overview({ rule, name, data, links }) {
   const config = data.rules.data;
-  const effect = model.ruleEffect(rule, config.defaults, model.createsNothing(rule, config));
+  const effect = model.ruleEffect(rule, config, model.createsNothing(rule, config));
   const block = model.ruleBlock(rule, config, known(data));
   const unread = model.unreadKeys(rule);
   return (
@@ -24,7 +24,7 @@ function Overview({ rule, name, data, links }) {
         <Banner
           tone="warn"
           title="Ephemeral clusters are off"
-          text="An update from a repository this rule names stops here and does nothing, whatever its branch. Rules below are not tried."
+          text="An update that matches this rule stops here and does nothing. Rules below are not tried for it."
         />
       )}
       {block?.absent && (

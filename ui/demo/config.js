@@ -15,7 +15,7 @@ const RULES = [
     ttl_hours: 1,
     deployment_profile: "exampleco-stack",
   }),
-  rule("release_tags", "A version tag goes to staging.", "exampleco-stack", ["main"], "staging_then_manual", { require_approval: true }, { tag_pattern: "v*.*.*" }),
+  rule("release_tags", "A version tag goes to staging.", "exampleco-stack", ["main"], "staging_then_manual", { owner: "exampleco-web" }, { tag_pattern: "v*.*.*" }),
   rule("web_2", "The standalone web service.", "exampleco-web-2", ["feature/*", "dev"], "create_ephemeral", { deployment_profile: "exampleco-web-2" }),
   rule("docs_branches", "Documentation branches deploy nothing.", "exampleco-*", ["docs/*"], "no_action", {}, { enabled: false }),
 ];

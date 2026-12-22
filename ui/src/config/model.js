@@ -41,7 +41,7 @@ export const createsNothing = (rule, config) => rule.action === "create_ephemera
  */
 export function ruleBlock(rule, config, { profiles, broken, strategies, fallback }) {
   if (createsNothing(rule, config)) return { off: true };
-  const { profile } = ruleEffect(rule, config.defaults);
+  const { profile } = ruleEffect(rule, config);
   if (!profile || !profiles) return null;
   if (broken && Object.hasOwn(broken, profile)) return { broken: broken[profile], profile };
   if (!Object.hasOwn(profiles, profile)) return { absent: true, profile };
@@ -106,32 +106,33 @@ export function summaryNotes(config, fallback) {
   const notes = [];
   if (config) {
     const on = config.rules.filter((rule) => rule.enabled).length;
-    const ttl = config.defaults?.ephemeral?.ttl_hours;
+    const ttl = config.defaults?.ephemeral?.ttl_hours ?? config.default_ttl_hours;
     notes.push(`Rules version ${config.version}: ${on} enabled, ${config.rules.length - on} disabled.`);
     notes.push(
       config.global_ephemeral_enabled
         ? `Ephemeral clusters are on. One lives ${ttl ? `${ttl}h` : "without a time limit"} when its rule sets no time.`
-        : "Ephemeral clusters are off. An enabled rule that creates one stops every update from its repositories, so later rules never run for them.",
+        : "Ephemeral clusters are off. An update that matches a rule that creates one stops there and does nothing.",
     );
   }
   if (fallback) notes.push(`Default strategy: ${fallback}.`);
   return notes;
 }
 
-/** `rules.py`, `_build_config`: the defaults of the action's family, with the rule's own config over them. */
-export function ruleConfig(rule, defaults) {
+/** `rules.py`, `_build_config`: the defaults of the action's family, with the rule's own config over them, and a last resort for the time. */
+export function ruleConfig(rule, { defaults, default_ttl_hours }) {
   let family = null;
   if (rule.action === "create_ephemeral") family = "ephemeral";
   if (["update_environment", "staging_then_manual"].includes(rule.action)) family = "persistent";
-  return { ...defaults?.[family], ...rule.config };
+  const ttl_hours = rule.config?.ttl_hours ?? defaults?.[family]?.ttl_hours ?? default_ttl_hours;
+  return { ...defaults?.[family], ...rule.config, ...(family === "ephemeral" && { ttl_hours }) };
 }
 
 /** What the action of a rule does, and the environment and profile that follow from it. */
-export function ruleEffect(rule, defaults, off = false) {
+export function ruleEffect(rule, server, off = false) {
   if (off && rule.action === "create_ephemeral") {
     return { text: "Nothing is deployed while ephemeral clusters are off.", profile: null };
   }
-  const config = ruleConfig(rule, defaults);
+  const config = ruleConfig(rule, server);
   const profile = config.deployment_profile || DEFAULT_PROFILE;
   const named = !config.deployment_profile ? `${profile} (the rule names none)` : profile;
   const cluster = "It uses the active cluster of that repository and branch, or creates one.";

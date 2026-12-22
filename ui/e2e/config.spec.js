@@ -146,14 +146,14 @@ test.describe("a rule", () => {
     await expect(box).toContainText("no approval follows");
     await expect(fact(box, "Deployment profile").getByRole("link")).toHaveCount(0);
     await expect(box).toContainText("The profile ephemeral-stack is not on this server");
-    await expect(box).toContainText("The server does not use: require_approval.");
+    await expect(box).toContainText("The server does not use: owner.");
   });
 
   test("says when ephemeral clusters are off", async ({ page }) => {
     await changeRules(page, (body) => (body.global_ephemeral_enabled = false));
     await open(page, `/config/rules/${RULE}`);
-    await expect(panel(page, RULE)).toContainText("stops here and does nothing, whatever its branch");
-    await expect(page.getByText("Ephemeral clusters are off. An enabled rule")).toBeAttached();
+    await expect(panel(page, RULE)).toContainText("An update that matches this rule stops here and does nothing.");
+    await expect(page.getByText("Ephemeral clusters are off. An update that matches")).toBeAttached();
   });
 
   test("has the parsed YAML on a tab with its own URL", async ({ page }) => {
@@ -266,7 +266,7 @@ test.describe("a rule that can never deploy", () => {
     await open(page, `/config/rules/${RULE}`);
     await expect(panel(page, RULE)).toContainText("Nothing is deployed while ephemeral clusters are off.");
     await expect(panel(page, RULE)).not.toContainText("Deploys the branch");
-    await expect(page.getByText("stops every update from its repositories")).toBeAttached();
+    await expect(page.getByText("stops there and does nothing")).toBeAttached();
   });
 });
 
