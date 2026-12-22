@@ -18,7 +18,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: `npx vite --host 127.0.0.1 --port ${port} --strictPort`,
+    command: `npx vite --config demo/vite.config.js --host 127.0.0.1 --port ${port} --strictPort`,
     url: `${baseURL}/gallery.html`,
     reuseExistingServer: false,
   },

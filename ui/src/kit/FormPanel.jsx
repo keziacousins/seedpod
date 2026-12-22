@@ -46,9 +46,10 @@ function controlOf(el) {
  *
  * - `dirty`: the person has changed something. Escape and a click on the page then do not close it (K2).
  * - `busy`: it is being sent. The button shows `busyLabel` and nothing can close the form or send it again (F7).
+ * - `submitDisabled`: there is nothing to send, and the form says why.
  * - `error`: the API's own text, shown above the buttons (F4). Errors of one field go to that field.
  */
-export function FormPanel({ title, intro, submitLabel, busyLabel, busy, error, dirty, wide, onSubmit, onClose, children }) {
+export function FormPanel({ title, intro, submitLabel, busyLabel, submitDisabled, busy, error, dirty, wide, onSubmit, onClose, children }) {
   const form = useRef(null);
   const tried = useRef(false);
   const [, setTries] = useState(0);
@@ -82,7 +83,7 @@ export function FormPanel({ title, intro, submitLabel, busyLabel, busy, error, d
 
   const send = (event) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || submitDisabled) return;
     tried.current = true;
     setTries((n) => n + 1);
     onSubmit();
@@ -120,7 +121,7 @@ export function FormPanel({ title, intro, submitLabel, busyLabel, busy, error, d
             <Button disabled={busy} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" kind="primary" data-sp-submit disabled={busy}>
+            <Button type="submit" kind="primary" data-sp-submit disabled={busy || submitDisabled}>
               {busy ? busyLabel || submitLabel : submitLabel}
             </Button>
           </div>

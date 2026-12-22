@@ -197,7 +197,7 @@
   align-content: center;
   align-items: center;
   gap: 4px 10px;
-  padding: 4px 12px 4px 16px;
+  padding: 8px 12px 8px 16px;
   white-space: nowrap;
 }
 .sp-head-name {
@@ -291,7 +291,7 @@
 }
 .sp-facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 16px 20px;
 }
 .sp-facts dt {

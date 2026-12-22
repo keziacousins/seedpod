@@ -9,7 +9,7 @@ export function FilterInput({ label, value, onChange, class: className = "" }) {
       value={value}
       onInput={(event) => onChange(event.currentTarget.value)}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || !value) return;
+        if (event.key !== "Escape" || !event.currentTarget.value) return;
         event.preventDefault();
         onChange("");
       }}

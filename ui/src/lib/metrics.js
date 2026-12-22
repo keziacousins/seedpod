@@ -213,20 +213,3 @@ export function countValues(series, field) {
   const values = series && Array.isArray(series[field]) ? series[field] : [];
   return values.reduce((n, v) => (num(v) !== null ? n + 1 : n), 0);
 }
-
-/**
- * The overview's rows: every instance and cluster in one list, instances first, each in the order the API gives. Each
- * row keeps its own fields and gains `kind`, a display `name`, the `href` of its page, and a `key` that is unique across
- * both kinds.
- */
-export function overviewRows(response) {
-  if (!response) return [];
-  const rows = [];
-  for (const i of response.instances || []) {
-    rows.push({ ...i, kind: "Instance", name: i.slug, href: `/instances/${encodeURIComponent(i.id)}`, key: `instance:${i.id}` });
-  }
-  for (const c of response.clusters || []) {
-    rows.push({ ...c, kind: "Cluster", href: `/clusters/${encodeURIComponent(c.id)}`, key: `cluster:${c.id}` });
-  }
-  return rows;
-}

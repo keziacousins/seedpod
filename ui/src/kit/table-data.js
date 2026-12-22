@@ -26,10 +26,10 @@ export const longestFigure = (rows, key) =>
 function shownText(column, row) {
   if (column.kind === "name") return [row.name, row.sub];
   const value = row[column.key];
-  if (column.kind === "usage") return [usageText(value)];
+  if (column.kind === "usage") return value?.pending ? [] : [usageText(value)];
   if (column.kind === "link") return [linkText(value)];
   if (column.kind === "tags") return value || [];
-  return [value];
+  return [value, row[`${column.key}Note`]?.text];
 }
 
 export function matches(row, columns, filter) {

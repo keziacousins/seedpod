@@ -34,6 +34,12 @@ describe("ConfirmDialog", () => {
     expect(button("Destroy cluster").className).toContain("sp-btn-primary");
   });
 
+  it("confirmDisabled: the confirm button is disabled and focus starts on Cancel", async () => {
+    await show({ confirmDisabled: true });
+    expect(button("Destroy cluster").disabled).toBe(true);
+    expect(document.activeElement).toBe(button("Cancel"));
+  });
+
   it("K3: with choices, focus starts on the first one", async () => {
     const onChange = vi.fn();
     await show({

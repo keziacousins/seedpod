@@ -6,24 +6,10 @@ import { Segments } from "./Segments.jsx";
 import { StateMark } from "./StateMark.jsx";
 import { Cell, NameCell } from "./table-cells.jsx";
 import { age, longestFigure, matches, nextSort, sortRows } from "./table-data.js";
+import { useSlow } from "./useSlow.js";
 
-const LOADING_AFTER_MS = 300;
 /** What a column with no width of its own counts for, when there is not room for them all. */
 const FREE_COLUMN = 80;
-
-/** True once `waiting` has lasted long enough to be worth saying (E1). */
-function useSlow(waiting) {
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    if (!waiting) return undefined;
-    const timer = setTimeout(() => setSlow(true), LOADING_AFTER_MS);
-    return () => {
-      clearTimeout(timer);
-      setSlow(false);
-    };
-  }, [waiting]);
-  return waiting && slow;
-}
 
 /** The API's own words, a way to try again, and how old the rows still shown are (E4). */
 function LoadError({ error, hasRows }) {
@@ -49,9 +35,13 @@ function LoadError({ error, hasRows }) {
 /**
  * Every list is this table (C2).
  *
- * `columns`: `{key, label, kind: name|usage|text|mono|link|tags, width, sortValue, render, limits}`; the first is the
- * name. `groups`: `{id, label, test, columns}`; the first is chosen at the start. The sort, the filter text and the
- * group are `{sort: {key, dir: "asc"|"desc"}, filter, group}`, kept here unless `view` and `onViewChange` are given.
+ * `columns`: `{key, label, kind: name|usage|text|mono|link|tags, width, sortValue, render, limits, wrap}`; the first is
+ * the name. `wrap` shows a long text in full, on more lines. `groups`: `{id, label, test, columns, pending, unknown}`;
+ * the first is chosen at the start. `pending` is for a group whose rows are read only when it is chosen: until they are
+ * here it has no count, and shows "Loading". `unknown` is for one whose rows did not all come: it has no count, and never
+ * says it is empty. The sort, the filter text and the group are `{sort: {key, dir: "asc"|"desc"}, filter, group}`, kept
+ * here unless `view` and `onViewChange` are given. `notes` are sentences under the list, about something that is missing
+ * in it.
  *
  * `cover` says how much of a list still shows beside a panel: all of it, the names, or the state marks (L2, L3).
  * `embed` is a short table inside an overview, with no filter bar and no scroll area of its own.
@@ -71,6 +61,7 @@ export function DataTable({
   loading,
   error,
   emptyText = "Nothing here yet.",
+  notes = [],
   view,
   onViewChange,
 }) {
@@ -99,12 +90,14 @@ export function DataTable({
 
   const hasRows = rows.length > 0;
   const known = hasRows || (!loading && !error);
-  const slow = useSlow(Boolean(loading) && !hasRows);
+  const pending = Boolean(group?.pending);
+  const unknown = Boolean(group?.unknown);
+  const slow = useSlow(pending ? !error : Boolean(loading) && !hasRows);
 
   let note = null;
   if (slow) note = "Loading";
-  else if (known && !loading && !sorted.length) {
-    note = filter.trim() && hasRows ? `Nothing matches "${filter}".` : emptyText;
+  else if (known && !loading && !pending && !sorted.length) {
+    note = filter.trim() && hasRows ? `Nothing matches "${filter}".` : unknown ? null : emptyText;
   }
 
   const keyOf = typeof rowKey === "function" ? rowKey : (row) => row[rowKey];
@@ -149,7 +142,7 @@ export function DataTable({
               options={groups.map((option) => ({
                 id: option.id,
                 label: option.label,
-                count: known
+                count: known && !option.pending && !option.unknown
                   ? rows.filter((row) => option.test(row) && matches(row, option.columns || columns, filter)).length
                   : undefined,
               }))}
@@ -158,6 +151,8 @@ export function DataTable({
           <div class="sp-table-end">
             <span class="sp-table-count sp-num">
               {known &&
+                !pending &&
+                !(unknown && !inGroup.length) &&
                 (sorted.length === inGroup.length
                   ? `${inGroup.length} ${inGroup.length === 1 ? "row" : "rows"}`
                   : `${sorted.length} of ${inGroup.length}`)}
@@ -237,6 +232,13 @@ export function DataTable({
           {note}
         </div>
       </div>
+      {!embed && (
+        <div aria-live="polite" class={notes.length ? "sp-table-foot" : undefined}>
+          {notes.map((text) => (
+            <p key={text}>{text}</p>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

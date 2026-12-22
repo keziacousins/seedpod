@@ -72,6 +72,15 @@ describe("FormPanel", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("submitDisabled: nothing sends the form, and it can still be closed", async () => {
+    const onSubmit = vi.fn();
+    await show(panel({ submitDisabled: true, onSubmit }));
+    await act(() => fireEvent.submit(document.querySelector("form")));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-sp-submit]").disabled).toBe(true);
+    expect(button("Cancel").disabled).toBe(false);
+  });
+
   it("F4: the API's text is shown unchanged above the buttons and announced", async () => {
     await show(panel({ error: "409: cluster 'x' <already> exists" }));
     const alert = screen.getByRole("alert");

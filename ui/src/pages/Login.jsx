@@ -1,8 +1,7 @@
 import { useState } from "preact/hooks";
-import { route } from "preact-router";
 import { apiClient } from "../lib/api-client";
 
-export function Login({ onLogin }) {
+export function Login({ onLogin, theme }) {
   const [token, setToken] = useState("");
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -25,7 +24,6 @@ export function Login({ onLogin }) {
 
       // Token is valid - notify parent
       onLogin(token);
-      route("/clusters");
     } catch (err) {
       setError(err.message);
       apiClient.setToken(null);
@@ -39,13 +37,7 @@ export function Login({ onLogin }) {
       <div className="login-box">
         <div className="login-header">
           <div className="login-logo">
-            <picture>
-              <source
-                srcset="/logo-dark.svg"
-                media="(prefers-color-scheme: dark)"
-              />
-              <img src="/logo-light.svg" alt="Seedpod" />
-            </picture>
+            <img src={theme === "dark" ? "/logo-dark.svg" : "/logo-light.svg"} alt="Seedpod" />
           </div>
           <h1>Seedpod</h1>
         </div>
