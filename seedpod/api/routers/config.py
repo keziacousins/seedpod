@@ -120,7 +120,7 @@ def _profile_summary(name: str, raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def _load_profiles(config_dir: Path) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
-    """The profiles, and for each file no deployment can use, why (DR-0070)."""
+    """The profiles, and for each file no deployment can use, why (DR-0071)."""
     profiles: dict[str, dict[str, Any]] = {}
     broken: dict[str, str] = {}
     for name in _profile_names(config_dir):

@@ -1,4 +1,4 @@
-"""Broken files in ``config/``: what the config routes and a rules reload answer (DR-0070).
+"""Broken files in ``config/``: what the config routes and a rules reload answer (DR-0071).
 The real app over ``httpx.ASGITransport``, on a copy of the config tree that a test can damage."""
 
 from __future__ import annotations

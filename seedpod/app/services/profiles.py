@@ -109,7 +109,7 @@ def _check_resolution_strategy(name: str, raw: Mapping[str, Any]) -> None:
 def read_profile(config_dir: Path, name: str) -> tuple[dict[str, Any], EnvironmentVariables]:
     """The parsed file of a profile, and its variables. Raises ``PermanentError``:
     ``NOT_FOUND`` with no file, ``INVALID_INPUT`` for a file that no deployment can use
-    (DR-0070). A strategy v2 does not support is not checked here: such a file can be
+    (DR-0071). A strategy v2 does not support is not checked here: such a file can be
     read and shown, and ``load_deployment_profile`` refuses it."""
     path = config_dir / "deployment-profiles" / f"{name}.yml"
     detail = {"profile": name, "path": str(path)}

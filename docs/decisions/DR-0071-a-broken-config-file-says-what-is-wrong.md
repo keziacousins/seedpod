@@ -1,12 +1,12 @@
 ---
-title: DR-0070 — a broken config file says what is wrong
+title: DR-0071 — a broken config file says what is wrong
 type: decision
 status: active
 created: 2026-12-22
 updated: 2026-12-22
 ---
 
-# DR-0070: a broken config file says what is wrong
+# DR-0071: a broken config file says what is wrong
 
 **Status: ACTIVE.** Makes the "fail-fast" load of `deployment-rules.yml` (seam D, step 4) stricter than v1.
 

@@ -106,7 +106,7 @@ class DeploymentDecision:
 
 
 def _mapping(value: Any, where: str) -> Mapping[str, Any]:
-    """A key with nothing after it is ``None`` in YAML, and means nothing (DR-0070)."""
+    """A key with nothing after it is ``None`` in YAML, and means nothing (DR-0071)."""
     if value is None:
         return {}
     if not isinstance(value, Mapping):
@@ -175,7 +175,7 @@ def _validate(config: RuleConfig) -> list[str]:
     raise point."""
     errors: list[str] = []
 
-    # DR-0070: enable and disable find a rule by its name, so two of one name cannot be
+    # DR-0071: enable and disable find a rule by its name, so two of one name cannot be
     # told apart. Compared as text, as the URL of those routes has it.
     names = Counter(str(rule.name) for rule in config.rules)
     errors.extend(f"{n} rules have the name '{name}'" for name, n in names.items() if n > 1)
