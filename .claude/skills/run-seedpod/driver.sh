@@ -6,7 +6,8 @@
 # tidiness: `scripts/build_release.py` refuses to build from a dirty tree and
 # counts UNTRACKED files as dirty (`git status --porcelain`), so a smoke that
 # drops `seedpod.pid` or `db/` into the checkout silently blocks the next
-# release. Hence SEEDPOD_PID_FILE, SEEDPOD_LOG_DIR and an absolute sqlite path.
+# release. Hence SEEDPOD_PID_FILE, SEEDPOD_LOG_DIR,
+# SEEDPOD_SNAPSHOT_STORAGE_PATH and an absolute sqlite path.
 #
 # Usage:
 #   driver.sh up      build the SPA, init state, launch, wait for health
@@ -62,6 +63,7 @@ write_env() {
     echo "export SEEDPOD_API_PORT=$PORT"
     echo "export SEEDPOD_PID_FILE=\"$STATE/seedpod.pid\""
     echo "export SEEDPOD_LOG_DIR=\"$STATE/logs\""
+    echo "export SEEDPOD_SNAPSHOT_STORAGE_PATH=\"$STATE/snapshots\""
     echo "export SEEDPOD_LOG_TO_FILE=false"
     echo "export SEEDPOD_LOG_TO_CONSOLE=true"
     echo "export SEEDPOD_ENVIRONMENT=development"
@@ -149,10 +151,22 @@ cmd_smoke() {
   if [ "$fail" = 0 ]; then echo "==> all checks passed"; else echo "==> FAILURES"; return 1; fi
 }
 
+# Stops only the server of this STATE. Others may run on this machine: another session's, or yours. The PID file is
+# the server's own; launcher.pid is `uv run`, its parent. A stale file can name a number that something else has now,
+# so the command is looked at first.
 cmd_down() {
-  [ -f "$STATE/launcher.pid" ] && kill "$(cat "$STATE/launcher.pid")" 2>/dev/null || true
-  pkill -f 'python start.py' 2>/dev/null || true
-  sleep 1
+  local file pid pids=""
+  for file in seedpod.pid launcher.pid; do
+    pid="$(cat "$STATE/$file" 2>/dev/null || true)"
+    case "$pid" in ''|*[!0-9]*) continue ;; esac
+    case "$(ps -o command= -p "$pid" 2>/dev/null || true)" in
+      *"start.py"*) kill "$pid" 2>/dev/null || true; pids="$pids $pid" ;;
+    esac
+  done
+  for pid in $pids; do
+    for _ in $(seq 1 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
+    if kill -0 "$pid" 2>/dev/null; then echo "!! process $pid did not stop" >&2; return 1; fi
+  done
   rm -f "$STATE/launcher.pid"
   echo "==> stopped"
 }

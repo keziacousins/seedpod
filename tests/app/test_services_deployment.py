@@ -19,7 +19,7 @@ from seedpod.core.deploy_wave import (
 from seedpod.core.errors import PermanentError
 from seedpod.core.events import ProvisionSucceeded
 from seedpod.core.records import ClusterState, DeploymentState, Origin
-from seedpod.data.repositories import PresetRepository
+from seedpod.data.repositories import PresetRepository, SnapshotRepository
 from seedpod.engine.steps.cluster import LoadSpec, LoadSpecParams
 from seedpod.engine.steps.deploy import DeployLoadAudit, DeployLoadAuditParams
 from tests.engine.fakes import make_step_context
@@ -38,7 +38,7 @@ def deployment_service(
     return DeploymentService(
         dispatcher, repos, uow, rules=rules, crypto=crypto, clock=clock,
         manifest_resolver=manifest_resolver, dns=None, id_gen=id_gen, config_dir=config_dir,
-        deployment_audits=deployment_audits_repo, secrets=secrets_repo, default_provider="fake",
+        deployment_audits=deployment_audits_repo, secrets=secrets_repo, snapshots=SnapshotRepository(), default_provider="fake",
     )
 
 
@@ -279,7 +279,7 @@ async def test_redeploy_onto_the_original_active_cluster_actually_starts(
         ProvisionSucceeded(at=clock.now(), actor="engine:run:r1", public_ip="1.2.3.4", kubeconfig_ref="ref"),
     )
 
-    again = await deployment_service.redeploy(first.deployment_id, actor="api:redeployer")
+    again = await deployment_service.redeploy(first.deployment_id, actor="api:redeployer", key_environment="all")
 
     assert again.cluster_id == first.cluster_id
     assert again.deployment_id != first.deployment_id
@@ -401,7 +401,7 @@ services:
     service = DeploymentService(
         dispatcher, repos, uow, rules=rules, crypto=crypto, clock=clock,
         manifest_resolver=ManifestResolver(ghcr_service=None), dns=None, id_gen=id_gen, config_dir=root,
-        deployment_audits=deployment_audits_repo, secrets=secrets_repo,
+        deployment_audits=deployment_audits_repo, secrets=secrets_repo, snapshots=SnapshotRepository(),
         default_provider="fake", default_profile="needs-registry",
     )
     result = await service.version_update(
@@ -448,7 +448,7 @@ async def test_manifest_resolution_never_runs_inside_an_open_uow(
     service = DeploymentService(
         dispatcher, repos, uow, rules=rules, crypto=crypto, clock=clock,
         manifest_resolver=checking_resolver, dns=None, id_gen=id_gen, config_dir=config_dir,
-        deployment_audits=deployment_audits_repo, secrets=secrets_repo, default_provider="fake",
+        deployment_audits=deployment_audits_repo, secrets=secrets_repo, snapshots=SnapshotRepository(), default_provider="fake",
     )
     result = await service.version_update(
         key_environment="all",
@@ -539,7 +539,7 @@ async def test_unknown_environment_fails_secret_loading_loudly_not_as_zero_secre
     service = DeploymentService(
         dispatcher, repos, uow, rules=rules, crypto=crypto, clock=clock,
         manifest_resolver=manifest_resolver, dns=None, id_gen=id_gen, config_dir=config_dir,
-        deployment_audits=deployment_audits_repo, secrets=secrets_repo, default_provider="fake",
+        deployment_audits=deployment_audits_repo, secrets=secrets_repo, snapshots=SnapshotRepository(), default_provider="fake",
     )
     result = await service.version_update(
         key_environment="all",
@@ -597,7 +597,7 @@ async def test_deployment_preview_secret_bearing_profile_succeeds_via_redaction(
     service = DeploymentService(
         dispatcher, repos, uow, rules=rules, crypto=crypto, clock=clock,
         manifest_resolver=manifest_resolver, dns=None, id_gen=id_gen, config_dir=_REPO_CONFIG_DIR,
-        deployment_audits=deployment_audits_repo, secrets=secrets_repo, default_provider="fake",
+        deployment_audits=deployment_audits_repo, secrets=secrets_repo, snapshots=SnapshotRepository(), default_provider="fake",
     )
 
     preview = await service.deployment_preview(
@@ -623,7 +623,7 @@ async def test_deployment_preview_missing_secret_raises_not_silently_lenient(
     service = DeploymentService(
         dispatcher, repos, uow, rules=rules, crypto=crypto, clock=clock,
         manifest_resolver=manifest_resolver, dns=None, id_gen=id_gen, config_dir=_REPO_CONFIG_DIR,
-        deployment_audits=deployment_audits_repo, secrets=secrets_repo, default_provider="fake",
+        deployment_audits=deployment_audits_repo, secrets=secrets_repo, snapshots=SnapshotRepository(), default_provider="fake",
     )
 
     with pytest.raises(PermanentError, match="tailscale_auth_key"):
@@ -676,7 +676,7 @@ async def test_deployment_preview_renders_a_provider_host_profile_via_synthetic_
     service = DeploymentService(
         dispatcher, repos, uow, rules=rules, crypto=crypto, clock=clock,
         manifest_resolver=manifest_resolver, dns=None, id_gen=id_gen, config_dir=root,
-        deployment_audits=deployment_audits_repo, secrets=secrets_repo, default_provider="fake",
+        deployment_audits=deployment_audits_repo, secrets=secrets_repo, snapshots=SnapshotRepository(), default_provider="fake",
     )
 
     preview = await service.deployment_preview(
@@ -748,7 +748,7 @@ services:
     service = DeploymentService(
         dispatcher, repos, uow, rules=rules, crypto=crypto, clock=clock,
         manifest_resolver=manifest_resolver, dns=None, id_gen=id_gen, config_dir=root,
-        deployment_audits=deployment_audits_repo, secrets=secrets_repo, default_provider="fake",
+        deployment_audits=deployment_audits_repo, secrets=secrets_repo, snapshots=SnapshotRepository(), default_provider="fake",
     )
 
     result = await service.deploy_direct(
@@ -783,7 +783,7 @@ async def test_deployment_preview_environment_override_is_exact(
     service = DeploymentService(
         dispatcher, repos, uow, rules=rules, crypto=crypto, clock=clock,
         manifest_resolver=manifest_resolver, dns=None, id_gen=id_gen, config_dir=_REPO_CONFIG_DIR,
-        deployment_audits=deployment_audits_repo, secrets=secrets_repo, default_provider="fake",
+        deployment_audits=deployment_audits_repo, secrets=secrets_repo, snapshots=SnapshotRepository(), default_provider="fake",
     )
 
     preview = await service.deployment_preview(
@@ -814,7 +814,7 @@ async def test_deployment_preview_without_override_falls_back_to_profile_environ
     service = DeploymentService(
         dispatcher, repos, uow, rules=rules, crypto=crypto, clock=clock,
         manifest_resolver=manifest_resolver, dns=None, id_gen=id_gen, config_dir=_REPO_CONFIG_DIR,
-        deployment_audits=deployment_audits_repo, secrets=secrets_repo, default_provider="fake",
+        deployment_audits=deployment_audits_repo, secrets=secrets_repo, snapshots=SnapshotRepository(), default_provider="fake",
     )
 
     with pytest.raises(PermanentError, match="tailscale_auth_key"):
@@ -862,7 +862,7 @@ async def test_preset_deploy_data_initialization_reaches_the_stored_audit_end_to
     deployment_service = DeploymentService(
         dispatcher, repos, uow, rules=rules, crypto=crypto, clock=clock,
         manifest_resolver=manifest_resolver, dns=None, id_gen=id_gen, config_dir=config_dir,
-        deployment_audits=deployment_audits_repo, secrets=secrets_repo, default_provider="fake",
+        deployment_audits=deployment_audits_repo, secrets=secrets_repo, snapshots=SnapshotRepository(), default_provider="fake",
     )
     preset_service = PresetService(PresetRepository(), deployment_service, uow, clock, id_gen, config_dir)
 
@@ -886,7 +886,9 @@ async def test_preset_deploy_data_initialization_reaches_the_stored_audit_end_to
         DeployLoadAuditParams(deployment_id=result.deployment_id), make_step_context(cluster_id=result.cluster_id)
     )
 
-    assert output.data_initialization == SnapshotRestoreSpec(restore_from_snapshot="snap-abc123")
+    assert output.data_initialization == SnapshotRestoreSpec(
+        restore_from_snapshot="snap-abc123", key_environment="all"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -950,7 +952,7 @@ async def test_provider_host_profile_defers_at_decision_time_then_rehydrates_at_
     service = DeploymentService(
         dispatcher, repos, uow, rules=rules, crypto=crypto, clock=clock,
         manifest_resolver=manifest_resolver, dns=None, id_gen=id_gen, config_dir=_REPO_CONFIG_DIR,
-        deployment_audits=deployment_audits_repo, secrets=secrets_repo, default_provider="fake",
+        deployment_audits=deployment_audits_repo, secrets=secrets_repo, snapshots=SnapshotRepository(), default_provider="fake",
     )
     async with uow() as tx:
         for key in _NODNS_REQUIRED_SECRETS:

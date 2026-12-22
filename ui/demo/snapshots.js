@@ -59,13 +59,19 @@ function createSnapshot(world, { cluster_id, name, description = null }) {
   return detail(addSnapshot(world, cluster, name, description));
 }
 
+// The types that need no command from the profile. No profile of the demo has one.
+const COMMANDS = ["postgres", "mysql"];
+
 /**
- * As in the server: any cluster is taken, a service with no running pod fails and the others go on, and the answer of a
+ * As in the server: the cluster must be active, a database with no restore command is refused, a service with no running pod fails and the others go on, and the answer of a
  * failed restore is 200. A test names the pods that are missing with `demo_missing_pods` on the cluster.
  */
 function restore(world, id, { cluster_id, services }) {
   const cluster = clusterOf(world, cluster_id);
   const snapshot = snapshotOf(world, id);
+  if (cluster.status !== "active") {
+    throw new ApiError(409, `cannot restore into cluster ${cluster.id}: it is ${cluster.status}, and must be active`);
+  }
   const missing = snapshot.services.map((s) => s.service_name).filter((name) => !databasesOf(cluster).includes(name));
   if (missing.length) {
     throw new ApiError(
@@ -74,6 +80,11 @@ function restore(world, id, { cluster_id, services }) {
     );
   }
   const wanted = snapshot.services.map((s) => s.service_name).filter((name) => !services?.length || services.includes(name));
+  const without = snapshot.services.filter((s) => wanted.includes(s.service_name) && !COMMANDS.includes(s.persistence_type));
+  if (without.length) {
+    const names = without.map((s) => s.service_name).join(", ");
+    throw new ApiError(400, `no restore command for: ${names}. Add restore_command to the target's profile, or choose the other databases.`);
+  }
   const services_failed = wanted.filter((name) => cluster.demo_missing_pods?.includes(name));
   const services_restored = wanted.filter((name) => !services_failed.includes(name));
   const success = !services_failed.length;

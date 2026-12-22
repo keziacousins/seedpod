@@ -13,6 +13,7 @@ these reads against a controlled backend instead of a real cluster").
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import httpx
@@ -23,6 +24,7 @@ from seedpod.app.services.snapshot_service import SnapshotIncompatible
 from seedpod.core.codec import decode_event
 from seedpod.core.errors import InfrastructureUnreachableError
 from seedpod.core.events import DeploySucceeded, ProvisionSucceeded
+from seedpod.data.repositories import ACTIVE_RUN_STATUSES
 from seedpod.providers.kubectl import KubectlConfig, KubectlProvider
 from tests.conformance.fake_kubectl import FakeKubectlBackend, FakeKubectlTransport
 from tests.conformance.harness import Fault
@@ -76,7 +78,20 @@ async def _birth_active_snapshot_cluster(
             text("UPDATE clusters SET encrypted_kubeconfig = :enc, kubeconfig_key_class = :kc WHERE id = :id"),
             {"enc": encrypted, "kc": key_class, "id": result.cluster_id},
         )
+    await _deploy_run_ended(app, result.cluster_id)
     return result.cluster_id, result.deployment_id
+
+
+async def _deploy_run_ended(app, cluster_id: str) -> None:
+    """The executor admits this cluster's real ``deploy-waves`` run in the background. It fails at its first step,
+    because these profiles render no manifests. Until then a restore is refused (DR-0066)."""
+    async with asyncio.timeout(10):
+        while True:
+            async with app.uow() as tx:
+                runs = [r for r in app.repos.workflow_runs.list_all(tx) if r.cluster_id == cluster_id]
+            if runs and all(r.status not in ACTIVE_RUN_STATUSES for r in runs):
+                return
+            await asyncio.sleep(0.01)
 
 
 def _install_fake_kubectl(app, *, backend: FakeKubectlBackend | None = None) -> FakeKubectlBackend:
