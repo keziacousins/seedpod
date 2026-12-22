@@ -1,0 +1,242 @@
+import { useEffect, useState } from "preact/hooks";
+import { Button } from "./Button.jsx";
+import { FilterInput } from "./FilterInput.jsx";
+import { Icon } from "./Icon.jsx";
+import { Segments } from "./Segments.jsx";
+import { StateMark } from "./StateMark.jsx";
+import { Cell, NameCell } from "./table-cells.jsx";
+import { age, longestFigure, matches, nextSort, sortRows } from "./table-data.js";
+
+const LOADING_AFTER_MS = 300;
+/** What a column with no width of its own counts for, when there is not room for them all. */
+const FREE_COLUMN = 80;
+
+/** True once `waiting` has lasted long enough to be worth saying (E1). */
+function useSlow(waiting) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const timer = setTimeout(() => setSlow(true), LOADING_AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [waiting]);
+  return waiting && slow;
+}
+
+/** The API's own words, a way to try again, and how old the rows still shown are (E4). */
+function LoadError({ error, hasRows }) {
+  const [, setTick] = useState(0);
+  const dated = hasRows && error.asOf != null;
+  useEffect(() => {
+    if (!dated) return undefined;
+    const timer = setInterval(() => setTick((tick) => tick + 1), 30000);
+    return () => clearInterval(timer);
+  }, [dated]);
+  return (
+    <div class="sp-table-error">
+      <StateMark tone="fail" />
+      <div>
+        <p role="alert">{error.message}</p>
+        {dated && <p class="sp-table-age">These rows are {age(error.asOf)} old.</p>}
+      </div>
+      {error.onRetry && <Button onClick={error.onRetry}>Try again</Button>}
+    </div>
+  );
+}
+
+/**
+ * Every list is this table (C2).
+ *
+ * `columns`: `{key, label, kind: name|usage|text|mono|link|tags, width, sortValue, render, limits}`; the first is the
+ * name. `groups`: `{id, label, test, columns}`; the first is chosen at the start. The sort, the filter text and the
+ * group are `{sort: {key, dir: "asc"|"desc"}, filter, group}`, kept here unless `view` and `onViewChange` are given.
+ *
+ * `cover` says how much of a list still shows beside a panel: all of it, the names, or the state marks (L2, L3).
+ * `embed` is a short table inside an overview, with no filter bar and no scroll area of its own.
+ */
+export function DataTable({
+  label = "Filter",
+  columns,
+  rows = [],
+  rowKey = "id",
+  groups,
+  selectedKey,
+  hrefFor,
+  onOpen,
+  cover = "none",
+  embed,
+  action,
+  loading,
+  error,
+  emptyText = "Nothing here yet.",
+  view,
+  onViewChange,
+}) {
+  const [own, setOwn] = useState({});
+  const current = view ?? own;
+  const change = (part) => {
+    const next = { ...current, ...part };
+    if (!view) setOwn(next);
+    onViewChange?.(next);
+  };
+
+  const filter = (!embed && current.filter) || "";
+  const group = !embed && groups ? groups.find(({ id }) => id === current.group) || groups[0] : undefined;
+  const shownColumns = group?.columns || columns;
+  const inGroup = group ? rows.filter(group.test) : rows;
+  const sorted = sortRows(
+    inGroup.filter((row) => matches(row, shownColumns, filter)),
+    shownColumns.find(({ key }) => key === current.sort?.key),
+    current.sort?.dir,
+  );
+
+  // From the group's rows, not the filtered ones, so that typing moves no line.
+  const figureChars = Object.fromEntries(
+    shownColumns.filter(({ kind }) => kind === "usage").map(({ key }) => [key, longestFigure(inGroup, key)]),
+  );
+
+  const hasRows = rows.length > 0;
+  const known = hasRows || (!loading && !error);
+  const slow = useSlow(Boolean(loading) && !hasRows);
+
+  let note = null;
+  if (slow) note = "Loading";
+  else if (known && !loading && !sorted.length) {
+    note = filter.trim() && hasRows ? `Nothing matches "${filter}".` : emptyText;
+  }
+
+  const keyOf = typeof rowKey === "function" ? rowKey : (row) => row[rowKey];
+  const stateWritten = cover === "none" && shownColumns.some(({ key }) => key === "state");
+  const keepMarkSpace = rows.some((row) => row.tone && row.tone !== "none");
+  const openable = Boolean(hrefFor || onOpen);
+
+  /** A click anywhere on a row does what the name does. Links and buttons in the row keep their own click. */
+  const openRow = (event, row) => {
+    if (event.target.closest("a, button, input, label, select")) return;
+    const href = hrefFor?.(row);
+    if (href && (event.button === 1 || event.metaKey || event.ctrlKey || event.shiftKey)) {
+      window.open(href, "_blank", "noopener");
+    } else if (!event.button && !window.getSelection()?.toString()) {
+      // With no handler, a click on the link itself lets the router follow it.
+      if (onOpen) onOpen(row);
+      else event.currentTarget.querySelector("a.sp-table-name")?.click();
+    }
+  };
+
+  // Widths come from the columns (C1). A list scrolls sideways when they do not fit. A short table has no scroll area,
+  // so there they become shares of its box (cqw) once their sum is wider than it. A covered list has one column.
+  const total = shownColumns.reduce((sum, { width }) => sum + (width || FREE_COLUMN), 0);
+  const widthOf = ({ width }) => {
+    if (cover !== "none" || !width) return undefined;
+    return { width: embed ? `min(${width}px, ${(100 * width) / total}cqw)` : `${width}px` };
+  };
+  const minWidth = cover === "none" && !embed ? { minWidth: `${total}px` } : undefined;
+
+  const classes = ["sp-table", embed && "sp-table-embed", cover !== "none" && `sp-table-${cover}`];
+
+  return (
+    <div class={classes.filter(Boolean).join(" ")}>
+      {!embed && (
+        <div class="sp-table-bar">
+          <FilterInput class="sp-table-filter" label={label} value={filter} onChange={(text) => change({ filter: text })} />
+          {groups && (
+            <Segments
+              label="Show"
+              value={group.id}
+              onChange={(id) => change({ group: id })}
+              options={groups.map((option) => ({
+                id: option.id,
+                label: option.label,
+                count: known
+                  ? rows.filter((row) => option.test(row) && matches(row, option.columns || columns, filter)).length
+                  : undefined,
+              }))}
+            />
+          )}
+          <div class="sp-table-end">
+            <span class="sp-table-count sp-num">
+              {known &&
+                (sorted.length === inGroup.length
+                  ? `${inGroup.length} ${inGroup.length === 1 ? "row" : "rows"}`
+                  : `${sorted.length} of ${inGroup.length}`)}
+            </span>
+            {action && (
+              <Button kind="primary" href={action.href} onClick={action.onClick}>
+                {action.label}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+      {error && <LoadError error={error} hasRows={hasRows} />}
+      <div class="sp-table-scroll">
+        <table style={minWidth} aria-label={embed ? label : undefined} aria-busy={loading ? "true" : undefined}>
+          <thead>
+            <tr>
+              {shownColumns.map((column) => {
+                const dir = current.sort?.key === column.key ? current.sort.dir : null;
+                return (
+                  <th
+                    key={column.key}
+                    scope="col"
+                    style={widthOf(column)}
+                    aria-sort={dir ? (dir === "asc" ? "ascending" : "descending") : "none"}
+                  >
+                    <button
+                      type="button"
+                      class="sp-table-sort"
+                      title={column.label}
+                      onClick={() => change({ sort: nextSort(current.sort, column) })}
+                    >
+                      <span class="sp-clip">{column.label}</span>
+                      {dir && <Icon name={dir === "asc" ? "up" : "down"} />}
+                    </button>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {sorted.map((row) => {
+              const key = keyOf(row);
+              const selected = selectedKey != null && key === selectedKey;
+              const rowClass = [openable && "sp-table-openable", selected && "sp-selected"].filter(Boolean).join(" ");
+              return (
+                <tr
+                  key={key}
+                  class={rowClass || undefined}
+                  aria-current={selected ? "true" : undefined}
+                  onClick={openable ? (event) => openRow(event, row) : undefined}
+                  onAuxClick={openable ? (event) => event.button === 1 && openRow(event, row) : undefined}
+                >
+                  {shownColumns.map((column, i) => (
+                    <td key={column.key}>
+                      {i ? (
+                        <Cell column={column} row={row} figureChars={figureChars[column.key]} />
+                      ) : (
+                        <NameCell
+                          column={column}
+                          row={row}
+                          href={hrefFor?.(row)}
+                          onOpen={onOpen}
+                          cover={cover}
+                          labelMark={!stateWritten}
+                          keepMarkSpace={keepMarkSpace}
+                        />
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <div role="status" class={note ? "sp-table-note" : undefined}>
+          {note}
+        </div>
+      </div>
+    </div>
+  );
+}

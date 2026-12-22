@@ -129,3 +129,7 @@ jobs:
         # The build is a real check: it is what caught nothing so far only because
         # someone ran it by hand every time.
         run: npm run build
+      - name: Browser for the UI rules
+        run: npx playwright install --with-deps chromium
+      - name: UI rules (docs/design/ui.md)
+        run: npm run test:e2e

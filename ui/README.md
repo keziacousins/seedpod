@@ -35,7 +35,15 @@ It prints the key once and never again. There is no key file to read it back fro
 ```bash
 npm test          # vitest, single run
 npm run test:watch
+npm run test:e2e      # the UI rules, in Chromium (first: npx playwright install chromium)
 ```
+
+## Shared components
+
+`src/kit/` has the shared components and the design tokens. Build pages from these. The rules are in
+[docs/design/ui.md](../docs/design/ui.md). To see every component with made-up data, run `npm run dev` and open
+`http://localhost:5173/gallery.html`. The gallery is not part of the build. `npm run test:e2e` checks every gallery
+screen against the rules, so a new screen in `src/gallery/screens/` is checked without a test of its own.
 
 ## Build
 
@@ -81,6 +89,8 @@ src/
 │   │                    MiniEventHud, ConnectionStatus, HiddenSecret, …
 │   └── config/          config browser views
 ├── pages/               one per route above
+├── kit/                 shared components and design tokens (docs/design/ui.md)
+├── gallery/             made-up screens that show the kit; not in the build
 ├── hooks/               useSSE, useEventHistory
 ├── lib/                 api-client, sse-client, event-store, time-utils
 └── styles/
