@@ -68,7 +68,7 @@ const DEPLOYMENT_COLUMNS = [
   }),
   column("services", "Services", 210, { kind: "tags" }),
   column("by", "Deployed by", 130),
-  column("deployed", "Deployed", 100, { sortValue: (row) => row.deployedAt }),
+  column("deployed", "Requested", 100, { sortValue: (row) => row.deployedAt }),
 ];
 
 export function DeploymentsTab({ deployments, now, view, onViewChange }) {

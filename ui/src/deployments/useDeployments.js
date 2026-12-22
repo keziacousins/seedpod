@@ -27,7 +27,9 @@ export function useDeployments({ history = false } = {}) {
   const rows = useMemo(() => deploymentRows(records, names), [records, names]);
 
   const parts = [{ label: "deployments", resource: current }];
-  if (history) parts.push({ label: "replaced and destroyed deployments", resource: all });
+  // Both lists failing in the same way is one failure, said once.
+  const same = current.error && all.error?.message === current.error.message;
+  if (history && !same) parts.push({ label: "replaced and destroyed deployments", resource: all });
   const { error, notes } = listProblems(parts);
   if (clusters.error && !clusters.data) notes.push(`Cluster names are not shown: ${clusters.error.message}`);
 

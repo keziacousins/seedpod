@@ -301,12 +301,29 @@ function move(world, row, status, fields = {}) {
   world.emit("deployment_status_changed", { deployment_id: row.deployment_id, cluster_id: row.cluster_id, old_status: old, new_status: status });
 }
 
-const addRun = (world, row, workflow, status) =>
-  world.workflows.unshift({
-    ...{ id: randomUUID(), workflow, cluster_id: row.cluster_id, instance_id: null, deployment_id: row.deployment_id, status },
-    ...{ failed_step: null, error: null, undo_incomplete: false },
+const ACTIVE_RUNS = ["pending", "running", "blocked", "compensating"];
+const activeRun = (world, clusterId) =>
+  world.workflows.find((run) => run.cluster_id === clusterId && ACTIVE_RUNS.includes(run.status));
+
+const jobEvent = (world, type, run) =>
+  world.emit(type, { run_id: run.id, workflow: run.workflow, cluster_id: run.cluster_id });
+
+/** A run that takes one step of the demo, unless it is ended first. */
+function startRun(world, row, workflow, done) {
+  const run = {
+    ...{ id: randomUUID(), workflow, cluster_id: row.cluster_id, instance_id: null, deployment_id: row.deployment_id },
+    ...{ status: "running", failed_step: null, error: null, undo_incomplete: false },
     ...{ created_at: iso(Date.now()), started_at: iso(Date.now()), finished_at: null },
+  };
+  world.workflows.unshift(run);
+  jobEvent(world, "job_started", run);
+  world.later(() => {
+    if (run.status !== "running") return;
+    Object.assign(run, { status: "succeeded", finished_at: iso(Date.now()) });
+    done?.();
+    jobEvent(world, "job_completed", run);
   });
+}
 
 /** A new deployment, pending. It is deployed only if its cluster is active, as in the server. */
 function newDeployment(world, from, cluster_id) {
@@ -320,14 +337,10 @@ function newDeployment(world, from, cluster_id) {
   move(world, row, "pending");
   world.later(() => {
     if (row.status !== "pending" || clusterOf(world, cluster_id).status !== "active") return;
+    const taken = activeRun(world, cluster_id);
     move(world, row, "deploying");
-    addRun(world, row, "deploy-waves", "running");
-    const [run] = world.workflows;
-    world.later(() => {
-      if (row.status !== "deploying") return;
-      run.status = "succeeded";
-      move(world, row, "active");
-    });
+    // As in the server: with another run on the cluster none starts, and the deployment stays at deploying.
+    if (!taken) startRun(world, row, "deploy-waves", () => row.status === "deploying" && move(world, row, "active"));
   });
   return row;
 }
@@ -364,11 +377,16 @@ function cancel(world, id) {
   if (!["pending", "deploying"].includes(row.status)) {
     throw new ApiError(409, `CancelRequested is not valid for DeploymentRecord in state '${row.status}' (actor='api:demo')`);
   }
-  if (row.status === "deploying") {
-    for (const run of world.workflows) if (run.deployment_id === id && run.status === "running") run.status = "cancelled";
-    addRun(world, row, "deploy-rollback", "succeeded");
-  }
+  const rolling = row.status === "deploying";
   move(world, row, "cancelled");
+  if (rolling) {
+    const run = activeRun(world, row.cluster_id); // whose ever it is, as in the server
+    if (run) {
+      Object.assign(run, { status: "cancelled", finished_at: iso(Date.now()) });
+      jobEvent(world, "job_failed", run);
+    }
+    startRun(world, row, "deploy-rollback");
+  }
   return { status: "cancelled", deployment_id: id };
 }
 

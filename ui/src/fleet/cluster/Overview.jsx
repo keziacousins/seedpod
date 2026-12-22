@@ -121,7 +121,7 @@ function Current({ deployment, links, id }) {
             value: deployment.manifest_version,
             href: deployment.manifest_version && `/config/profiles/${encodeURIComponent(deployment.manifest_version)}`,
           },
-          { label: "Deployed", value: formatWhen(deployment.deployed_at) },
+          { label: "Requested", value: formatWhen(deployment.deployed_at) },
           { label: "Deployed by", value: deployment.deployed_by },
           { label: "Services", value: services.join(", ") },
           ...(deployment.failure_reason ? [{ label: "Error", value: deployment.failure_reason, tone: "fail" }] : []),

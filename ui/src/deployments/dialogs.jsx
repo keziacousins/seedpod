@@ -22,7 +22,7 @@ async function retrigger(deployment) {
   return result;
 }
 
-export function RetriggerDialog({ deployment, busyIds, links, onClose, onDone }) {
+export function RetriggerDialog({ deployment, cluster, busy: other, links, onClose, onDone }) {
   const notify = useNotify();
   const { busy, error, send } = useSend((result) => {
     const id = result.new_deployment_id;
@@ -35,10 +35,10 @@ export function RetriggerDialog({ deployment, busyIds, links, onClose, onDone })
     <Overlay>
       <ConfirmDialog
         title={`Retrigger ${shortId(deployment.deployment_id)}?`}
-        text={retriggerText(deployment.audit_history?.[0], busyIds)}
+        text={retriggerText(deployment.audit_history?.[0], cluster, other)}
         confirmLabel="Retrigger"
         busyLabel="Retriggering"
-        confirmDisabled={busyIds.length > 0}
+        confirmDisabled={Boolean(other.block)}
         busy={busy}
         error={error}
         onConfirm={() => send(() => retrigger(deployment))}
@@ -48,7 +48,7 @@ export function RetriggerDialog({ deployment, busyIds, links, onClose, onDone })
   );
 }
 
-export function RedeployDialog({ deployment, cluster, name, busyIds, links, onClose, onDone }) {
+export function RedeployDialog({ deployment, cluster, name, busy: other, links, onClose, onDone }) {
   const notify = useNotify();
   const { busy, error, send } = useSend((result) => {
     onDone();
@@ -60,10 +60,10 @@ export function RedeployDialog({ deployment, cluster, name, busyIds, links, onCl
     <Overlay>
       <ConfirmDialog
         title={`Redeploy ${shortId(deployment.deployment_id)}?`}
-        text={gone ? `Cluster ${name} is not active any more, so this cannot be redeployed.` : redeployText(cluster, name, busyIds)}
+        text={gone ? `Cluster ${name} is not active any more, so this cannot be redeployed.` : redeployText(cluster, name, other)}
         confirmLabel="Redeploy"
         busyLabel="Redeploying"
-        confirmDisabled={gone || busyIds.length > 0}
+        confirmDisabled={gone || Boolean(other.block)}
         busy={busy}
         error={error}
         onConfirm={() => send(() => post(deployment, "redeploy"))}
@@ -73,7 +73,7 @@ export function RedeployDialog({ deployment, cluster, name, busyIds, links, onCl
   );
 }
 
-export function CancelDialog({ deployment, name, busyIds, onClose, onDone }) {
+export function CancelDialog({ deployment, cluster, name, run, stalled, onClose, onDone }) {
   const notify = useNotify();
   const id = shortId(deployment.deployment_id);
   const { busy, error, send } = useSend(() => {
@@ -85,7 +85,7 @@ export function CancelDialog({ deployment, name, busyIds, onClose, onDone }) {
     <Overlay>
       <ConfirmDialog
         title={`Cancel deployment ${id}?`}
-        text={cancelText(deployment, name, busyIds)}
+        text={cancelText(deployment, { cluster, name, run, stalled })}
         confirmLabel="Cancel deployment"
         cancelLabel="Keep deployment"
         busyLabel="Cancelling"

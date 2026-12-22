@@ -29,7 +29,7 @@ test.afterEach(() => expect(errors).toEqual([]));
 test.describe("the list", () => {
   test("shows each deployment with its cluster by name", async ({ page }) => {
     await open(page, "/deployments");
-    for (const column of ["Deployment", "Status", "Cluster", "Environment", "Deployed by", "Deployed"]) {
+    for (const column of ["Deployment", "Status", "Cluster", "Environment", "Deployed by", "Requested"]) {
       await expect(page.getByRole("columnheader", { name: column, exact: true })).toBeVisible();
     }
     await expect(row(page, "4c1e9a77")).toContainText("exampleco-stack");
@@ -125,7 +125,7 @@ test.describe("L8: the URLs", () => {
 
   test("an unknown ID says so, and the list stays", async ({ page }) => {
     await open(page, "/deployments/none");
-    await expect(panel(page, "none")).toContainText("There is no deployment with this ID, or this key cannot see it.");
+    await expect(panel(page, "none")).toContainText("There is no deployment with this ID.");
     await expect(row(page, "4c1e9a77")).toBeVisible();
     await expect(action(page, "Retrigger")).toHaveCount(0);
   });
@@ -144,7 +144,7 @@ test.describe("the overview", () => {
     await expect(fact(page, "Profile").getByRole("link")).toHaveAttribute("href", "/config/profiles/exampleco-stack");
     await expect(fact(page, "Strategy").getByRole("link")).toHaveAttribute("href", "/config/strategies/branch_discovery_with_fallback");
     await expect(fact(page, "Deployed by")).toHaveText("api:ci-deploy");
-    await expect(fact(page, "Deployed")).not.toHaveText("–");
+    await expect(fact(page, "Requested")).not.toHaveText("–");
     await expect(fact(page, "Became active")).not.toHaveText("–");
     await expect(fact(page, "Spec ref")).toHaveText("spec-4c1e9a77");
     await expect(fact(page, "ID")).toContainText("4c1e9a77");
@@ -225,9 +225,9 @@ test.describe("the actions", () => {
 
   test("Cancel stays, says so, and follows with the rollback", async ({ page }) => {
     const requests = watchRequests(page);
-    await open(page, `/deployments/${LONG}`, { before: { delay: { "POST /api/deployments/*": 300 } } });
+    await open(page, `/deployments/${LONG}`, { before: { stepMs: 1000, delay: { "POST /api/deployments/*": 300 } } });
     await action(page, "Cancel deployment").click();
-    await expect(dialog(page)).toContainText("rolls back every Deployment in its default namespace");
+    await expect(dialog(page)).toContainText("rolls back every Deployment in the default namespace by one revision");
     await expect(dialog(page).getByRole("button", { name: "Keep deployment" })).toBeFocused();
     await dialog(page).getByRole("button", { name: "Cancel deployment" }).dblclick();
     await expect(notice(page)).toContainText("Cancelled deployment a8d41f07.");
@@ -245,6 +245,8 @@ test.describe("the actions", () => {
     ["Cancel deployment", "Cancel deployment", "cancel"],
   ]) {
     test(`F4: ${name} keeps the dialog open with the API's error`, async ({ page }) => {
+      // Its cluster made active, with no run on it.
+      await page.route("**/api/workflows", (request) => request.fulfill({ json: { workflows: [] } }));
       await open(page, "/deployments/61ab30c4", { before: { change: { clusters: { "orders-preview": { status: "active" } } } } });
       await page.route(`**/api/deployments/61ab30c4/${path}`, (request) => request.fulfill({ status: 409, json: { detail: "Not now" } }));
       await action(page, name).click();
@@ -259,20 +261,97 @@ test.describe("the actions", () => {
     await open(page, "/deployments/d4e8a612");
     await expect(fact(page, "Preset")).toHaveText("nightly");
     await action(page, "Retrigger").click();
-    await expect(dialog(page)).toContainText("the preset is not used again");
+    await expect(dialog(page)).toContainText("The preset is not used again.");
     await dialog(page).getByRole("button", { name: "Retrigger" }).click();
     await expect(dialog(page).getByRole("alert")).toHaveText("Nothing was started. No matching rules found");
     expect(urlOf(page)).toBe("/deployments/d4e8a612");
   });
 
-  test("while another deployment runs on the cluster, a new one cannot be started", async ({ page }) => {
-    await open(page, "/deployments/90cc12de");
+  const blocked = async (page, text) => {
     for (const name of ["Retrigger", "Redeploy"]) {
       await action(page, name).click();
-      await expect(dialog(page)).toContainText("Deployment a8d41f07 is being deployed on this cluster.");
+      await expect(dialog(page)).toContainText(text);
       await expect(dialog(page).getByRole("button", { name })).toBeDisabled();
       await page.keyboard.press("Escape");
     }
+  };
+  const runsAre = (page, ...runs) => page.route("**/api/workflows", (request) => request.fulfill({ json: { workflows: runs } }));
+  const on = (workflow, deployment_id) => ({ id: "r1", workflow, status: "running", cluster_id: "3b9d2c44", deployment_id });
+  const allowed = async (page, ...texts) => {
+    await action(page, "Redeploy").click();
+    for (const text of texts) await expect(dialog(page)).toContainText(text);
+    await expect(dialog(page).getByRole("button", { name: "Redeploy" })).toBeEnabled();
+  };
+
+  test("while another deployment runs on the cluster, a new one cannot be started, on both tabs", async ({ page }) => {
+    await open(page, "/deployments/90cc12de");
+    await blocked(page, "Deployment a8d41f07 is being deployed on this cluster.");
+    await page.goto("/deployments/90cc12de/history");
+    await blocked(page, "Deployment a8d41f07 is being deployed on this cluster.");
+  });
+
+  test("a rollback blocks, also after a cancel, until it is finished", async ({ page }) => {
+    await open(page, `/deployments/${LONG}`, { before: { stepMs: 2500 } });
+    await action(page, "Cancel deployment").click();
+    await dialog(page).getByRole("button", { name: "Cancel deployment" }).click();
+    await expect(notice(page)).toContainText("Cancelled");
+    await action(page, "Redeploy").click();
+    await expect(dialog(page)).toContainText("A rollback is running on this cluster.");
+    await expect(dialog(page).getByRole("button", { name: "Redeploy" })).toBeDisabled();
+    // The end of the run reaches the open dialog.
+    await expect(dialog(page).getByRole("button", { name: "Redeploy" })).toBeEnabled();
+  });
+
+  test("another run is named", async ({ page }) => {
+    await runsAre(page, on("destroy-cloud", null));
+    await open(page, "/deployments/90cc12de");
+    await blocked(page, "The cluster is being destroyed.");
+  });
+
+  test("a stuck sibling does not block", async ({ page }) => {
+    await runsAre(page);
+    await open(page, "/deployments/90cc12de");
+    await allowed(page, "Seedpod deploys the same manifests");
+    await expect(dialog(page)).not.toContainText("a8d41f07");
+  });
+
+  test("without the right to read runs, the dialog warns and the panel says so", async ({ page }) => {
+    await open(page, "/deployments/90cc12de", { before: { fail: { "/api/workflows": 403 } } });
+    await expect(fact(page, "Workflow run")).toHaveText("no data");
+    await allowed(page, "Deployment a8d41f07 is at Deploying on this cluster.");
+    await page.keyboard.press("Escape");
+    await link(page, "a8d41f07").click();
+    await expect(panel(page, "a8d41f07").locator(".sp-intro")).toHaveText("Deployment in progress.");
+  });
+
+  test("when neither can be read, the dialog says that it could not check", async ({ page }) => {
+    await open(page, "/deployments/90cc12de", { before: { fail: { "/api/workflows": 403 } } });
+    await page.route("**/api/deployments?cluster_id=*", (request) => request.fulfill({ status: 500, json: { detail: "Broken" } }));
+    await page.reload();
+    await allowed(page, "Seedpod could not check whether another deployment is running here.");
+  });
+
+  test("a deployment that waits on an active cluster says what to do", async ({ page }) => {
+    await runsAre(page);
+    await open(page, "/deployments/61ab30c4", { before: { change: { clusters: { "orders-preview": { status: "active" } } } } });
+    // The banner waits a minute from the last change.
+    await page.clock.fastForward("02:00");
+    await expect(panel(page, "61ab30c4")).toContainText("This deployment is not starting");
+    await expect(panel(page, "61ab30c4")).toContainText("Cancel it, then redeploy it.");
+  });
+
+  test("K3: focus stays in the panel when the button that opened the dialog is gone", async ({ page }) => {
+    await open(page, `/deployments/${LONG}`);
+    await action(page, "Cancel deployment").click();
+    await dialog(page).getByRole("button", { name: "Cancel deployment" }).click();
+    await expect(action(page, "Cancel deployment")).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => document.activeElement.closest("[data-sp-layer]")?.getAttribute("aria-label") || document.activeElement.tagName)).toBe("a8d41f07");
+  });
+
+  test("E4: both lists failing in the same way is said once", async ({ page }) => {
+    await openApp(page, "/deployments?show=all", { before: { fail: { "/api/deployments*": { status: 500, detail: "Broken" } } } });
+    await expect(page.getByRole("alert")).toContainText("Could not load the deployments: Broken.");
+    await expect(page.getByRole("alert")).not.toContainText("replaced");
   });
 });
 
@@ -354,6 +433,7 @@ test.describe("keyboard and layout", () => {
         await expectNoPageScroll(page);
         expect(await cut(".sp-level .sp-table-name b, .sp-level .sp-table-name small")).toEqual([]);
         if (width === 1440) expect(await cut(".sp-panel .sp-clip, .sp-panel .sp-table-scroll")).toEqual([]);
+        if (width === 1280) expect(await cut(".sp-panel .sp-table-scroll")).toEqual([]);
       }
     });
   }

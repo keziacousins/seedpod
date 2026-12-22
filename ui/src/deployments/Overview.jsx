@@ -22,14 +22,14 @@ export function Overview({ deployment, name, clusterKnown, links, runs, stuck, h
     <>
       {failed && (
         <Banner
-          title={failureTitle(deployment.status)}
+          title={failureTitle(deployment)}
           text={deployment.failure_reason || "No reason was recorded."}
           action={hasPods && <Button onClick={() => go(pods)}>Open cluster pods</Button>}
         />
       )}
       {stuck && <Banner tone="warn" title={stuck.title} text={stuck.text} />}
       {deployment.status === "deploying" && !stuck && (
-        <p class="sp-intro">Deployment in progress. Waiting for the rollout to complete.</p>
+        <p class="sp-intro">Deployment in progress.{runs !== null && " Waiting for the rollout to complete."}</p>
       )}
       <Facts items={factsOf(deployment, { name, links: hrefs, runs })} />
       <Section title="Images">

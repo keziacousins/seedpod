@@ -11,12 +11,12 @@ const configLink = (kind, name) =>
   );
 
 const COLUMNS = [
-  { key: "name", label: "Repository", kind: "name", width: 190 },
-  { key: "branch", label: "Branch", kind: "text", width: 130 },
-  { key: "commit", label: "Commit", kind: "mono", width: 90 },
-  { key: "profile", label: "Profile", kind: "text", width: 160, render: (row) => configLink("profiles", row.profile) },
-  { key: "strategy", label: "Strategy", kind: "text", width: 230, render: (row) => configLink("strategies", row.strategy) },
-  { key: "created", label: "Created", kind: "text", width: 170, sortValue: (row) => row.createdAt },
+  { key: "name", label: "Repository", kind: "name", width: 150 },
+  { key: "branch", label: "Branch", kind: "text", width: 90 },
+  { key: "commit", label: "Commit", kind: "mono", width: 80 },
+  { key: "profile", label: "Profile", kind: "text", width: 140, render: (row) => configLink("profiles", row.profile) },
+  { key: "strategy", label: "Strategy", kind: "text", width: 215, render: (row) => configLink("strategies", row.strategy) },
+  { key: "created", label: "Created", kind: "text", width: 150, sortValue: (row) => row.createdAt },
 ];
 
 /** The audit history: what was asked for when the deployment was made. The answer of the deployment has it. */

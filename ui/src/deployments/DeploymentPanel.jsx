@@ -5,10 +5,12 @@ import { useMinute } from "../lib/useMinute.js";
 import { useResource } from "../lib/useResource.js";
 import { CancelDialog, RedeployDialog, RetriggerDialog } from "./dialogs.jsx";
 import { History } from "./History.jsx";
-import { actionsFor, busyOn, isFailed, runsOf, shortId, stuckNote } from "./model.js";
+import { actionsFor, activeRun, busyOn, isFailed, runsOf, shortId, stuckNote } from "./model.js";
 import { Overview } from "./Overview.jsx";
 
 const ON_STATUS = ["deployment_status_changed"];
+// What changes which run has a cluster. The end of a run sends job_completed or job_failed.
+const ON_RUNS = [...ON_STATUS, "cluster_state_changed", "workflow_progress", "job_started", "job_completed", "job_failed"];
 
 /** One deployment: why it failed, what it deployed and where, and what can be done with it. */
 export function DeploymentPanel({ id, tab, row, links, reload }) {
@@ -29,18 +31,17 @@ export function DeploymentPanel({ id, tab, row, links, reload }) {
   const cluster = clusterResource.data || (refused ? null : undefined);
   const name = clusterResource.data?.slug || (clusterId ? shortId(clusterId) : "");
 
-  // For the warnings of the dialogs: what else is being deployed on this cluster.
+  // For the warnings of the dialogs when the runs cannot be read.
   const mayBeBusy = cluster === null || cluster?.status === "active";
   const siblings = useResource(mayBeBusy ? `/api/deployments?cluster_id=${encodeURIComponent(clusterId)}` : null, {
     events: ON_STATUS,
     match: ofCluster,
   });
-  const workflows = useResource(tab === "overview" && deployment ? "/api/workflows" : null, {
-    // Progress has no deployment_id, so it counts only while the rollout runs.
-    events: deployment?.status === "deploying" ? [...ON_STATUS, "workflow_progress"] : ON_STATUS,
-    match: ofCluster,
-  });
-  const runs = workflows.data && runsOf(workflows.data.workflows, id);
+  const workflows = useResource(deployment ? "/api/workflows" : null, { events: ON_RUNS, match: ofCluster });
+  // undefined: being read. null: cannot be read.
+  const runList = workflows.data?.workflows || (workflows.error ? null : undefined);
+  const runs = runList && runsOf(runList, id);
+  const run = runList ? activeRun(runList, clusterId) : undefined;
   const wantsPods = tab === "overview" && deployment && isFailed(deployment) && cluster?.status === "active";
   const pods = useResource(wantsPods ? `/api/clusters/${encodeURIComponent(clusterId)}/pods` : null, {
     events: ["cluster_state_changed", ...ON_STATUS],
@@ -54,6 +55,11 @@ export function DeploymentPanel({ id, tab, row, links, reload }) {
   const status = deployment?.status || row?.record.status;
   const { tone, label } = status ? stateOf("deployment", status) : {};
   const can = deployment ? actionsFor(deployment, cluster) : {};
+  // The runs are read again, because a dialog says what they were.
+  const ask = (action) => {
+    workflows.reload();
+    setAsking(action);
+  };
   const changed = () => {
     resource.reload();
     reload();
@@ -61,12 +67,12 @@ export function DeploymentPanel({ id, tab, row, links, reload }) {
   const actions = deployment && (
     <>
       {can.cancel && (
-        <Button kind="danger" onClick={() => setAsking("cancel")}>
+        <Button kind="danger" onClick={() => ask("cancel")}>
           Cancel deployment
         </Button>
       )}
-      {can.retrigger && <Button onClick={() => setAsking("retrigger")}>Retrigger</Button>}
-      {can.redeploy && <Button onClick={() => setAsking("redeploy")}>Redeploy</Button>}
+      {can.retrigger && <Button onClick={() => ask("retrigger")}>Retrigger</Button>}
+      {can.redeploy && <Button onClick={() => ask("redeploy")}>Redeploy</Button>}
     </>
   );
 
@@ -79,7 +85,17 @@ export function DeploymentPanel({ id, tab, row, links, reload }) {
         { id: "overview", label: "Overview", href: links.deployment(id) },
         { id: "history", label: "History", count: audits?.length, href: links.deployment(id, "history") },
       ];
-  const busyIds = busyOn(siblings.data?.deployments);
+  // Only an active cluster takes the new deployment, so only there can another run be in its way.
+  const busy = mayBeBusy
+    ? busyOn({
+        clusterId,
+        workflows: runList,
+        siblings: siblings.data?.deployments,
+        siblingsFailed: Boolean(siblings.error),
+      })
+    : { block: "", warn: "" };
+  const stuck =
+    deployment && stuckNote(deployment, { cluster, runs, busy: run, now: Math.max(now, workflows.asOf || 0) });
   const dialog = { deployment, links, onClose: () => setAsking(null), onDone: changed };
 
   return (
@@ -107,7 +123,7 @@ export function DeploymentPanel({ id, tab, row, links, reload }) {
                 title={deployment ? "Could not refresh. What is shown may be old." : "Could not load the deployment"}
                 text={
                   resource.error.status === 404
-                    ? "There is no deployment with this ID, or this key cannot see it."
+                    ? "There is no deployment with this ID."
                     : resource.error.message
                 }
                 action={<Button onClick={resource.reload}>Try again</Button>}
@@ -120,17 +136,25 @@ export function DeploymentPanel({ id, tab, row, links, reload }) {
                 name={name}
                 clusterKnown={Boolean(clusterResource.data)}
                 links={links}
-                runs={runs}
-                stuck={stuckNote(deployment, { cluster, runs, now: Math.max(now, workflows.asOf || 0) })}
+                runs={runList === null ? null : runs}
+                stuck={stuck}
                 hasPods={Boolean(pods.data?.pods.length)}
               />
             )}
           </>
         )}
       </Panel>
-      {asking === "retrigger" && <RetriggerDialog {...dialog} busyIds={busyIds} />}
-      {asking === "redeploy" && <RedeployDialog {...dialog} cluster={cluster} name={name} busyIds={busyIds} />}
-      {asking === "cancel" && <CancelDialog {...dialog} name={name} busyIds={busyIds.filter((other) => other !== id)} />}
+      {asking === "retrigger" && <RetriggerDialog {...dialog} cluster={cluster} busy={busy} />}
+      {asking === "redeploy" && <RedeployDialog {...dialog} cluster={cluster} name={name} busy={busy} />}
+      {asking === "cancel" && (
+        <CancelDialog
+          {...dialog}
+          cluster={cluster}
+          name={name}
+          run={run}
+          stalled={deployment.status === "deploying" && Boolean(stuck)}
+        />
+      )}
     </>
   );
 }

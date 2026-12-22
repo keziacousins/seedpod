@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { clusters, deployments, workflows } from "../gallery/sample.js";
 import {
   actionsFor, busyOn, cancelText, changedLabel, deploymentRows, factsOf, isCurrent, isFailed, redeployText,
-  retriggerText, runText, runsOf, shortId, stuckNote,
+  retriggerText, runText, runsOf, shortId, stuckNote, activeRun, failureTitle,
 } from "./model.js";
 
 const [active, , pending, failed, superseded] = deployments;
@@ -39,30 +39,68 @@ describe("the actions", () => {
     expect([can(on), can(null), can(undefined), can({ status: "destroyed" }), can({ status: "provisioning" })]).toEqual([true, true, false, false, false]);
   });
 
-  it("know what else is being deployed", () => {
-    expect(busyOn([active, { ...pending, status: "deploying" }])).toEqual(["61ab30c4"]);
-    expect(redeployText(on, "dev-stack", ["61ab30c4"])).toContain("Deployment 61ab30c4 is being deployed");
-    expect(retriggerText(active.audit_history[0], ["61ab30c4"])).toContain("would not start a second one");
+});
+
+const run = (workflow, status, deployment_id = "61ab30c4-x", cluster_id = "c1") => ({ id: "r", workflow, status, deployment_id, cluster_id });
+const busy = (workflows) => busyOn({ clusterId: "c1", workflows });
+const free = { block: "", warn: "" };
+
+describe("what else runs on the cluster", () => {
+  it("is a run that is not finished", () => {
+    for (const status of ["pending", "running", "blocked", "compensating"]) expect(activeRun([run("deploy-waves", status)], "c1")).toBeDefined();
+    for (const status of ["succeeded", "failed", "cancelled"]) expect(activeRun([run("deploy-waves", status)], "c1")).toBeUndefined();
+    expect(activeRun([run("deploy-waves", "running")], "c2")).toBeUndefined();
+  });
+
+  it("blocks with the name of what runs", () => {
+    expect(busy([run("deploy-waves", "running")]).block).toBe("Deployment 61ab30c4 is being deployed on this cluster. A second one would not start. Wait, or cancel it.");
+    expect(busy([run("deploy-rollback", "pending", "61ab30c4-x")]).block).toBe("A rollback is running on this cluster. Wait until it is finished.");
+    expect(busy([run("destroy-cloud", "running", null)]).block).toBe("The cluster is being destroyed.");
+    expect(busy([run("something", "running", null)]).block).toContain("The workflow something is running");
+  });
+
+  it("does not block for a stuck sibling when the runs say nothing runs", () => {
+    expect(busyOn({ clusterId: "c1", workflows: [], siblings: [{ deployment_id: "s", status: "deploying" }] })).toEqual(free);
+  });
+
+  it("only warns without the runs", () => {
+    const warned = busyOn({ clusterId: "c1", siblings: [{ deployment_id: "61ab30c4-x", status: "deploying" }] });
+    expect(warned.block).toBe("");
+    expect(warned.warn).toContain("61ab30c4 is at Deploying");
+    expect(busyOn({ clusterId: "c1", siblings: [] })).toEqual(free);
+    expect(busyOn({ clusterId: "c1", siblingsFailed: true })).toEqual({ block: "", warn: "Seedpod could not check whether another deployment is running here." });
+    expect(busyOn({ clusterId: "c1" })).toEqual(free);
   });
 });
 
 describe("F3: what the dialogs say", () => {
-  it("Retrigger, also for a preset", () => {
-    expect(retriggerText(active.audit_history[0], [])).toContain("branch main of exampleco/stack");
-    expect(retriggerText({ triggering_repo: "preset:nightly", triggering_branch: "main" }, [])).toContain("the preset is not used");
+  it("Retrigger, also from a preset and while the cluster is being created", () => {
+    const text = retriggerText(active.audit_history[0], on, free);
+    expect(text).toContain("for branch main of exampleco/stack, with the same commit.");
+    expect(text).not.toContain("another one");
+    expect(retriggerText(active.audit_history[0], { status: "provisioning" }, free)).toContain("Seedpod creates another one");
+    const preset = retriggerText({ triggering_repo: "preset:nightly", triggering_branch: "main" }, on, free);
+    expect(preset).toMatch(/^The preset is not used again\./);
+    expect(preset).not.toContain("preset:");
   });
 
   it("Redeploy, also when the cluster cannot be read", () => {
-    expect(redeployText(on, "dev-stack", [])).toContain("overwrites the data");
-    expect(redeployText(null, "c7e1f0a2", [])).toContain("cannot be read");
+    expect(redeployText(on, "dev-stack", free)).toContain("overwritten again");
+    expect(redeployText(null, "c7e1f0a2", free)).toContain("cannot be read");
+    expect(redeployText(on, "dev-stack", { block: "Busy.", warn: "" })).toBe("Busy.");
   });
 
   it("Cancel says more for a rollout than for one that waits", () => {
-    expect(cancelText(pending, "orders-preview", [])).toContain("is not stopped or destroyed");
-    const text = cancelText({ status: "deploying" }, "staging", ["61ab30c4"]);
-    expect(text).toContain("rolls back every Deployment in its default namespace");
-    expect(text).toContain("Cancel can stop that one instead");
-    expect(cancelText(active, "x", [])).toBe("This deployment is not in progress any more.");
+    const at = { cluster: on, name: "staging" };
+    expect(cancelText(pending, at)).toBe("Seedpod will not deploy this. Cluster staging stays, and can cost money until it is destroyed. You cannot undo this.");
+    expect(cancelText(pending, { ...at, cluster: { status: "destroyed" } })).toContain("is destroyed already");
+    const deploying = { deployment_id: "me", status: "deploying" };
+    expect(cancelText(deploying, at)).toContain("stops the rollout on cluster staging");
+    expect(cancelText(deploying, { ...at, stalled: true })).not.toContain("stops the rollout");
+    expect(cancelText(deploying, { ...at, run: run("deploy-waves", "running", "me") })).not.toContain("instead");
+    expect(cancelText(deploying, { ...at, run: run("deploy-waves", "running") })).toContain("Deployment 61ab30c4 is being deployed here. Cancel can stop that one instead.");
+    expect(cancelText(deploying, { ...at, run: run("deploy-rollback", "running") })).toContain("rollback of deployment 61ab30c4");
+    expect(cancelText(active, at)).toBe("This deployment is not in progress any more.");
   });
 });
 
@@ -75,10 +113,21 @@ describe("the overview", () => {
   });
 
   it("has the facts, and a preset in place of its made-up repository and commit", () => {
-    expect(labels(superseded)).toEqual(["Cluster", "Environment", "Repository", "Branch", "Commit", "Profile", "Strategy", "Deployed by", "Deployed", "Replaced", "Replaced by", "Spec ref", "ID"]);
+    expect(labels(superseded)).toEqual(["Cluster", "Environment", "Repository", "Branch", "Commit", "Profile", "Strategy", "Deployed by", "Requested", "Replaced", "Replaced by", "Spec ref", "ID"]);
     const preset = { ...active, audit_history: [{ ...active.audit_history[0], triggering_repo: "preset:nightly" }] };
     expect(labels(preset)).toContain("Preset");
     expect(labels(preset)).not.toContain("Commit");
+  });
+
+  it("says that the runs cannot be read, and not while they are read", () => {
+    const fact = (runs) => factsOf(active, { name: "x", links, runs }).find(({ label }) => label === "Workflow run");
+    expect(fact(null).value).toBe("no data");
+    expect(fact(undefined)).toBeUndefined();
+  });
+
+  it("says that one without manifests was never started, also after its cluster is gone", () => {
+    expect(failureTitle({ status: "destroyed", spec_ref: null })).toBe("The deployment was not started");
+    expect(failureTitle({ status: "failed", spec_ref: "s" })).toBe("The deployment failed");
   });
 
   it("finds the runs of one deployment", () => {
@@ -96,5 +145,11 @@ describe("the overview", () => {
     expect(stuckNote(deploying, { runs: {}, now: now - 100000 })).toBeNull();
     expect(stuckNote(deploying, { runs: { deploy: {} }, now })).toBeNull();
     expect(stuckNote(deploying, { now })).toBeNull(); // the runs cannot be read
+    expect(stuckNote(deploying, { runs: {}, now }).text).toContain("Redeploy it when no other run is in progress.");
+    const waiting = { cluster: { status: "active" }, runs: {}, now };
+    expect(stuckNote(pending, waiting)).toEqual({ title: "This deployment is not starting", text: "Cancel it, then redeploy it." });
+    expect(stuckNote(pending, { ...waiting, busy: {} })).toBeNull();
+    expect(stuckNote(pending, { ...waiting, now: now - 100000 })).toBeNull();
+    expect(stuckNote(pending, { ...waiting, runs: undefined })).toBeNull();
   });
 });

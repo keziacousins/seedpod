@@ -23,7 +23,7 @@ const COLUMNS = [
   }),
   text("environment", "Environment", 140),
   text("by", "Deployed by", 160),
-  text("deployed", "Deployed", 180, { sortValue: (row) => row.deployedAt }),
+  text("deployed", "Requested", 180, { sortValue: (row) => row.deployedAt }),
 ];
 
 /** The first level of the page. The group, the filter and the sort are in the URL (L8), and replace it. */
