@@ -279,7 +279,7 @@ test.describe("loading and live updates", () => {
 
 test.describe("the shell", () => {
   test("remembers the theme and the collapsed nav, and old pages follow the theme", async ({ page }) => {
-    await openApp(page, "/health");
+    await openApp(page, "/workflows");
     const ground = () => page.locator(".sp-old").evaluate((el) => getComputedStyle(el).backgroundColor);
     const dark = await ground();
     await page.getByRole("button", { name: "Light theme" }).click();
