@@ -417,7 +417,9 @@ class WatchEnded:
 
 @dataclass(frozen=True)
 class LogFollowEnded:
-    reason: str  # "stream_ended" (kubectl ended cleanly) | "timeout"
+    # "container_ended" (terminated for good) | "pod_gone" | "timeout" | "stream_closed" (kubectl ended cleanly
+    # and the log is not over, or that could not be read: follow again)
+    reason: str
 
 
 # ============================================================================
@@ -745,6 +747,7 @@ class KubeFollowPodLogs:
     a refused key fail exactly as ``KubeGetPodLogs`` does. Then ``Progress(phase=LOG_FOLLOW_STARTED)``, and
     one ``Progress(phase=LOG_FOLLOW_LINE, data={"line": str})`` for each line, which starts with its
     timestamp. A line over ``MAX_LOG_LINE_BYTES`` is cut and ends with ``LOG_LINE_CUT``. A ``kubectl`` that
+    exits with success is followed by one read of the pod, for the reason. One that
     exits with a failure raises: after some output it is always ``InfrastructureUnreachableError``, because
     a lost connection is not the end of a log. No reconnect: the caller owns that."""
 

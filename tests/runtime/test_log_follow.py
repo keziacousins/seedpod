@@ -51,7 +51,9 @@ async def _started(follows: LogFollows, stream: Stream, *, still_valid=_yes, key
     return follow
 
 
-@pytest.mark.parametrize(("reason", "said"), [("stream_ended", "log_ended"), ("timeout", "time_limit")])
+@pytest.mark.parametrize(
+    ("reason", "said"), [("container_ended", "log_ended"), ("pod_gone", "pod_gone"), ("timeout", "time_limit")]
+)
 async def test_the_lines_then_why_it_ended(reason, said):
     follow = await _started(LogFollows(), Stream("a", "b", end=reason))
 
@@ -73,7 +75,7 @@ async def test_lines_go_in_batches_and_a_quiet_follow_gives_an_empty_one():
 
 @pytest.mark.parametrize("bound", [{"buffer_lines": 3}, {"buffer_chars": 3}])
 async def test_a_reader_that_is_behind_loses_the_oldest_lines_and_is_told_how_many(bound):
-    follow = await _started(LogFollows(**bound), Stream(*"abcdefgh", end="stream_ended"))
+    follow = await _started(LogFollows(**bound), Stream(*"abcdefgh", end="container_ended"))
     await asyncio.sleep(0.01)  # everything has arrived, and nothing was read
 
     assert await follow.next() == LogBatch(("f", "g", "h"), 5, "log_ended")
@@ -146,4 +148,63 @@ async def test_a_failure_after_the_start_sends_what_it_has_and_no_reason():
 
     assert await follow.next() == LogBatch(("a",))
     assert await follow.next() is None
+    await follow.stop()
+
+
+async def test_a_stream_that_closed_with_the_log_not_over_has_no_reason():
+    follow = await _started(LogFollows(), Stream("a", end="stream_closed"))
+
+    assert await follow.next() == LogBatch(("a",))
+    assert await follow.next() is None
+    await follow.stop()
+
+
+async def test_ending_a_follow_drops_what_it_has_buffered():
+    follow = await _started(LogFollows(), Stream("a", "b"))
+    await asyncio.sleep(0.01)
+
+    follow.end()
+
+    assert not follow._lines and follow._chars == 0
+    await follow.stop()
+
+
+async def test_the_place_is_free_and_the_buffer_goes_although_nobody_reads():
+    follows = LogFollows(check_seconds=0.05)
+    follow = await _started(follows, Stream("a", end="timeout"))
+    await follow.wait()
+    await asyncio.sleep(0)
+
+    assert follows.count() == 0  # the child is gone: the place is free at once
+    assert follow._lines  # a reader that reads still gets them
+    await asyncio.sleep(0.1)
+    assert not follow._lines
+    await follow.stop()
+
+
+async def test_a_close_before_the_first_step_does_not_leave_the_start_waiting():
+    follows = LogFollows()
+    follow = follows.open(1)
+    starting = asyncio.ensure_future(follow.start(Stream().events(), still_valid=_yes))
+    await asyncio.sleep(0)  # the task that reads is made, and has not run
+
+    await follows.close()
+
+    with pytest.raises(FollowsClosed):
+        async with asyncio.timeout(2):
+            await starting
+    await follow.stop()
+
+
+async def test_a_batch_holds_no_more_text_than_its_limit():
+    follow = await _started(LogFollows(batch_chars=25), Stream(*("x" * 10,) * 5, "y" * 100, end="timeout"))
+    await asyncio.sleep(0.01)
+
+    sizes = []
+    while batch := await follow.next():
+        sizes.append([len(line) for line in batch.lines])
+        if batch.ended:
+            break
+
+    assert sizes == [[10, 10], [10, 10], [10], [100]]  # a line over the limit still goes, alone
     await follow.stop()

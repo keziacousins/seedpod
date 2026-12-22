@@ -273,8 +273,8 @@ class App:
         # buffered, so a clean shutdown never drops touches just because the interval
         # had not elapsed. MUST precede `db.dispose()`, which is why it sits here.
         await self.services.api_keys.stop()
-        await self.subprocesses.shutdown()
         await self.log_follows.close()  # before the subprocesses: each follow ends its own child (DR-0074)
+        await self.subprocesses.shutdown()
         # Under `seedpod/__main__.py` the hub is closed already, at the stop signal (DR-0072).
         await self.hub.close(grace_period=0.5)
         self.db.dispose()

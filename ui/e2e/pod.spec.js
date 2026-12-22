@@ -104,13 +104,13 @@ test("container, lines and previous are in the URL, and replace it (L8)", async 
   const log = `GET /api/clusters/dev-stack/pods/default/${API}/logs`;
   await expect(pod.locator(".sp-log-line")).toHaveCount(100);
   expect(requests(`${log}/follow?tail_lines=100&container=api`)).toBe(1);
-  await pod.getByRole("checkbox", { name: "Live" }).uncheck();
-  await expect.poll(() => urlOf(page)).toBe(`${base(API)}/logs?live=0`);
+  await pod.getByRole("checkbox", { name: "Follow" }).uncheck();
+  await expect.poll(() => urlOf(page)).toBe(`${base(API)}/logs?follow=0`);
   await expect.poll(() => requests(`${log}?tail_lines=100&container=api`)).toBe(1);
   await pod.getByRole("combobox", { name: "Lines to load" }).selectOption("250");
   await expect(pod.locator(".sp-log-line")).toHaveCount(250);
   await pod.getByRole("group", { name: "Container" }).getByRole("button", { name: "tailscale" }).click();
-  await expect.poll(() => urlOf(page)).toBe(`${base(API)}/logs?container=tailscale&live=0&tail=250`);
+  await expect.poll(() => urlOf(page)).toBe(`${base(API)}/logs?container=tailscale&follow=0&tail=250`);
   await expect.poll(() => requests(`${log}?tail_lines=250&container=tailscale`)).toBe(1);
   await page.reload();
   await expect(pod.getByRole("combobox", { name: "Lines to load" })).toHaveValue("250");
@@ -190,8 +190,8 @@ test("the failed overview holds the shared rules in both themes", async ({ page 
 
 test("a workflow's progress and a lost connection read the pod and its log again (E5)", async ({ page }) => {
   const requests = watchRequests(page);
-  // A log that is not live: a live one is not read again, it is followed.
-  const control = await openApp(page, `${base(API)}/logs?live=0`);
+  // A log that is not followed: a followed one is not read again, it is followed.
+  const control = await openApp(page, `${base(API)}/logs?follow=0`);
   const log = `GET /api/clusters/dev-stack/pods/default/${API}/logs`;
   await expect(panel(page).locator(".sp-log-line").first()).toBeVisible();
   expect([requests(DETAIL), requests(log)]).toEqual([1, 1]);

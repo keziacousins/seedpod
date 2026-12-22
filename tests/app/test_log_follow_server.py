@@ -15,6 +15,7 @@ import pytest
 from cryptography.fernet import Fernet
 
 from seedpod.app.config import AppConfig
+from seedpod.providers.contract import LOG_FOLLOW_STARTED, Progress
 from tests.api.test_clusters import _birth_cluster, _promote_to_active, _set_kubeconfig
 from tests.fakes import FakeProvider
 
@@ -27,7 +28,7 @@ with open({pids!r}, "a") as out:
 pod = sys.argv[2]
 if pod == "long-tail":
     for n in range(1000):
-        print("2026-12-22T09:00:00Z " + str(n) + " " + "x" * 8000, flush=True)
+        print("2026-12-22T09:00:00Z " + str(n) + " " + "x" * 1900, flush=True)
     time.sleep(300)
 n = 0
 print("2026-12-22T09:00:00Z first", flush=True)
@@ -177,3 +178,47 @@ async def test_a_long_tail_of_long_lines_arrives_whole_at_a_reader_that_reads(tm
                         read += len(frame.get("lines", []))
                     if read >= 1000:
                         break
+
+
+async def test_no_line_is_sent_after_the_key_is_revoked(tmp_path, test_config_dir, pids):
+    async with _serving(tmp_path, test_config_dir) as (app, _, _, port, row, headers), httpx.AsyncClient() as client:
+        app.log_follows.check_seconds = 60  # so that only the check before a frame can end it
+        async with client.stream("GET", _url(port, "slow-writer"), headers=headers, timeout=10) as response:
+            lines = response.aiter_lines()
+            await _first(lines)
+            await app.services.api_keys.revoke(row.id)
+            async with asyncio.timeout(5):
+                async for _ in lines:
+                    pass
+
+        await _until(lambda: not _alive(pids()[0]))
+
+
+async def test_app_stop_ends_the_follows_before_the_subprocesses(tmp_path, test_config_dir):
+    from seedpod.__main__ import build_server
+
+    config = AppConfig(
+        database_url=f"sqlite:///{tmp_path}/order.db", secret_key_dev=Fernet.generate_key().decode(),
+        config_dir=test_config_dir, background_tasks=False,
+    )
+    app = build_server(config, providers={"fake": FakeProvider()})
+    await app.start()
+    ended_before_the_subprocesses: list[bool] = []
+
+    async def events():
+        try:
+            yield Progress(phase=LOG_FOLLOW_STARTED)
+            await asyncio.Event().wait()
+        finally:
+            ended_before_the_subprocesses.append(not app.subprocesses._shutting_down)
+
+    async def still_valid() -> bool:
+        return True
+
+    follow = app.log_follows.open(1)
+    await follow.start(events(), still_valid=still_valid)
+
+    await app.stop()
+
+    assert ended_before_the_subprocesses == [True]
+    await follow.stop()

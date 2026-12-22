@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createFrameParser, createResume, splitStamp } from "./log-follow.js";
+import { createFrameParser, createResume, withoutStamp } from "./log-follow.js";
 
 const at = (seconds, text) => `2026-12-22T09:00:${seconds}Z ${text}`;
 
@@ -16,41 +16,57 @@ describe("createFrameParser", () => {
   });
 });
 
-describe("splitStamp", () => {
+describe("withoutStamp", () => {
   it("takes the node's time off the text, and keeps the app's own", () => {
-    expect(splitStamp(at("01.5", "2026-12-22T09:00:00.000Z INFO x")).text).toBe("2026-12-22T09:00:00.000Z INFO x");
-    expect(splitStamp("no time")).toEqual({ key: null, text: "no time" });
-    expect(splitStamp(at("01", "")).text).toBe("");
-  });
-
-  it("sorts as the times do, with any number of decimals and with a zone", () => {
-    const keys = [at("01", "a"), at("01.000000001", "a"), at("01.1", "a"), at("01.12", "a")].map((line) => splitStamp(line).key);
-    expect([...keys].sort()).toEqual(keys);
-    expect(splitStamp("2026-12-22T10:00:01+01:00 a").key).toBe(keys[0]);
+    expect(withoutStamp(at("01.5", "2026-12-22T09:00:00.000Z INFO x"))).toBe("2026-12-22T09:00:00.000Z INFO x");
+    expect(withoutStamp("2026-12-22T10:00:01.000000001+01:00 a")).toBe("a");
+    expect(withoutStamp("no time")).toBe("no time");
   });
 });
 
 describe("createResume", () => {
   const shown = [at("01", "a"), at("02.5", "tick"), at("02.5", "tick")];
+  const resume = (lines = shown, limit = 1000) => createResume(lines, limit);
 
   it("leaves out what is shown, and keeps equal lines that are not", () => {
-    const take = createResume(shown);
-    expect(take([at("01", "a"), at("02.5", "tick"), at("02.5", "tick"), at("02.5", "tick")])).toEqual({
-      lines: [at("02.5", "tick")],
-      gap: false,
-    });
-    expect(take([at("03", "tick"), at("03", "tick")]).lines).toEqual([at("03", "tick"), at("03", "tick")]);
+    const next = resume();
+    const tick = at("02.5", "tick");
+    expect(next.push([at("00", "older"), at("01", "a"), tick, tick, tick])).toEqual({ lines: [tick], gap: false });
+    // Once the lines shown have passed, nothing is left out.
+    expect(next.push([tick, at("01", "a")])).toEqual({ lines: [tick, at("01", "a")], gap: false });
   });
 
-  it("works over several batches, and keeps a new line at the newest time", () => {
-    const take = createResume(shown);
-    expect(take([at("00", "older than all that is shown"), at("02.5", "tick")]).lines).toEqual([]);
-    expect(take([at("02.5", "tick"), at("02.5", "other")]).lines).toEqual([at("02.5", "other")]);
+  it("drops nothing after a clock that went back", () => {
+    const next = resume([at("50", "a"), at("20", "b")]);
+    const after = [at("21", "NEW 1"), at("30", "x"), at("40", "y")];
+    expect(next.push([at("50", "a"), at("20", "b"), ...after])).toEqual({ lines: after, gap: false });
   });
 
-  it("says that lines may be missing if the tail starts after the last one shown", () => {
-    const take = createResume(shown);
-    expect(take([at("09", "late")]).gap).toBe(true);
-    expect(take([at("10", "later")]).gap).toBe(false);
+  it("finds them in a tail that starts later than what is shown, and over several batches", () => {
+    const next = resume();
+    expect(next.push([at("02.5", "tick")])).toEqual({ lines: [], gap: false });
+    const later = resume();
+    expect(later.push([at("00", "older"), at("01", "a")])).toBeNull();
+    expect(later.push([at("02.5", "tick"), at("02.5", "tick"), at("03", "new")])).toEqual({ lines: [at("03", "new")], gap: false });
+  });
+
+  it("shows the whole tail, and says that lines may be missing, when the lines shown are not in it", () => {
+    const tail = [at("00", "older by the clock"), at("09", "late")];
+    const next = resume();
+    expect(next.push(tail)).toBeNull();
+    expect(next.flush()).toEqual({ lines: tail, gap: true });
+    expect(next.flush()).toBeNull();
+    expect(resume(shown, 2).push(tail)).toEqual({ lines: tail, gap: true }); // all that was asked for has come
+    expect(resume().flush()).toBeNull();
+  });
+
+  it("does not take one equal line for the lines shown if those before it differ", () => {
+    const next = resume([at("01", "a"), at("02", "b")]);
+    expect(next.push([at("01", "other"), at("02", "b")])).toBeNull();
+  });
+
+  it("compares with the newest lines after a hole", () => {
+    const next = resume([at("01", "a"), { note: "skipped" }, at("05", "e"), at("06", "f")]);
+    expect(next.push([at("04", "d"), at("05", "e"), at("06", "f"), at("07", "g")])).toEqual({ lines: [at("07", "g")], gap: false });
   });
 });

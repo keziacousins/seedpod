@@ -36,6 +36,9 @@ def _frames(text: str) -> list[dict]:
 
 async def test_the_lines_and_the_end_as_an_event_stream(app, client, auth_headers, cluster):
     backend = _kubectl(app)
+    pod = backend.pods[("default", "web-abc123")]
+    pod["spec"]["restartPolicy"] = "Never"
+    pod["status"]["containerStatuses"][0]["state"] = {"terminated": {"exitCode": 0}}
 
     response = await client.get(f"{_URL}?container=web&tail_lines=999999", headers=auth_headers)
 
@@ -45,7 +48,7 @@ async def test_the_lines_and_the_end_as_an_event_stream(app, client, auth_header
         {"type": "lines", "lines": [_LINE.decode().rstrip("\n")]},
         {"type": "ended", "reason": "log_ended"},
     ]
-    assert backend.call_log[-1][-3:] == ("-f", "--timestamps", "--tail=5000")
+    assert backend.call_log[-2][-3:] == ("-f", "--timestamps", "--tail=5000")
     assert app.log_follows.count() == 0 and backend.log_open == 0
 
 
@@ -111,3 +114,22 @@ async def test_a_server_that_is_stopping_takes_no_follow(app, client, auth_heade
     response = await client.get(_URL, headers=auth_headers)
 
     assert response.status_code == 503
+
+
+async def test_a_stream_that_closes_while_the_container_runs_has_no_end(app, client, auth_headers, cluster):
+    _kubectl(app)
+
+    response = await client.get(_URL, headers=auth_headers)
+
+    assert [frame["type"] for frame in _frames(response.text)] == ["lines"]
+
+
+@pytest.mark.parametrize("suffix", ["", "/logs", "/logs/follow"])
+async def test_a_pod_name_that_would_be_an_option_is_refused(app, client, auth_headers, cluster, suffix):
+    backend = _kubectl(app)
+
+    response = await client.get(f"/api/clusters/c1/pods/default/-lapp=web{suffix}", headers=auth_headers)
+
+    assert response.status_code == 400
+    assert "not a pod name" in response.json()["detail"]
+    assert backend.call_log == []

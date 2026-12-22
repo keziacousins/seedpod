@@ -32,7 +32,7 @@ async function opened({ lines, followers }) {
 test("the log is live: new lines come by themselves, with no GET and no Refresh", async ({ page }) => {
   const view = await openLogs(page);
   await opened(view);
-  await expect(view.pod.getByRole("checkbox", { name: "Live" })).toBeChecked();
+  await expect(view.pod.getByRole("checkbox", { name: "Follow" })).toBeChecked();
   await expect(view.pod.getByRole("button", { name: "Refresh" })).toHaveCount(0);
   await view.control({ log: { lines: ["INFO a line that is new"] } });
   await expect(view.lines.last()).toContainText("a line that is new", { timeout: 2000 });
@@ -45,28 +45,28 @@ test("the log is live: new lines come by themselves, with no GET and no Refresh"
   await expectAxeClean(page);
 });
 
-test("Live off is one read with Refresh, is in the URL, and ends the follow", async ({ page }) => {
+test("Follow off is one read with Refresh, is in the URL, and ends the follow", async ({ page }) => {
   const view = await openLogs(page);
   await opened(view);
-  await view.pod.getByRole("checkbox", { name: "Live" }).uncheck();
-  await expect.poll(() => urlOf(page)).toBe(`${BASE}/logs?live=0`);
+  await view.pod.getByRole("checkbox", { name: "Follow" }).uncheck();
+  await expect.poll(() => urlOf(page)).toBe(`${BASE}/logs?follow=0`);
   await expect(view.pod.getByRole("button", { name: "Refresh" })).toBeVisible();
   await expect.poll(view.followers).toBe(0);
   expect(view.requests(`GET ${LOG}?tail_lines=100&container=api`)).toBe(1);
   await page.reload();
-  await expect(view.pod.getByRole("checkbox", { name: "Live" })).not.toBeChecked();
+  await expect(view.pod.getByRole("checkbox", { name: "Follow" })).not.toBeChecked();
   await expect(view.lines).toHaveCount(100);
-  await view.pod.getByRole("checkbox", { name: "Live" }).check();
+  await view.pod.getByRole("checkbox", { name: "Follow" }).check();
   await expect.poll(() => urlOf(page)).toBe(`${BASE}/logs`);
   await expect.poll(view.followers).toBe(1);
 });
 
-test("a previous run is never live", async ({ page }) => {
+test("a previous run is never followed", async ({ page }) => {
   const view = await openLogs(page);
   await opened(view);
   await view.pod.getByRole("checkbox", { name: "Previous run" }).check();
-  await expect(view.pod.getByRole("checkbox", { name: "Live" })).toBeDisabled();
-  await expect(view.pod.getByRole("checkbox", { name: "Live" })).not.toBeChecked();
+  await expect(view.pod.getByRole("checkbox", { name: "Follow" })).toBeDisabled();
+  await expect(view.pod.getByRole("checkbox", { name: "Follow" })).not.toBeChecked();
   await expect(view.pod.getByRole("button", { name: "Refresh" })).toBeVisible();
   await expect.poll(view.followers).toBe(0);
 });
@@ -96,15 +96,26 @@ test("a follow that reached its time limit is opened again at once, with nothing
   await expect(view.lines).toHaveCount(100);
 });
 
-test("when the log ends it says so, and does not connect again", async ({ page }) => {
-  const view = await openLogs(page);
-  await opened(view);
-  await view.control({ log: { lines: ["INFO bye"], end: "log_ended" } });
-  await expect(view.status).toHaveText("The log ended");
-  await expect(view.lines.last()).toContainText("bye");
-  await page.waitForTimeout(1500);
-  expect((await view.control({})).followed).toHaveLength(1);
-});
+for (const [reason, said] of [
+  ["log_ended", "The log ended: the container has stopped."],
+  ["pod_gone", "The log ended: the pod is gone."],
+]) {
+  test(`when the log ends (${reason}) it says which, connects again only when asked, and keeps the lines`, async ({ page }) => {
+    const view = await openLogs(page);
+    await opened(view);
+    await view.control({ log: { lines: ["INFO bye"], end: reason } });
+    await expect(view.status).toHaveText(said);
+    await expect(view.lines.last()).toContainText("bye");
+    await page.waitForTimeout(1500);
+    expect((await view.control({})).followed).toHaveLength(1);
+    await view.pod.getByRole("button", { name: "Follow again" }).click();
+    await expect.poll(view.followers).toBe(1);
+    await view.control({ log: { lines: ["INFO back"] } });
+    await expect(view.lines.last()).toContainText("back");
+    await expect(view.lines).toHaveCount(102);
+    await expect(view.pod.getByRole("button", { name: "Follow again" })).toHaveCount(0);
+  });
+}
 
 test("skipped lines are counted where they are missing", async ({ page }) => {
   const view = await openLogs(page);
@@ -145,7 +156,7 @@ test("leaving the tab ends the request", async ({ page }) => {
   await expect.poll(view.followers).toBe(0);
 });
 
-test("a tab that is hidden for a minute closes the follow, and takes it up when seen", async ({ page }) => {
+test("a tab that is hidden for a few seconds closes the follow, and takes it up when seen", async ({ page }) => {
   await page.clock.install();
   const view = await openLogs(page);
   await opened(view);
@@ -155,9 +166,18 @@ test("a tab that is hidden for a minute closes the follow, and takes it up when 
       document.dispatchEvent(new Event("visibilitychange"));
     }, state);
   await hide("hidden");
-  await page.clock.runFor(61000);
+  await page.clock.runFor(6000);
   await expect.poll(view.followers).toBe(0);
   await hide("visible");
   await expect.poll(view.followers).toBe(1);
   await expect(view.lines).toHaveCount(100);
+});
+
+test("a tab that opens behind another one does not keep the follow", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }));
+  await page.clock.install();
+  const view = await openLogs(page);
+  await opened(view);
+  await page.clock.runFor(6000);
+  await expect.poll(view.followers).toBe(0);
 });

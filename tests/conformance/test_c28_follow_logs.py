@@ -13,6 +13,8 @@ from seedpod.providers.contract import (
     LOG_LINE_CUT,
     MAX_LOG_LINE_BYTES,
     KubeFollowPodLogs,
+    KubeGetPodDetails,
+    KubeGetPodLogs,
     LogFollowEnded,
     Progress,
     Result,
@@ -40,10 +42,12 @@ async def test_started_then_each_line_then_the_reason_and_the_command_line():
 
     assert events[0] == Progress(phase=LOG_FOLLOW_STARTED)
     assert _lines(events) == ["2026-12-22T09:00:00.1Z one", "2026-12-22T09:00:00.2Z two"]
-    assert events[-1] == Result(LogFollowEnded(reason="stream_ended"))
-    check, follow = harness.backend.call_log
-    assert check == ("kubectl", "logs", SEEDED_POD, "-n", NAMESPACE, "-c", "web", "--tail=0")
-    assert follow == ("kubectl", "logs", SEEDED_POD, "-n", NAMESPACE, "-c", "web", "-f", "--timestamps", "--tail=7")
+    assert events[-1] == Result(LogFollowEnded(reason="stream_closed"))  # the pod's container runs
+    check, follow, why = harness.backend.call_log
+    target = f"pod/{SEEDED_POD}"
+    assert check == ("kubectl", "logs", target, "-n", NAMESPACE, "-c", "web", "--tail=0")
+    assert follow == ("kubectl", "logs", target, "-n", NAMESPACE, "-c", "web", "-f", "--timestamps", "--tail=7")
+    assert why == ("kubectl", "get", target, "-n", NAMESPACE, "-o", "json")
 
 
 async def test_a_line_over_the_limit_is_cut_and_marked():
@@ -124,3 +128,81 @@ async def test_cancelling_ends_the_child_and_removes_the_kubeconfig(tmp_path):
 
     assert harness.backend.log_open == 0
     assert list(provider._tempfiles.root.iterdir()) == []
+
+
+_EXIT_0 = {"terminated": {"reason": "Completed", "exitCode": 0}}
+_EXIT_1 = {"terminated": {"reason": "Error", "exitCode": 1}}
+_RUNNING = {"running": {}}
+_BACKOFF = {"waiting": {"reason": "CrashLoopBackOff"}}
+
+
+def _pod(state, *, policy="Always", phase="Running", kind="containers", deleting=False, sidecar=False) -> dict:
+    spec = {"containers": [{"name": "web"}], "restartPolicy": policy}
+    status = {"phase": phase, "containerStatuses": [{"name": "web", "state": _RUNNING}]}
+    entry = {"name": "it", **({"restartPolicy": "Always"} if sidecar else {})}
+    spec[kind] = [entry] if kind != "containers" else spec["containers"]
+    name = "web" if kind == "containers" else "it"
+    status[f"{kind[:-1]}Statuses"] = [{"name": name, "state": state}]
+    return {"metadata": {"deletionTimestamp": "2026-12-22T09:00:00Z"} if deleting else {}, "spec": spec, "status": status}
+
+
+@pytest.mark.parametrize(
+    ("pod", "container", "reason"),
+    [
+        (_pod(_RUNNING), None, "stream_closed"),
+        (_pod(_BACKOFF), None, "stream_closed"),
+        (_pod(_EXIT_1), None, "stream_closed"),  # it restarts
+        (_pod(_EXIT_0), None, "stream_closed"),
+        (_pod(_EXIT_1, policy="Never"), None, "container_ended"),
+        (_pod(_EXIT_0, policy="OnFailure"), None, "container_ended"),
+        (_pod(_EXIT_1, policy="OnFailure"), None, "stream_closed"),
+        (_pod(_EXIT_1, phase="Failed"), None, "container_ended"),
+        (_pod(_EXIT_1, deleting=True), None, "container_ended"),
+        (_pod(_RUNNING, deleting=True), None, "stream_closed"),
+        (_pod(_EXIT_0, kind="initContainers"), "it", "container_ended"),
+        (_pod(_EXIT_1, kind="initContainers"), "it", "stream_closed"),
+        (_pod(_EXIT_1, kind="initContainers", policy="Never"), "it", "container_ended"),
+        (_pod(_EXIT_0, kind="initContainers", sidecar=True), "it", "stream_closed"),
+        (_pod(_EXIT_1, kind="ephemeralContainers"), "it", "container_ended"),
+        (_pod(_EXIT_0, policy="Never"), "nope", "stream_closed"),
+        ({"spec": {}}, None, "stream_closed"),
+    ],
+)
+async def test_only_a_container_that_will_not_start_again_has_ended(pod, container, reason):
+    harness = KubectlHarness()
+    harness.backend.pods[(NAMESPACE, SEEDED_POD)] = pod
+
+    events = await drain(harness.provider(), _command(container=container))
+
+    assert events[-1] == Result(LogFollowEnded(reason=reason))
+
+
+@pytest.mark.parametrize(
+    ("stderr", "reason"),
+    [
+        (f'Error from server (NotFound): pods "{SEEDED_POD}" not found'.encode(), "pod_gone"),
+        (b"Unable to connect to the server: connection refused", "stream_closed"),
+    ],
+)
+async def test_a_pod_that_is_gone_is_said_and_a_read_that_fails_ends_nothing(stderr, reason):
+    harness = KubectlHarness()
+    harness.backend.pod_read_stderr = stderr
+
+    events = await drain(harness.provider(), _command())
+
+    assert events[-1] == Result(LogFollowEnded(reason=reason))
+    assert harness.backend.attempt_count == 3  # one read, no loop
+
+
+@pytest.mark.parametrize("name", ["-lapp=web", "--all-containers", "a b", "../x", "Web", ""])
+async def test_a_name_that_is_no_pod_name_never_reaches_kubectl(name):
+    harness = KubectlHarness()
+    for command in (
+        _command(pod_name=name),
+        KubeGetPodLogs(kubeconfig=FAKE_KUBECONFIG, pod_name=name, namespace=NAMESPACE),
+        KubeGetPodDetails(kubeconfig=FAKE_KUBECONFIG, pod_name=name, namespace=NAMESPACE),
+    ):
+        with pytest.raises(PermanentError) as raised:
+            await drain(harness.provider(), command)
+        assert raised.value.code == ErrorCode.INVALID_INPUT
+    assert harness.backend.attempt_count == 0

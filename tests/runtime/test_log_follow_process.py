@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import os
 import sys
 
@@ -23,14 +24,24 @@ def _gone(pid: int) -> bool:
     return False
 
 
-async def test_a_child_that_writes_fast_is_gone_when_the_stream_is_left():
-    # More than the pipe and its reader hold: the child's end is paused, which `Process.wait()` waits for.
+async def test_a_child_that_writes_fast_leaves_no_pipe_open():
+    # More than the pipe and its reader hold, so reading is paused. A pipe that is not read to its end after
+    # the child dies stays open.
     manager = SubprocessManager()
     code = "import os\nwhile True: os.write(1, b'x' * 100 + b'\\n')"
-    async with asyncio.timeout(8):
-        async with TrackedSubprocessRunner(manager).stream(_python(code), max_line_bytes=1024) as lines:
-            await lines.__anext__()
-            await asyncio.sleep(0.5)
+    gc.collect()
+    gc.disable()  # or a collection could close what was left open
+    try:
+        before = len(os.listdir("/dev/fd"))
+        async with asyncio.timeout(20):
+            for _ in range(3):
+                async with TrackedSubprocessRunner(manager).stream(_python(code), max_line_bytes=1024) as lines:
+                    await lines.__anext__()
+                    await asyncio.sleep(0.3)
+            await asyncio.sleep(0.2)
+        assert len(os.listdir("/dev/fd")) <= before
+    finally:
+        gc.enable()
     assert manager.active_count() == 0
 
 

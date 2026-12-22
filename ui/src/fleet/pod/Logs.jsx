@@ -12,7 +12,7 @@ export function Logs({ clusterId, namespace, name, links, pod, resource, base, l
   const container = logs.container || usual;
   const tail = logs.tail || DEFAULT_TAIL;
   const unknown = Boolean(pod) && !containers.some((item) => item.name === container);
-  const following = logs.live !== false && !logs.previous;
+  const following = logs.follow !== false && !logs.previous;
   const wanted = container && !unknown;
   const request = useResource(wanted && !following ? logsPath(base, { ...logs, container }) : null, live);
   const follow = useLogFollow(wanted && following ? followPath(base, { container, tail }) : null);
@@ -28,7 +28,9 @@ export function Logs({ clusterId, namespace, name, links, pod, resource, base, l
   let status = "";
   if (following) {
     if (follow.status === "reconnecting") status = "Reconnecting";
-    else if (follow.status === "ended") status = "The log ended";
+    else if (follow.status === "ended") {
+      status = follow.reason === "pod_gone" ? "The log ended: the pod is gone." : "The log ended: the container has stopped.";
+    }
   }
   const old = follow.lines.length ? follow.asOf : undefined;
   if (gone) error = { message: "This pod is gone. A new deployment replaces its pods." };
@@ -59,9 +61,10 @@ export function Logs({ clusterId, namespace, name, links, pod, resource, base, l
       onTail={(lines) => change({ tail: lines })}
       previous={logs.previous}
       onPrevious={(previous) => change({ previous })}
-      live={logs.live !== false}
-      onLive={(on) => change({ live: on })}
+      followed={logs.follow !== false}
+      onFollow={(on) => change({ follow: on })}
       status={status}
+      onFollowAgain={following && follow.status === "ended" ? follow.retry : undefined}
       onRefresh={
         following
           ? undefined

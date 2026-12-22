@@ -219,6 +219,7 @@ class FakeKubectlBackend:
     log_exit: int = 0
     log_stderr: bytes = b""
     log_open: int = 0
+    pod_read_stderr: bytes | None = None  # when set, `kubectl get pod` fails with it (DR-0074's second look)
     log_line_limits: list[int | None] = field(default_factory=list)
 
     apiserver_url: str = _APISERVER
@@ -373,9 +374,11 @@ class FakeKubectlTransport:
                 )
             return SubprocessResult(returncode=0, stdout=body, stderr=b"")
 
-        if kind == "pod":
-            # `get pod NAME -n ns` — single-resource read (row 30's NotFound surface).
-            name = args[1] if len(args) > 1 else ""
+        if kind.startswith("pod/"):
+            # `get pod/NAME -n ns` — single-resource read (row 30's NotFound surface).
+            if self.backend.pod_read_stderr is not None:
+                return SubprocessResult(returncode=1, stdout=b"", stderr=self.backend.pod_read_stderr)
+            name = kind.removeprefix("pod/")
             item = self.backend.pods.get((namespace, name))
             if item is None:
                 return SubprocessResult(
@@ -412,7 +415,7 @@ class FakeKubectlTransport:
         return SubprocessResult(returncode=1, stdout=b"", stderr=f"error: unknown resource {kind!r}".encode())
 
     def _handle_logs(self, args: Sequence[str]) -> SubprocessResult:
-        pod_name = args[0] if args else ""
+        pod_name = args[0].removeprefix("pod/") if args else ""
         namespace = _flag(args, "-n") or "default"
         if (namespace, pod_name) not in self.backend.pods:
             return SubprocessResult(returncode=1, stdout=b"", stderr=f'Error from server (NotFound): pods "{pod_name}" not found\n'.encode())

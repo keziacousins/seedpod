@@ -47,6 +47,7 @@ __all__ = [
     "WorkloadFigures",
     "aggregate_nodes",
     "is_node_name",
+    "is_dns_subdomain",
     "parse_instance_stats",
     "parse_node_capacities",
     "parse_node_summary",
@@ -168,11 +169,16 @@ _DNS_LABEL = re.compile(r"[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?")
 _DNS_SUBDOMAIN = re.compile(r"[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?")
 
 
-def is_node_name(value: object) -> bool:
-    """A node name is a DNS subdomain: lowercase letters, digits, ``-`` and ``.``, at most 253 characters, with
-    a letter or digit at each end. That keeps ``/``, ``..``, ``?``, ``#``, ``%`` and spaces out of the URL path
-    ``/api/v1/nodes/<node>/proxy/stats/summary``."""
+def is_dns_subdomain(value: object) -> bool:
+    """Lowercase letters, digits, ``-`` and ``.``, at most 253 characters, with a letter or digit at each end: what
+    Kubernetes takes as the name of a node or a pod. So no option of a command line, and no part of a path."""
     return isinstance(value, str) and len(value) <= 253 and _DNS_SUBDOMAIN.fullmatch(value) is not None and ".." not in value
+
+
+def is_node_name(value: object) -> bool:
+    """That keeps ``/``, ``..``, ``?``, ``#``, ``%`` and spaces out of the URL path
+    ``/api/v1/nodes/<node>/proxy/stats/summary``."""
+    return is_dns_subdomain(value)
 
 
 def _is_label(value: object) -> bool:

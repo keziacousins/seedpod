@@ -65,8 +65,9 @@ function useTick(on) {
  * newest line until the person scrolls up, and then offers "Jump to newest". While it is paused, the line at the top
  * stays where it is. Another container or run starts at the newest line again.
  *
- * `containers` is a list of `{id, label}`. The lines to load, "Live", "Previous run" and "Refresh" show when their
- * callbacks are given. A previous run cannot be live. `status` says what a live log is doing, such as "Reconnecting".
+ * `containers` is a list of `{id, label}`. The lines to load, "Follow", "Previous run" and "Refresh" show when their
+ * callbacks are given. A previous run cannot be followed. `status` says what a followed log is doing, such as
+ * "Reconnecting"; `onFollowAgain` adds a button to it.
  * An item of `lines` may be `{note}`, which says that lines are missing there; `first` is how many lines went from the
  * top of a list that grows. The filter and the wrap switch are the view's own. `error` is `{message, onRetry, asOf}` (E4); `asOf`
  * is an ISO string, ms or a Date.
@@ -81,9 +82,10 @@ export function LogView({
   onTail,
   previous = false,
   onPrevious,
-  live = false,
-  onLive,
+  followed = false,
+  onFollow,
   status,
+  onFollowAgain,
   first,
   onRefresh,
   loading = false,
@@ -174,15 +176,15 @@ export function LogView({
             ))}
           </select>
         )}
-        {onLive && (
-          <label class="sp-logs-check" title={previous ? "A previous run cannot be live." : undefined}>
+        {onFollow && (
+          <label class="sp-logs-check" title={previous ? "A previous run cannot be followed." : undefined}>
             <input
               type="checkbox"
-              checked={live && !previous}
+              checked={followed && !previous}
               disabled={previous}
-              onChange={(event) => onLive(event.currentTarget.checked)}
+              onChange={(event) => onFollow(event.currentTarget.checked)}
             />
-            Live
+            Follow
           </label>
         )}
         {onPrevious && (
@@ -198,6 +200,7 @@ export function LogView({
         <span class="sp-logs-status" role="status">
           {status}
         </span>
+        {onFollowAgain && <Button onClick={onFollowAgain}>Follow again</Button>}
         {onRefresh && (
           <Button class="sp-logs-refresh" onClick={onRefresh}>
             Refresh
