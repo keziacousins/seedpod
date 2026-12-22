@@ -16,8 +16,9 @@ built this way. [ui-contract.md](ui-contract.md) says what the server sends.
 Each rule ends with how it is checked: **auto** is for a test in CI, **eye** is for a comparison with the reference
 screens. **New** marks a rule that no reference screen shows yet.
 
-The code does not follow these rules yet, and the auto checks do not exist yet. Both come with the shared components.
-A page follows the rules from the moment it is rebuilt.
+The shared components in `ui/src/kit/` follow these rules, and CI checks them on made-up screens. The pages do not follow
+them yet. A page follows the rules from the moment it is rebuilt. The checks for L8, and for E2 and E5 with real data,
+come with the first page.
 
 ## Layout
 
@@ -117,7 +118,8 @@ uv run python docs/design/ui-reference/shoot.py --serve
 | Other details | `Deployment`, `Run`, `Step`, `Snapshot`, `Preset`, `Profile`, `ApiKey`, `Secret` |
 | System | `Layout`, `Foundations`, `Components`, `DataTable`, `FormPanel`, `ConfirmDialog` |
 
-- `canvas/seedpod.css` holds the design tokens until `ui/` has them. After that, the file in `ui/` is the source.
+- The design tokens are in `ui/src/kit/styles/tokens.css`. That file is the source. `canvas/seedpod.css` is a copy for the
+  drawings.
 - The source is a drawing, not code to copy. `support.js` is only a viewer.
 - New designs are drawn on a private canvas first. When one is agreed, copy its files into `canvas/`, run
   `shoot.py`, and commit both with the rule that changed.
