@@ -1,14 +1,14 @@
 ---
 title: DR-0064 — the UI drills down to the right, and its rules are written down
 type: decision
-status: proposal
+status: active
 created: 2026-12-22
 updated: 2026-12-22
 ---
 
 # DR-0064: the UI drills down to the right
 
-**Status: PROPOSAL — waits for Kezia's review.**
+**Status: ACTIVE — accepted by Kezia, 2026-12-22.**
 
 ## Context
 

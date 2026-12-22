@@ -1,7 +1,7 @@
 ---
 title: UI rules — layout, components, colour and wording
 type: design
-status: proposal
+status: active
 created: 2026-12-22
 updated: 2026-12-22
 ---
