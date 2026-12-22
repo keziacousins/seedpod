@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  overviewRows,
   NO_DATA,
   NO_SWAP,
   buildLinePath,
@@ -309,5 +310,30 @@ describe("buildLinePath", () => {
     expect(buildLinePath(series, "cpu", base).points).toBe(2);
     expect(buildLinePath(series, "mem", base).points).toBe(1);
     expect(buildLinePath(series, "nope", base).d).toBe("");
+  });
+});
+
+describe("overviewRows", () => {
+  it("lists instances first, then clusters, each with a kind, a name, a link and a unique key", () => {
+    const response = {
+      instances: [{ id: "same", slug: "crew-a-1", status: "active" }],
+      clusters: [{ id: "same", name: "proof-x", status: "active", nodes_total: 1 }],
+    };
+    expect(overviewRows(response).map((r) => [r.kind, r.name, r.href, r.key])).toEqual([
+      ["Instance", "crew-a-1", "/instances/same", "instance:same"],
+      ["Cluster", "proof-x", "/clusters/same", "cluster:same"],
+    ]);
+  });
+
+  it("keeps each row's own fields, so the figure cells still find current and series", () => {
+    const row = overviewRows({ instances: [{ id: "i", slug: "s", current: { cpu_percent: 5 }, series: [] }], clusters: [] })[0];
+    expect(row.current).toEqual({ cpu_percent: 5 });
+    expect(row.series).toEqual([]);
+  });
+
+  it("escapes ids in links, and gives nothing for no answer or empty lists", () => {
+    expect(overviewRows({ instances: [{ id: "a/b?c", slug: "x" }], clusters: [] })[0].href).toBe("/instances/a%2Fb%3Fc");
+    expect(overviewRows(null)).toEqual([]);
+    expect(overviewRows({})).toEqual([]);
   });
 });

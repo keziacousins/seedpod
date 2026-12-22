@@ -3,7 +3,7 @@ import { Table } from "../components/Table";
 import { StatusBadge } from "../components/StatusBadge";
 import { MetricsStatus, overviewCells } from "../components/MetricFigures";
 import { useMetrics } from "../hooks/useMetrics";
-import { metricsUrl } from "../lib/metrics";
+import { metricsUrl, overviewRows } from "../lib/metrics";
 
 // DR-0063: what every instance and cluster this key can see is using, now and for the last hour.
 // The page asks again every 15 s while it is visible. A figure that could not be read says "no data".
@@ -15,24 +15,14 @@ const figureColumns = (response) => [
   { key: "pressure", label: "Memory pressure", render: (_, row) => overviewCells(row, response).pressure },
 ];
 
-const instanceColumns = (response) => [
-  {
-    key: "slug",
-    label: "Instance",
-    render: (slug, row) => <a className="figure-link" href={`/instances/${encodeURIComponent(row.id)}`}>{slug}</a>,
-  },
-  { key: "status", label: "Status", render: (s) => <StatusBadge status={s} /> },
-  ...figureColumns(response),
-];
-
-const clusterColumns = (response) => [
+const columns = (response) => [
   {
     key: "name",
-    label: "Cluster",
+    label: "Name",
     render: (name, row) => (
       <>
-        <a className="figure-link" href={`/clusters/${encodeURIComponent(row.id)}`}>{name}</a>
-        {row.nodes_total > 0 && (
+        <a className="figure-link" href={row.href}>{name}</a>
+        {row.kind === "Cluster" && row.nodes_total > 0 && (
           <div className="figure-detail">
             nodes reporting {row.nodes_reporting} of {row.nodes_total}
           </div>
@@ -40,6 +30,7 @@ const clusterColumns = (response) => [
       </>
     ),
   },
+  { key: "kind", label: "Type" },
   { key: "status", label: "Status", render: (s) => <StatusBadge status={s} /> },
   ...figureColumns(response),
 ];
@@ -58,14 +49,9 @@ export function Metrics() {
       </div>
       <MetricsStatus metrics={metrics} />
       {data && (
-        <>
-          <Card title={`Instances (${data.instances.length})`}>
-            <Table columns={instanceColumns(data)} data={data.instances} />
-          </Card>
-          <Card title={`Clusters (${data.clusters.length})`}>
-            <Table columns={clusterColumns(data)} data={data.clusters} />
-          </Card>
-        </>
+        <Card title={`Instances (${data.instances.length}) and clusters (${data.clusters.length})`}>
+          <Table columns={columns(data)} data={overviewRows(data)} keyField="key" />
+        </Card>
       )}
     </div>
   );

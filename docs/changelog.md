@@ -11,6 +11,14 @@ updated: 2026-12-22
 Releases follow semver (DR-0060). The public surface is the HTTP API, seedpodctl, and the config
 repository's format. Each entry has a **Config changes** section: start an upgrade there.
 
+## 2.4.2 — 2026-12-22
+
+### Changed
+- The Metrics page shows instances and clusters in one table, with a Type column. Instances come first.
+
+### Config changes
+- None.
+
 ## 2.4.1 — 2026-12-22
 
 The metrics of 2.4.0 showed "no data" for every instance. The collector reads an instance over ssh against the
