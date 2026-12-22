@@ -1,1 +1,243 @@
-/* Written by the owner of the table part. */
+/* DataTable. One scroll area holds the table, so the header row can stick to its top (L1). */
+.sp-table {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  isolation: isolate;
+}
+.sp-table-bar {
+  min-height: var(--bar);
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px 16px;
+}
+.sp-table-filter {
+  width: 216px;
+  max-width: 100%;
+  flex: none;
+}
+.sp-table-bar .sp-seg {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.sp-table-count {
+  margin-left: auto;
+  color: var(--ink3);
+  white-space: nowrap;
+}
+.sp-table-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.sp-table table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+.sp-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 32px;
+  padding: 0 12px 0 0;
+  overflow: hidden;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line2);
+  text-align: left;
+  font-weight: 400;
+  font-size: 13px;
+}
+.sp-table-sort {
+  height: 31px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink2);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.sp-table-sort:hover,
+.sp-table th:not([aria-sort="none"]) .sp-table-sort {
+  color: var(--ink);
+}
+.sp-table th:not([aria-sort="none"]) .sp-table-sort {
+  font-weight: 600;
+}
+.sp-table td {
+  height: var(--row);
+  padding: 0 12px 0 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+.sp-table th:first-child,
+.sp-table td:first-child {
+  padding-left: 16px;
+}
+.sp-table-openable {
+  cursor: pointer;
+}
+.sp-table-openable:hover td {
+  background: var(--raised);
+}
+.sp-table tr.sp-selected td {
+  background: var(--select);
+}
+
+/* The name cell */
+.sp-table-name {
+  width: 100%;
+  min-width: 0;
+  height: 43px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+}
+a.sp-table-name:hover {
+  text-decoration: none;
+}
+div.sp-table-name {
+  cursor: auto;
+}
+.sp-table-nomark {
+  width: 16px;
+  flex: none;
+}
+.sp-table-two {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sp-table-two b {
+  font-weight: 600;
+  line-height: 18px;
+}
+.sp-table-two small {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink3);
+}
+
+/* Other cells */
+.sp-table-usage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.sp-table-figure {
+  min-width: 42px;
+  flex: none;
+  text-align: right;
+}
+/* Bytes and millicores are longer than a percentage */
+.sp-table-figure-long {
+  min-width: 64px;
+}
+.sp-table-tags {
+  display: flex;
+  gap: 8px;
+  overflow: hidden;
+}
+
+/* Loading, empty and failed */
+.sp-table-note {
+  padding: 32px 16px;
+  color: var(--ink2);
+}
+.sp-table-error {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 16px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--fail);
+  border-radius: var(--r2);
+  overflow-wrap: anywhere;
+}
+.sp-table-error > div {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.sp-table-age {
+  color: var(--ink2);
+}
+
+/* Inside an overview: as tall as its rows, and the panel scrolls it */
+.sp-table-embed {
+  height: auto;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  overflow: hidden;
+}
+.sp-table-embed .sp-table-scroll {
+  overflow: visible;
+}
+.sp-table-embed th {
+  position: static;
+}
+.sp-table-embed tbody tr:last-child td {
+  border-bottom: 0;
+}
+.sp-table-embed .sp-table-error {
+  margin: 8px;
+}
+
+/* Beside a panel: the names (L2) */
+.sp-table-names {
+  width: var(--index);
+}
+.sp-table-names .sp-table-bar,
+.sp-table-marks .sp-table-bar {
+  height: var(--bar);
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+.sp-table-names .sp-table-bar > :not(.sp-table-filter),
+.sp-table-names th:not(:first-child),
+.sp-table-names td:not(:first-child),
+.sp-table-marks th:not(:first-child),
+.sp-table-marks td:not(:first-child) {
+  display: none;
+}
+
+/* Beside two panels: the state marks (L3). The bar and header keep their height, so no row moves. */
+.sp-table-marks {
+  width: var(--spine);
+}
+.sp-table-marks .sp-table-bar,
+.sp-table-marks thead {
+  visibility: hidden;
+}
+.sp-table-marks .sp-table-scroll {
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+.sp-table-marks .sp-table-two,
+.sp-table-marks .sp-table-error,
+.sp-table-marks .sp-table-note {
+  display: none;
+}
+
+/* A short table cannot scroll sideways inside its panel, so on a narrow screen its columns give way (L9). */
+@media (max-width: 900px) {
+  .sp-table-embed table {
+    table-layout: auto;
+  }
+}
