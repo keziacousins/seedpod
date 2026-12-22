@@ -61,7 +61,7 @@ from seedpod.core.errors import ErrorCode, PermanentError
 from seedpod.core.paths import resolve_under_config_dir
 from seedpod.services.manifests import ManifestProfile, ServiceSpec
 
-__all__ = ["load_deployment_profile"]
+__all__ = ["load_deployment_profile", "read_profile"]
 
 
 def _resolve_manifests_dir(config_dir: Path, raw_value: str) -> Path:
@@ -106,31 +106,64 @@ def _check_resolution_strategy(name: str, raw: Mapping[str, Any]) -> None:
     )
 
 
-def load_deployment_profile(config_dir: Path, name: str) -> tuple[ManifestProfile, dict[str, Any]]:
-    """Read ``config_dir / "deployment-profiles" / f"{name}.yml"``. Raises
-    ``PermanentError(NOT_FOUND)`` -- THE error-taxonomy home (CLAUDE.md) -- for a
-    missing/unparsable file, matching every other fail-fast config load in this
-    tree (``RuleEngine.load``). Returns ``(profile, raw)`` -- ``raw`` is the
-    untouched parsed mapping, for the fields ``ManifestProfile`` does not carry."""
+def read_profile(config_dir: Path, name: str) -> tuple[dict[str, Any], EnvironmentVariables]:
+    """The parsed file of a profile, and its variables. Raises ``PermanentError``:
+    ``NOT_FOUND`` with no file, ``INVALID_INPUT`` for a file that no deployment can use
+    (DR-0070). A strategy v2 does not support is not checked here: such a file can be
+    read and shown, and ``load_deployment_profile`` refuses it."""
     path = config_dir / "deployment-profiles" / f"{name}.yml"
+    detail = {"profile": name, "path": str(path)}
+
+    def broken(reason: str) -> PermanentError:
+        return PermanentError(
+            f"deployment profile {name!r} {reason}",
+            code=ErrorCode.INVALID_INPUT, provider="deployment-profiles", command="load", detail=detail,
+        )
+
     if not path.exists():
         raise PermanentError(
             f"deployment profile {name!r} not found ({path})",
-            code=ErrorCode.NOT_FOUND,
-            provider="deployment-profiles",
-            command="load",
-            detail={"profile": name, "path": str(path)},
+            code=ErrorCode.NOT_FOUND, provider="deployment-profiles", command="load", detail=detail,
         )
     try:
-        raw = yaml.safe_load(path.read_text()) or {}
-    except yaml.YAMLError as exc:
-        raise PermanentError(
-            f"deployment profile {name!r} failed to parse: {exc}",
-            code=ErrorCode.INVALID_INPUT,
-            provider="deployment-profiles",
-            command="load",
-            detail={"profile": name, "path": str(path)},
-        ) from exc
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError as exc:
+        raise broken(f"is not UTF-8 text: {exc}") from exc
+    except OSError as exc:
+        raise broken(f"could not be read: {exc.strerror}") from exc
+    except (yaml.YAMLError, ValueError) as exc:  # ValueError: a date such as 2026-13-45
+        raise broken(f"failed to parse: {exc}") from exc
+
+    raw = {} if raw is None else raw
+    if not isinstance(raw, dict):
+        raise broken("must have keys and values")
+    services = {} if raw.get("services") is None else raw["services"]
+    if not isinstance(services, dict):
+        raise broken("must have a name for each of its services, not a list or a text")
+    for service_name, service in services.items():
+        if not isinstance(service, dict):
+            raise broken(f"must have keys and values in its service {service_name!r}")
+
+    # Presence-checked, not `raw.get(...) is not None` -- a profile that omits
+    # `environment_variables:` entirely gets an empty EnvironmentVariables (no
+    # crash), but one that writes the key with a malformed value still fails
+    # loudly through create_environment_variables_from_dict's own validation
+    # (module docstring).
+    if "environment_variables" in raw:
+        try:
+            return raw, create_environment_variables_from_dict(raw["environment_variables"])
+        except PermanentError as exc:
+            raise broken(f"has bad environment_variables: {exc}") from exc
+    return raw, EnvironmentVariables()
+
+
+def load_deployment_profile(config_dir: Path, name: str) -> tuple[ManifestProfile, dict[str, Any]]:
+    """Read ``config_dir / "deployment-profiles" / f"{name}.yml"``. Raises
+    ``PermanentError`` -- THE error-taxonomy home (CLAUDE.md) -- for a
+    missing/unusable file (``read_profile``), matching every other fail-fast config
+    load in this tree (``RuleEngine.load``). Returns ``(profile, raw)`` -- ``raw`` is the
+    untouched parsed mapping, for the fields ``ManifestProfile`` does not carry."""
+    raw, environment_variables = read_profile(config_dir, name)
 
     services = {
         service_name: ServiceSpec(
@@ -150,16 +183,6 @@ def load_deployment_profile(config_dir: Path, name: str) -> tuple[ManifestProfil
     # `dev -> main` where v2 falls back `staging -> dev`. Recorded, not accidental.
     fallback_branches = tuple(raw.get("fallback_branches") or ("dev", "main"))
     _check_resolution_strategy(name, raw)
-
-    # Presence-checked, not `raw.get(...) is not None` -- a profile that omits
-    # `environment_variables:` entirely gets an empty EnvironmentVariables (no
-    # crash), but one that writes the key with a malformed value still fails
-    # loudly through create_environment_variables_from_dict's own validation
-    # (module docstring).
-    if "environment_variables" in raw:
-        environment_variables = create_environment_variables_from_dict(raw["environment_variables"])
-    else:
-        environment_variables = EnvironmentVariables()
 
     profile = ManifestProfile(
         name=name,

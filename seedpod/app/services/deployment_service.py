@@ -645,11 +645,11 @@ class DeploymentService:
                 except Exception as exc:  # noqa: BLE001 -- see comment above.
                     resolution_error = exc
 
+        message = reason if resolution_error is None else f"manifest resolution failed: {resolution_error}"
         if resolution_error is not None and existing is None:
             # DR-0067: nothing is created. A rejected deployment row needs a cluster
             # (`deployments.cluster_id` is NOT NULL), so there is no row either: the
             # answer and this log line are what says why.
-            message = f"manifest resolution failed: {resolution_error}"
             _log.warning("deploy of %s@%s to %s rejected, nothing created: %s", repo, branch, environment, message)
             return DeploymentResponse(
                 deployment_id=deployment_id,
@@ -680,7 +680,7 @@ class DeploymentService:
                 await self._dispatcher.apply(
                     "deployment",
                     deployment_id,
-                    DeployRejected(at=now, actor=actor, reason=f"manifest resolution failed: {resolution_error}"),
+                    DeployRejected(at=now, actor=actor, reason=message),
                     tx=tx,
                     record=deployment_row,
                 )
@@ -712,7 +712,7 @@ class DeploymentService:
             deployment_id=deployment_id,
             cluster_id=cluster_id,
             status=status,
-            message=reason,
+            message=message,
             environment=environment,
             provider=provider,  # DR-0046 decision 4
         )

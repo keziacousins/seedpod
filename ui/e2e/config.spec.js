@@ -226,6 +226,26 @@ test.describe("a rule that can never deploy", () => {
     await expect(row(page, "release_tags")).toContainText("Enabled");
   });
 
+  test("because the file of its profile is broken", async ({ page }) => {
+    const why = "deployment profile 'exampleco-stack' failed to parse: line 1";
+    await page.route("**/api/config/deployment-profiles**", async (route) => {
+      if (route.request().url().endsWith("/exampleco-stack")) return route.fulfill({ status: 422, json: { detail: why } });
+      const response = await route.fetch();
+      const body = await response.json();
+      delete body.deployment_profiles["exampleco-stack"];
+      return route.fulfill({ response, json: { ...body, broken: { "exampleco-stack": why } } });
+    });
+    await open(page, `/config/rules/${RULE}`);
+    const box = panel(page, RULE);
+    await expect(box).toContainText("The file of the profile exampleco-stack is broken");
+    await expect(box).not.toContainText("is not on this server");
+    await expect(row(page, "exampleco-stack")).toContainText("The file is broken");
+    await expect(row(page, "exampleco-web-2")).toBeAttached();
+    await checks(page);
+    await box.getByRole("link", { name: "Open profile" }).click();
+    await expect(panel(page, "exampleco-stack")).toContainText(why);
+  });
+
   test("because its strategy is empty", async ({ page }) => {
     await page.route("**/api/config/deployment-profiles**", async (route) => {
       const response = await route.fetch();
@@ -250,19 +270,7 @@ test.describe("a rule that can never deploy", () => {
   });
 });
 
-test.describe("two rules of one name", () => {
-  test("are said to be changed together", async ({ page }) => {
-    await changeRules(page, (body) => body.rules.push({ ...body.rules[0] }));
-    await open(page, `/config/rules/${RULE}`);
-    const box = panel(page, RULE);
-    await expect(box).toContainText("2 rules have this name. Enable and disable change both.");
-    await expect(box).toContainText("They are rules 1 and 5 of 5. This panel shows the first.");
-    await press(box, "Disable rule");
-    await expect(dialog(page)).toContainText("2 rules have this name, and the server disables both.");
-    await press(dialog(page), "Disable rule");
-    await expect(notice(page)).toContainText(`Disabled 2 rules named ${RULE}.`);
-  });
-
+test.describe("an unusual rule name", () => {
   test("a name that is a number opens, with no button", async ({ page }) => {
     await changeRules(page, (body) => (body.rules[0].name = 2024));
     await open(page, "/config/rules/2024");

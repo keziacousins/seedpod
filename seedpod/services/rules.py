@@ -39,6 +39,7 @@ tuple directly; nothing here needs mutation or a config-file path held past cons
 from __future__ import annotations
 
 import fnmatch
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -104,38 +105,64 @@ class DeploymentDecision:
     environment: str | None = None
 
 
-def _as_tuple(value: str | list[str]) -> tuple[str, ...]:
+def _mapping(value: Any, where: str) -> Mapping[str, Any]:
+    """A key with nothing after it is ``None`` in YAML, and means nothing (DR-0070)."""
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        raise RuleValidationError(f"{where} must have keys and values")
+    return value
+
+
+def _patterns(value: Any, where: str) -> tuple[str, ...]:
     # v1 lines 119-131: repo_patterns/branch_pattern may be a bare string or a list in
-    # the YAML; normalize to a tuple either way.
-    return (value,) if isinstance(value, str) else tuple(value)
+    # the YAML; normalize to a tuple either way. A pattern that is not text (`1.0`
+    # without quotes) makes `fnmatch` raise at the first update, so it is refused here.
+    patterns = (value,) if isinstance(value, str) else value
+    if not isinstance(patterns, list | tuple) or not all(isinstance(p, str) for p in patterns):
+        raise RuleValidationError(f"{where} must be text or a list of texts (use quotes for a number)")
+    return tuple(patterns)
+
+
+def _parse_rule(rule_data: Any, position: int) -> Rule:
+    if not isinstance(rule_data, Mapping):
+        raise RuleValidationError(f"rule {position} must have keys and values")
+    for key in ("name", "branch_pattern", "action"):
+        if key not in rule_data:
+            raise RuleValidationError(
+                f"Rule '{rule_data.get('name', f'number {position}')}' missing required field '{key}'"
+            )
+    where = f"Rule '{rule_data['name']}': "
+    tag_pattern = rule_data.get("tag_pattern")
+    if tag_pattern is not None and not isinstance(tag_pattern, str):
+        raise RuleValidationError(f"{where}tag_pattern must be text (use quotes for a number)")
+    return Rule(
+        name=rule_data["name"],
+        description=rule_data.get("description", ""),
+        enabled=rule_data.get("enabled", True),
+        branch_patterns=_patterns(rule_data["branch_pattern"], f"{where}branch_pattern"),
+        action=rule_data["action"],
+        config=_mapping(rule_data.get("config"), f"{where}config"),
+        repo_patterns=_patterns(rule_data.get("repo_patterns", ["*"]), f"{where}repo_patterns"),
+        tag_pattern=tag_pattern,
+    )
 
 
 def _parse_config(raw: Mapping[str, Any]) -> RuleConfig:
     """Salvaged from reference-code .../rule_engine.py:110-153 (``_parse_config``)."""
-    rules: list[Rule] = []
-    for rule_data in raw.get("rules", []):
-        if "branch_pattern" not in rule_data:
-            name = rule_data.get("name", "unknown")
-            raise RuleValidationError(f"Rule '{name}' missing required field 'branch_pattern'")
-
-        rules.append(
-            Rule(
-                name=rule_data["name"],
-                description=rule_data.get("description", ""),
-                enabled=rule_data.get("enabled", True),
-                branch_patterns=_as_tuple(rule_data["branch_pattern"]),
-                action=rule_data["action"],
-                config=rule_data.get("config", {}),
-                repo_patterns=_as_tuple(rule_data.get("repo_patterns", ["*"])),
-                tag_pattern=rule_data.get("tag_pattern"),
-            )
-        )
+    raw_rules = raw.get("rules")
+    if raw_rules is None:
+        raw_rules = []
+    if not isinstance(raw_rules, list):
+        raise RuleValidationError("rules must be a list")
+    rules = [_parse_rule(rule_data, i) for i, rule_data in enumerate(raw_rules, start=1)]
+    defaults = _mapping(raw.get("defaults"), "defaults")
 
     return RuleConfig(
         version=str(raw.get("version", "1.0")),
         global_ephemeral_enabled=raw.get("global_ephemeral_enabled", True),
         default_ttl_hours=raw.get("default_ttl_hours", 8),
-        defaults=raw.get("defaults", {}),
+        defaults={family: _mapping(values, f"defaults: {family}") for family, values in defaults.items()},
         rules=tuple(rules),
         valid_actions=tuple(raw.get("valid_actions", [])),
         valid_environments=tuple(raw.get("valid_environments", [])),
@@ -147,6 +174,11 @@ def _validate(config: RuleConfig) -> list[str]:
     returning the error list instead of raising directly — ``load()`` is the single
     raise point."""
     errors: list[str] = []
+
+    # DR-0070: enable and disable find a rule by its name, so two of one name cannot be
+    # told apart. Compared as text, as the URL of those routes has it.
+    names = Counter(str(rule.name) for rule in config.rules)
+    errors.extend(f"{n} rules have the name '{name}'" for name, n in names.items() if n > 1)
 
     for rule in config.rules:
         if not rule.name:
@@ -185,10 +217,14 @@ class RuleEngine:
         docstring. Salvaged from reference-code .../rule_engine.py:91-108
         (``_load_rules``), minus the swallow."""
         try:
-            raw = yaml.safe_load(path.read_text())
+            raw = yaml.safe_load(path.read_text(encoding="utf-8"))
         except FileNotFoundError as e:
             raise RuleValidationError(f"Rules configuration file not found: {path}") from e
-        except yaml.YAMLError as e:
+        except UnicodeDecodeError as e:
+            raise RuleValidationError(f"Rules configuration {path} is not UTF-8 text: {e}") from e
+        except OSError as e:
+            raise RuleValidationError(f"Rules configuration {path} could not be read: {e}") from e
+        except (yaml.YAMLError, ValueError) as e:  # ValueError: a date such as 2026-13-45
             raise RuleValidationError(f"Failed to parse rules configuration {path}: {e}") from e
 
         if not isinstance(raw, Mapping):

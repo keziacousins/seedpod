@@ -111,6 +111,15 @@ describe("a rule that can never deploy", () => {
     expect(m.ruleEffect(rule(), DEFAULTS, true)).toEqual({ text: "Nothing is deployed while ephemeral clusters are off.", profile: null });
   });
 
+  it("says that the file is broken, and not that it is absent", () => {
+    const known = { profiles, broken: { damaged: "why" }, strategies: STRATEGIES, fallback: FALLBACK };
+    const damaged = rule({ config: { deployment_profile: "damaged" } });
+    expect(m.ruleBlock(damaged, config, known)).toEqual({ broken: "why", profile: "damaged" });
+    const rows = m.configRows({ config: { ...config, rules: [damaged] }, ...known });
+    expect(rows.find((row) => row.id === "profiles:damaged")).toMatchObject({ state: "Cannot deploy", sub: "The file is broken" });
+    expect(rows[0].state).toBe("Cannot deploy");
+  });
+
   it("refuses an empty strategy, also while the default is not known", () => {
     expect(m.refusedStrategy("", STRATEGIES, "")).toBe("");
     expect(m.refusedStrategy(null, STRATEGIES, "")).toBeNull();
@@ -119,11 +128,8 @@ describe("a rule that can never deploy", () => {
 });
 
 describe("the name of a rule", () => {
-  it("is compared as text, and may be given twice", () => {
-    expect(m.positionsOf([rule({ name: 2024 }), rule(), rule({ name: "2024" })], "2024")).toEqual([1, 3]);
-    expect(m.toggleText(rule(), 2)).toContain("2 rules have this name, and the server disables both.");
-    expect(m.toggleText(rule({ enabled: false }), 3)).toContain("enables all 3.");
-    expect(m.toggledText(rule(), 2)).toBe("Disabled 2 rules named r.");
+  it("is compared as text", () => {
+    expect(m.positionOf([rule(), rule({ name: 2024 })], "2024")).toBe(2);
   });
 
   it("cannot always be sent to the server", () => {

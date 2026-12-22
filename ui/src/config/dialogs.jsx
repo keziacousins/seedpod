@@ -32,15 +32,15 @@ function useChange(path, words, said, { onClose, onDone }) {
   return { busy, error: lines, onConfirm: confirm, onClose };
 }
 
-export function ToggleDialog({ rule, count, ...props }) {
+export function ToggleDialog({ rule, ...props }) {
   const verb = rule.enabled ? "disable" : "enable";
   const words = { failed: `Could not ${verb} the rule ${rule.name}`, maybe: `The rule ${rule.name} may have been ${verb}d.` };
-  const done = toggledText(rule, count);
+  const done = toggledText(rule);
   const change = useChange(`/api/rules/${encodeURIComponent(rule.name)}/${verb}`, words, () => done, props);
   return (
     <ConfirmDialog
       title={`${rule.enabled ? "Disable" : "Enable"} ${rule.name}?`}
-      text={toggleText(rule, count)}
+      text={toggleText(rule)}
       confirmLabel={`${rule.enabled ? "Disable" : "Enable"} rule`}
       busyLabel={rule.enabled ? "Disabling" : "Enabling"}
       {...change}

@@ -438,6 +438,7 @@ services:
 
     assert rejected.status == "manifest_resolution_failed"
     assert rejected.cluster_id == first.cluster_id
+    assert "exampleco-other" in rejected.message  # not "Matched rule ..."
     async with uow() as tx:
         deployment = repos.deployments.get(tx, rejected.deployment_id)
         assert len(repos.clusters.list_all(tx)) == 1
