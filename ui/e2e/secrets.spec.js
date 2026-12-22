@@ -158,7 +158,8 @@ test.describe("the value", () => {
     await open(page, "/secrets/staging/SMTP_PASSWORD");
     await action(page, "Show").click();
     await expect(shown(page)).toBeVisible();
-    await page.clock.fastForward(59000);
+    await page.clock.runFor(100); // the minute starts just after the value is drawn
+    await page.clock.fastForward(58000);
     await expect(shown(page)).toBeVisible();
     await page.clock.fastForward(2000);
     await expect(shown(page)).toHaveCount(0);

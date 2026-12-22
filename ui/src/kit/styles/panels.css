@@ -436,7 +436,10 @@
 .sp-code-text {
   overflow: auto;
   background: var(--ground);
-  line-height: 20px;
+  /* Smaller and closer than other mono text: this typeface is wide, and a long line has to fit. */
+  font-size: 12px;
+  letter-spacing: -0.02em;
+  line-height: 18px;
 }
 .sp-log {
   overflow-anchor: none; /* LogView keeps the place itself, in every browser */
@@ -446,7 +449,7 @@
 }
 .sp-log-line {
   display: grid;
-  grid-template-columns: 104px 56px minmax(0, 1fr);
+  grid-template-columns: 98px 56px minmax(0, 1fr);
   padding: 0 16px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -458,7 +461,7 @@
   background: var(--raised);
 }
 .sp-log-nowrap .sp-log-line {
-  grid-template-columns: 104px 56px max-content;
+  grid-template-columns: 98px 56px max-content;
   white-space: pre;
   overflow-wrap: normal;
   width: max-content;
@@ -470,6 +473,7 @@
 .sp-log-note {
   color: var(--ink2);
   font-family: var(--font);
+  letter-spacing: normal;
 }
 .sp-log-time {
   color: var(--ink3);
@@ -479,6 +483,7 @@
   padding: 4px 16px 8px;
   color: var(--ink2);
   font-family: var(--font);
+  letter-spacing: normal;
 }
 .sp .sp-log-jump {
   position: absolute;
