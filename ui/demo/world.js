@@ -1,5 +1,9 @@
 /** The state behind one key: the gallery's made-up data, moved so that its "now" is the present. */
 import * as sample from "../src/gallery/sample.js";
+import { seed as keys } from "./keys.js";
+import { seed as presets } from "./presets.js";
+import { seed as secrets } from "./secrets.js";
+import { seed as snapshots } from "./snapshots.js";
 
 const SAMPLE_NOW = Date.parse(sample.NOW);
 const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
@@ -58,10 +62,10 @@ export function createWorld() {
       instances: sample.instances,
       deployments: [...sample.deployments, ...moreDeployments(sample.deployments)],
       workflows: [{ ...sample.workflows[1], id: "1183", status: "running", cluster_id: "3b9d2c44", deployment_id: "a8d41f07-5c2e-4b8a-9f31-0c6e2d7a9b15", finished_at: null }, ...sample.workflows],
-      snapshots: sample.snapshots,
-      secrets: sample.secrets,
-      presets: sample.presets,
-      keys: sample.keys,
+      ...snapshots(),
+      ...secrets(),
+      ...presets(),
+      ...keys(),
       podDetail: sample.podDetail,
       kubeEvents: sample.kubeEvents,
       pods: sample.pods,

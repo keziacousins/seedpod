@@ -3,10 +3,7 @@ import { NAV, describePage } from "./sections.js";
 
 describe("describePage", () => {
   it.each([
-    ["/snapshots", "snapshots", "Snapshots"],
-    ["/snapshots/s1?x=1", "snapshots", "Snapshots / Snapshot s1"],
-    ["/keys/create", "keys", "API keys / Create API key"],
-    ["/keys/12", "keys", "API keys / API key 12"],
+    ["/health", "health", "Health"],
     ["/config?tab=rules", "config", "Config"],
     ["/config/rules/main%20to%20dev", "config", "Config / main to dev"],
     ["/activity", "activity", "Activity"],
@@ -17,7 +14,7 @@ describe("describePage", () => {
   });
 
   it("knows no page for another address", () => {
-    expect([describePage("/nothing"), describePage("/"), describePage("/fleet")]).toEqual([null, null, null]);
+    expect([describePage("/nothing"), describePage("/")]).toEqual([null, null]);
   });
 
   it("every item of the nav has its own id", () => {

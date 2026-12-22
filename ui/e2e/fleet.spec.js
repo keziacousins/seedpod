@@ -279,7 +279,7 @@ test.describe("loading and live updates", () => {
 
 test.describe("the shell", () => {
   test("remembers the theme and the collapsed nav, and old pages follow the theme", async ({ page }) => {
-    await openApp(page, "/snapshots");
+    await openApp(page, "/health");
     const ground = () => page.locator(".sp-old").evaluate((el) => getComputedStyle(el).backgroundColor);
     const dark = await ground();
     await page.getByRole("button", { name: "Light theme" }).click();
@@ -311,7 +311,7 @@ test.describe("the shell", () => {
     await expect.poll(() => urlOf(page)).toBe("/clusters/c7e1f0a2");
   });
 
-  for (const path of ["/workflows", "/snapshots", "/secrets", "/presets", "/config", "/keys", "/keys/create", "/activity", "/health"]) {
+  for (const path of ["/workflows", "/config", "/activity", "/health"]) {
     test(`${path} opens in the shell and only the stage scrolls`, async ({ page }) => {
       await openApp(page, path);
       await expect(page.locator(".sp-old .content > *").first()).toBeVisible();

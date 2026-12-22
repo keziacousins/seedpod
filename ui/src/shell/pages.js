@@ -1,0 +1,31 @@
+import { DeploymentsPage } from "../deployments/DeploymentsPage.jsx";
+import { parseRoute as deployments } from "../deployments/routes.js";
+import { FleetPage } from "../fleet/FleetPage.jsx";
+import { parseRoute as fleet } from "../fleet/routes.js";
+import { KeysPage } from "../keys/KeysPage.jsx";
+import { parseRoute as keys } from "../keys/routes.js";
+import { PresetsPage } from "../presets/PresetsPage.jsx";
+import { parseRoute as presets } from "../presets/routes.js";
+import { SecretsPage } from "../secrets/SecretsPage.jsx";
+import { parseRoute as secrets } from "../secrets/routes.js";
+import { SnapshotsPage } from "../snapshots/SnapshotsPage.jsx";
+import { parseRoute as snapshots } from "../snapshots/routes.js";
+
+/** The rebuilt pages: the item of the nav, the function that reads its URLs, and the component that gets the `route`. */
+const PAGES = [
+  { section: "fleet", parse: fleet, Page: FleetPage },
+  { section: "deployments", parse: deployments, Page: DeploymentsPage },
+  { section: "snapshots", parse: snapshots, Page: SnapshotsPage },
+  { section: "secrets", parse: secrets, Page: SecretsPage },
+  { section: "presets", parse: presets, Page: PresetsPage },
+  { section: "keys", parse: keys, Page: KeysPage },
+];
+
+/** `{section, Page, route}` for a URL of a rebuilt page, or null. */
+export function findPage(url) {
+  for (const { section, parse, Page } of PAGES) {
+    const route = parse(url);
+    if (route) return { section, Page, route };
+  }
+  return null;
+}

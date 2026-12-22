@@ -1,32 +1,18 @@
 /** The endpoints, each a pattern and a function of the world. `:name` is one part of the path. */
 import { randomUUID } from "node:crypto";
 import * as sample from "../src/gallery/sample.js";
+import { HIDDEN, clusterOf } from "./clusters.js";
+import { routes as keyRoutes } from "./keys.js";
+import { routes as presetRoutes } from "./presets.js";
+import { ApiError, invalid, ok } from "./respond.js";
+import { routes as secretRoutes } from "./secrets.js";
+import { addSnapshot, routes as snapshotRoutes } from "./snapshots.js";
 import { iso } from "./world.js";
 
 const HOUR = 3600000;
 const MIB = 1024 ** 2;
 
-export class ApiError extends Error {
-  constructor(status, detail) {
-    super(typeof detail === "string" ? detail : "Invalid request");
-    Object.assign(this, { status, detail });
-  }
-}
-const invalid = (field, msg) => new ApiError(422, [{ type: "value_error", loc: ["body", field], msg }]);
-
 // ---- clusters ----
-
-const HIDDEN = ["destroyed", "zombie", "unmanaged"];
-
-function clusterOf(world, idOrSlug) {
-  const { clusters } = world;
-  const found =
-    clusters.find((row) => row.id === idOrSlug) ||
-    clusters.find((row) => row.slug === idOrSlug && !HIDDEN.includes(row.status)) ||
-    clusters.find((row) => row.slug === idOrSlug);
-  if (!found) throw new ApiError(404, idOrSlug);
-  return found;
-}
 
 function podsOf(world, cluster) {
   if (["new", "provisioning"].includes(cluster.status)) throw new ApiError(404, `cluster ${cluster.id} has no kubeconfig yet`);
@@ -152,37 +138,6 @@ function rehabilitate(world, id) {
 }
 
 const forCluster = ({ audit_history, spec_ref, updated_at, ...row }) => row;
-
-// ---- snapshots ----
-
-function addSnapshot(world, cluster, name, description, is_auto = false) {
-  const row = {
-    ...world.snapshots[0],
-    ...{ id: `s${world.snapshots.length + 1}`, name, description, is_auto, branch: cluster.branch, created_by: "demo" },
-    ...{ source_cluster_id: cluster.id, source_cluster_slug: cluster.slug, created_at: iso(Date.now()) },
-    deployment_profile: cluster.provider_config.deployment_profile,
-  };
-  world.snapshots.unshift(row);
-  return row;
-}
-
-function createSnapshot(world, { cluster_id, name, description = null }) {
-  const cluster = clusterOf(world, cluster_id);
-  if (cluster.status !== "active") {
-    throw new ApiError(400, `cannot snapshot cluster in '${cluster.status}' state; cluster must be active`);
-  }
-  return addSnapshot(world, cluster, name, description);
-}
-
-const restoreHistory = (world, id) =>
-  clusterOf(world, id).slug !== "dev-stack"
-    ? []
-    : [
-        {
-          ...{ id: "1177", snapshot_name: "dev-seed", snapshot_id: "s2", snapshot_branch: "main", status: "succeeded" },
-          ...{ services_completed: 1, services_total: 1, initiated_by: "api:demo", started_at: iso(Date.now() - 26 * HOUR) },
-        },
-      ];
 
 // ---- instances ----
 
@@ -430,14 +385,12 @@ function metrics(world, query) {
 
 // ---- the table ----
 
-const ok = (body) => ({ body });
-const found = (list, id, key = "id") => {
-  const row = list.find((item) => String(item[key]) === id);
-  if (!row) throw new ApiError(404, `${id} not found`);
-  return ok(row);
-};
-
 const ROUTES = {
+  ...snapshotRoutes,
+  ...secretRoutes,
+  ...keyRoutes,
+  ...presetRoutes,
+
   "GET /api/clusters": (world, _, query) =>
     ok({
       clusters: world.clusters.filter((row) =>
@@ -463,13 +416,6 @@ const ROUTES = {
   },
   "GET /api/clusters/:id/audit": (world, { id }) => ok({ audit: world.auditOf(clusterOf(world, id).id) }),
 
-  "GET /api/snapshots": (world) => ok({ snapshots: world.snapshots }),
-  "POST /api/snapshots": (world, _, __, body) => ({ status: 201, body: createSnapshot(world, body) }),
-  "GET /api/snapshots/clusters/:id/restore-history": (world, { id }) => 
-    // As in the server, the name of a cluster finds nothing here: only its ID does.
-    ok({ restore_history: world.clusters.some((row) => row.id === id) ? restoreHistory(world, id) : [] }),
-  "GET /api/snapshots/:id": (world, { id }) => found(world.snapshots, id),
-
   "GET /api/instances": (world) => ok({ instances: world.instances }),
   "POST /api/instances": (world, _, __, body) => ({ status: 201, body: createInstance(world, body) }),
   "GET /api/instances/:id": (world, { id }) => ok(instanceOf(world, id)),
@@ -492,13 +438,6 @@ const ROUTES = {
   // For the pages that are not rebuilt yet: enough to look at them.
   "GET /api/workflows": (world) => ok({ workflows: world.workflows }),
   "GET /api/timers": () => ok({ timers: [] }),
-  "GET /api/secrets": (world, _, query) => ok({ secrets: world.secrets.filter((row) => row.environment === query.get("environment")) }),
-  "GET /api/presets": (world) => ok({ presets: world.presets }),
-  "GET /api/registry/profiles": () => ok({ profiles: sample.profiles }),
-  "GET /api/registry/providers": () => ok({ providers: [{ name: "digitalocean", display_name: "DigitalOcean" }, { name: "tart", display_name: "Tart" }] }),
-  "GET /api/keys": (world) => ok({ keys: world.keys }),
-  "GET /api/keys/:id": (world, { id }) => found(world.keys, id),
-  "GET /api/permissions": () => ok({ permissions: sample.permissions, categories: {} }),
   "GET /api/health/detailed": (world) => ok(world.fresh(sample.health)),
 };
 

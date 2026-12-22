@@ -8,9 +8,6 @@ export const NAV = [
   [item("activity", "Activity"), item("health", "Health")],
 ];
 
-// What one item of a section is called, for the pages that do not say it themselves yet.
-const ONE = { snapshots: "Snapshot", presets: "Preset", keys: "API key" };
-
 function decode(part) {
   try {
     return decodeURIComponent(part);
@@ -23,9 +20,7 @@ function decode(part) {
 export function describePage(url) {
   const [section, ...rest] = url.split(/[?#]/)[0].split("/").filter(Boolean);
   const found = NAV.flat().find(({ id }) => id === section);
-  if (!found || section === "fleet") return null;
+  if (!found) return null;
   if (!rest.length) return { section, crumbs: [{ label: found.label }] };
-  const last = decode(rest[rest.length - 1]);
-  const label = section === "keys" && last === "create" ? "Create API key" : ONE[section] ? `${ONE[section]} ${last}` : last;
-  return { section, crumbs: [{ label: found.label, href: found.href }, { label }] };
+  return { section, crumbs: [{ label: found.label, href: found.href }, { label: decode(rest[rest.length - 1]) }] };
 }
