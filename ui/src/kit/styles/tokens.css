@@ -61,3 +61,13 @@
   --shadow-dialog: 0 20px 48px rgba(0, 0, 0, 0.35);
   --shadow-note: 0 8px 24px rgba(0, 0, 0, 0.3);
 }
+
+/* The page behind the app: iPadOS colours the strip with the clock from it. The same colours as --ground. */
+html:has(.sp.dark) {
+  color-scheme: dark;
+  background: #08191f;
+}
+html:has(.sp.light) {
+  color-scheme: light;
+  background: #e6edef;
+}
