@@ -1,6 +1,6 @@
 /* The login has no frame of the app around it, and the kit has no layout for that. */
 .sp-login {
-  height: 100vh;
+  height: 100dvh;
   overflow: auto;
   display: grid;
   place-items: center;
