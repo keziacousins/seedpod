@@ -3,13 +3,29 @@ title: Changelog — what each seedpod release changes, and the config changes i
 type: reference
 status: active
 created: 2026-11-29
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # Changelog
 
 Releases follow semver (DR-0060). The public surface is the HTTP API, seedpodctl, and the config
 repository's format. Each entry has a **Config changes** section: start an upgrade there.
+
+## 3.1.1 — 2026-12-23
+
+Small fixes to the UI.
+
+### Changed
+- The text of logs and code views is smaller and closer.
+
+### Fixed
+- On an iPad's home screen, a cluster or an instance opened with the browser's bar over it. The whole site is now the
+  app. Remove Seedpod from the home screen and add it again: iPadOS reads this when the app is added.
+- A pod that was replaced from outside Seedpod stayed in the list of pods. The list is now read again every 15 seconds,
+  and at once when an open pod is gone.
+
+### Config changes
+- None.
 
 ## 3.1.0 — 2026-12-22
 
