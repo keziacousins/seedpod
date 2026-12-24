@@ -14,14 +14,15 @@ names are stored. No response carries ``known_hosts``, ``ssh_public_key`` or ``r
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
-from datetime import timedelta
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from seedpod.api.auth import require_permission
+from seedpod.api.costing import Costing, instance_costings, instance_fields
 from seedpod.api.deps import get_app
 from seedpod.api.instance_guide import INSTANCE_GUIDE
 from seedpod.core.environment_scope import check_environment, environment_admits
@@ -106,7 +107,16 @@ def _login(row: InstanceRow, templates: Mapping[str, InstanceTemplate]) -> dict[
     }
 
 
-def _serialize(row: InstanceRow, templates: Mapping[str, InstanceTemplate] | None = None) -> dict[str, Any]:
+def _serialize_all(app: Any, tx: Any, rows: Sequence[InstanceRow]) -> list[dict[str, Any]]:
+    """The answers for ``rows``, with their cost and size (DR-0075), read in bulk."""
+    costings = instance_costings(app, tx, rows)
+    now = app.clock.now()
+    return [_serialize(row, app.instance_templates, costings[row.id], now) for row in rows]
+
+
+def _serialize(
+    row: InstanceRow, templates: Mapping[str, InstanceTemplate], costing: Costing, now: datetime
+) -> dict[str, Any]:
     return {
         "id": row.id,
         "slug": row.slug,
@@ -120,7 +130,8 @@ def _serialize(row: InstanceRow, templates: Mapping[str, InstanceTemplate] | Non
         "lease_seconds": row.lease_seconds,
         "expires_at": _iso(row.expires_at),
         "hard_expires_at": _iso(row.hard_expires_at),
-        "hourly_price": row.hourly_price,
+        # DR-0075: `hourly_price` is null for a provider that does not bill.
+        **instance_fields(row, costing, now, templates),
         "vcpu": row.vcpu,
         "memory_mb": row.memory_mb,
         "failure_reason": row.failure_reason,
@@ -131,7 +142,7 @@ def _serialize(row: InstanceRow, templates: Mapping[str, InstanceTemplate] | Non
         # Each named secret is the file {secrets_dir}/{NAME} on the VM, readable by the login user only.
         # It is not in the environment: `GET /api/instance-guide` says how to use it.
         "secrets_dir": SECRETS_DIR,
-        "login": _login(row, templates or {}),
+        "login": _login(row, templates),
     }
 
 
@@ -214,8 +225,8 @@ async def create_instance(
             raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, f"instance limit exceeded: {limit}")
         event = InstanceCreateRequested(at=now, actor=f"api:{api_key.username}")
         await app.dispatcher.apply("instance", row.id, event, record=row, tx=tx)
-        row = app.repos.instances.get(tx, row.id)
-    return _serialize(row, app.instance_templates)
+        answer = _serialize_all(app, tx, [app.repos.instances.get(tx, row.id)])[0]
+    return answer
 
 
 @router.get("/instance-templates")
@@ -258,8 +269,8 @@ async def list_instances(
     app = get_app(request)
     async with app.uow() as tx:
         rows = app.repos.instances.list_all(tx)
-    rows = [r for r in rows if _owns(api_key, r) and environment_admits(api_key.environment, r.environment)]
-    return {"instances": [_serialize(r, app.instance_templates) for r in rows]}
+        rows = [r for r in rows if _owns(api_key, r) and environment_admits(api_key.environment, r.environment)]
+        return {"instances": _serialize_all(app, tx, rows)}
 
 
 @router.get("/instances/{id_or_slug}")
@@ -268,7 +279,7 @@ async def get_instance(
 ) -> dict[str, Any]:
     app = get_app(request)
     async with app.uow() as tx:
-        return _serialize(_in_scope(app, tx, api_key, id_or_slug), app.instance_templates)
+        return _serialize_all(app, tx, [_in_scope(app, tx, api_key, id_or_slug)])[0]
 
 
 @router.get("/instances/{id_or_slug}/audit")
@@ -301,7 +312,7 @@ async def _command(app: Any, api_key: ApiKeyRow, id_or_slug: str, event_type: ty
             )
         except InvalidTransition as exc:
             raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
-        return _serialize(app.repos.instances.get(tx, row.id), app.instance_templates)
+        return _serialize_all(app, tx, [app.repos.instances.get(tx, row.id)])[0]
 
 
 @router.post("/instances/{id_or_slug}/renew")
