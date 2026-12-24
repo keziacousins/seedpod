@@ -3,7 +3,8 @@ import { useMetrics } from "../../hooks/useMetrics.js";
 import { PRESSURE_LIMITS, hasFigures, metricsUrl } from "../../lib/metrics.js";
 import { formatWhen, timeLeft } from "../../lib/format.js";
 import { machineUsage, metricsNotes, staleNote } from "../data.js";
-import { costText, currentDeployment, needsAttention, podRows, usageDetails } from "./rows.js";
+import { ESTIMATE_NOTE, sizeFacts } from "../size.js";
+import { currentDeployment, needsAttention, podRows, usageDetails } from "./rows.js";
 
 const USAGE = [
   { key: "cpu", label: "CPU" },
@@ -163,7 +164,7 @@ export function Overview({ id, cluster, pods, deployments, links, now, refreshEr
       : []),
     { label: "Created", value: formatWhen(cluster.created_at) },
     { label: "Origin", value: cluster.origin },
-    ...(costText(cluster) ? [{ label: "Cost", value: costText(cluster) }] : []),
+    ...sizeFacts(cluster),
     { label: "Cluster ID", value: cluster.id, mono: true, copy: true },
   ];
   return (
@@ -178,6 +179,7 @@ export function Overview({ id, cluster, pods, deployments, links, now, refreshEr
       {refreshError && <Banner tone="warn" title="Could not refresh this cluster" text={refreshError.message} action={<Button onClick={refreshError.reload}>Try again</Button>} />}
       {stale && !gone && <Banner tone="warn" title={stale.text} text={stale.detail} />}
       <Facts items={facts} />
+      {cluster.price_estimated && <p class="sp-intro">{ESTIMATE_NOTE}</p>}
       {cluster.hostname_source === "profile" && (
         <p class="sp-intro">
           The address is from the deployment profile. Seedpod made no DNS record for it, so it works only where your network

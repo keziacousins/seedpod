@@ -25,7 +25,7 @@ export function ClusterPanel({ id, tab, pod, covered, row, links, onName, podsRe
   const match = (event) => !known.current || event.cluster_id === known.current;
   const events = (...names) => ({ events: names, match });
 
-  const detail = useResource(url, events("cluster_state_changed", "deployment_status_changed"));
+  const detail = useResource(url, { ...events("cluster_state_changed", "deployment_status_changed"), every: 60 }); // the cost grows
   // The list knows the cluster already, so there is no "Loading" on the way in. Its record is newer after a live change.
   const cluster = detail.error && !detail.data ? null : detail.data || row?.record || null;
   if (cluster) known.current = cluster.id;

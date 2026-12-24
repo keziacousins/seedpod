@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import * as sample from "../src/gallery/sample.js";
 import { HIDDEN, clusterOf } from "./clusters.js";
 import { routes as configRoutes } from "./config.js";
+import { routes as costRoutes } from "./costs.js";
 import { routes as healthRoutes } from "./health.js";
 import { routes as keyRoutes } from "./keys.js";
 import { routes as presetRoutes } from "./presets.js";
@@ -185,7 +186,8 @@ const ENVIRONMENTS = [
 ];
 
 function instanceOf(world, idOrSlug) {
-  const found = world.instances.find((row) => row.id === idOrSlug) || world.instances.find((row) => row.slug === idOrSlug);
+  const all = [...world.instances, ...(world.pastInstances || [])]; // the long gone are in no list
+  const found = all.find((row) => row.id === idOrSlug) || all.find((row) => row.slug === idOrSlug);
   if (!found) throw new ApiError(404, `instance '${idOrSlug}' not found`);
   return found;
 }
@@ -215,6 +217,8 @@ function createInstance(world, body) {
     ...{ created_at: iso(now), expires_at: iso(now + lease * 1000), hard_expires_at: iso(now + from.max_lifetime_seconds * 1000) },
     secrets: body.secrets || [],
   };
+  const requested = { name: chosen.name, vcpu: chosen.vcpu, memory_mb: chosen.memory_mb, disk_gb: chosen.disk_gb };
+  Object.assign(row, { node_size: { requested, selected: null }, billed: from.provider === "digitalocean", cost: null });
   world.instances.push(row);
   world.setStatus("instance", row, "provisioning", { event: "InstanceCreateRequested", actor: "api:demo" });
   world.later(() => {
@@ -413,6 +417,7 @@ const ROUTES = {
   ...snapshotRoutes,
   ...secretRoutes,
   ...configRoutes,
+  ...costRoutes,
   ...healthRoutes,
   ...keyRoutes,
   ...presetRoutes,

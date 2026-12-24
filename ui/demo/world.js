@@ -1,6 +1,7 @@
 /** The state behind one key: the gallery's made-up data, moved so that its "now" is the present. */
 import * as sample from "../src/gallery/sample.js";
 import { seed as config } from "./config.js";
+import { seedCosts } from "./costs.js";
 import { seed as health } from "./health.js";
 import { seed as keys } from "./keys.js";
 import { seed as presets } from "./presets.js";
@@ -78,6 +79,8 @@ export function createWorld() {
     },
     shift,
   );
+
+  seedCosts(data);
 
   const audits = new Map(); // id -> newest first, as the cluster endpoint sends them
   for (const cluster of data.clusters) audits.set(cluster.id, [...data.audit]);

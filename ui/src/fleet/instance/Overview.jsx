@@ -6,7 +6,8 @@ import { formatDuration } from "../../lib/time-utils.js";
 import { formatWhen, timeLeft } from "../../lib/format.js";
 import { metricsNotes } from "../data.js";
 import { useMinute } from "../../lib/useMinute.js";
-import { failureTitle, price, sizeText } from "./model.js";
+import { ESTIMATE_NOTE, sizeFacts } from "../size.js";
+import { failureTitle, sizeText } from "./model.js";
 
 function factsOf(instance, now) {
   const over = ["destroying", "destroyed"].includes(instance.status);
@@ -20,8 +21,7 @@ function factsOf(instance, now) {
     { label: "Address", value: instance.address, mono: true, copy: true },
     { label: "Provider", value: instance.provider },
     { label: "Template", value: instance.template },
-    { label: "Size", value: sizeText(instance) },
-    { label: "Price", value: price(instance.hourly_price) },
+    ...sizeFacts(instance, { requested: sizeText(instance) }),
     { label: "Owner", value: instance.owner_key_id === null ? "" : `Key ${instance.owner_key_id}` },
     { label: "Environment", value: instance.environment },
     { label: "Lease length", value: formatDuration(instance.lease_seconds) },
@@ -85,6 +85,7 @@ export function Overview({ id, instance, links }) {
         />
       )}
       <Facts items={factsOf(instance, now)} />
+      {instance.price_estimated && <p class="sp-intro">{ESTIMATE_NOTE}</p>}
       {instance.status !== "destroyed" && <Usage instance={instance} />}
     </>
   );
