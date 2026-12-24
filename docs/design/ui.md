@@ -3,7 +3,7 @@ title: UI rules — layout, components, colour and wording
 type: design
 status: active
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # UI rules
@@ -35,6 +35,8 @@ them too, and the browser tests in `ui/e2e/` check that.
 - **L8. New.** Every list, panel and tab has its own URL. Back closes the last thing opened. *(auto)*
 - **L9. New.** At 900 px and below, the nav shows icons only and a panel covers the whole list. A phone is not a
   target, but nothing may be out of reach there. *(eye)*
+- **L10. New.** A row of the Costs list opens its panel in the Fleet, and closing that panel returns to Costs.
+  *(auto)*
 
 ## Components
 

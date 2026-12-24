@@ -2,6 +2,8 @@ import { ActivityPage } from "../activity/ActivityPage.jsx";
 import { parseRoute as activity } from "../activity/routes.js";
 import { ConfigPage } from "../config/ConfigPage.jsx";
 import { parseRoute as config } from "../config/routes.js";
+import { CostsPage } from "../costs/CostsPage.jsx";
+import { parseRoute as costs } from "../costs/routes.js";
 import { DeploymentsPage } from "../deployments/DeploymentsPage.jsx";
 import { parseRoute as deployments } from "../deployments/routes.js";
 import { FleetPage } from "../fleet/FleetPage.jsx";
@@ -29,6 +31,7 @@ const PAGES = [
   { section: "presets", parse: presets, Page: PresetsPage },
   { section: "config", parse: config, Page: ConfigPage },
   { section: "keys", parse: keys, Page: KeysPage },
+  { section: "costs", parse: costs, Page: CostsPage },
   { section: "activity", parse: activity, Page: ActivityPage },
   { section: "health", parse: health, Page: HealthPage },
 ];
