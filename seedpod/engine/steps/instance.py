@@ -163,6 +163,10 @@ class CreateOutput(BaseModel):
     # before the template changed): the row then keeps the price admission took.
     provider_size: str | None = None
     hourly_price: float | None = None
+    # DR-0075: the figures of the size made. The price above stays the template's, which admission counts.
+    size_vcpu: int | None = None
+    size_memory_mb: int | None = None
+    size_disk_gb: int | None = None
 
 
 class InstanceCreate(LateBoundProviderStep[CreateParams, CreateOutput]):
@@ -173,7 +177,10 @@ class InstanceCreate(LateBoundProviderStep[CreateParams, CreateOutput]):
         "provider", "instance_id", "slug", "image", "vcpu", "memory_mb", "disk_gb", "provider_size", "region",
         "equivalents", "size_prices",
     })
-    shown_output = frozenset({"resource_ids", "address", "adopted_existing", "provider_size", "hourly_price"})
+    shown_output = frozenset({
+        "resource_ids", "address", "adopted_existing", "provider_size", "hourly_price", "size_vcpu", "size_memory_mb",
+        "size_disk_gb",
+    })
     thin = True
     idempotent = False  # as infra.create_instance: a crash mid-create fails the run, and compensation destroys by name
 
@@ -188,7 +195,8 @@ class InstanceCreate(LateBoundProviderStep[CreateParams, CreateOutput]):
         created = _expect(value, BareInstanceCreated, verb=self.verb)
         return CreateOutput(
             resource_ids=created.resource_ids, address=created.address, adopted_existing=created.adopted_existing,
-            provider_size=created.provider_size,
+            provider_size=created.provider_size, size_vcpu=created.vcpus, size_memory_mb=created.memory_mb,
+            size_disk_gb=created.disk_gb,
         )
 
     async def execute(self, params: CreateParams, ctx: StepContext) -> CreateOutput:

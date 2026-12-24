@@ -205,6 +205,10 @@ def _overlay_cluster_row(row: ClusterRow, record: ClusterRecord) -> ClusterRow:
         kubeconfig_ref=record.kubeconfig_ref,
         failure_reason=record.failure_reason,
         expires_at=record.expires_at,
+        hourly_price=row.hourly_price if record.hourly_price is None else record.hourly_price,
+        size_vcpu=row.size_vcpu if record.size_vcpu is None else record.size_vcpu,
+        size_memory_mb=row.size_memory_mb if record.size_memory_mb is None else record.size_memory_mb,
+        size_disk_gb=row.size_disk_gb if record.size_disk_gb is None else record.size_disk_gb,
     )
 
 
@@ -231,6 +235,9 @@ def _overlay_instance_row(row: InstanceRow, record: InstanceRecord) -> InstanceR
         provider_size=row.provider_size if record.provider_size is None else record.provider_size,
         hourly_price=row.hourly_price if record.hourly_price is None else record.hourly_price,
         known_hosts=row.known_hosts if record.known_hosts is None else record.known_hosts,
+        size_vcpu=row.size_vcpu if record.size_vcpu is None else record.size_vcpu,
+        size_memory_mb=row.size_memory_mb if record.size_memory_mb is None else record.size_memory_mb,
+        size_disk_gb=row.size_disk_gb if record.size_disk_gb is None else record.size_disk_gb,
     )
 
 

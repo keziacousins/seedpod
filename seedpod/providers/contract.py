@@ -102,6 +102,7 @@ __all__ = [
     "DestroyInstance",
     "ProbeDestruction",
     "ListInstances",
+    "ListSizes",
     "Reconcile",
     # commands — bare instances (DR-0055), tart only
     "CreateBareInstance",
@@ -290,6 +291,11 @@ class InstanceCreated:
     # DR-0061: the droplet size the VM really has. It can be an equivalent of the mapping's first size.
     # For an adopted droplet it is that droplet's own size. None for a provider with no sizes.
     provider_size: str | None = None
+    # DR-0075: the price per hour and the size's figures, from the same answer. None: not known, never 0.
+    hourly_price: float | None = None
+    vcpus: int | None = None
+    memory_mb: int | None = None
+    disk_gb: int | None = None
 
 
 @dataclass(frozen=True)
@@ -300,6 +306,10 @@ class BareInstanceCreated:
     address: str | None
     adopted_existing: bool = False
     provider_size: str | None = None
+    hourly_price: float | None = None  # as on ``InstanceCreated`` (DR-0075)
+    vcpus: int | None = None
+    memory_mb: int | None = None
+    disk_gb: int | None = None
 
 
 @dataclass(frozen=True)
@@ -603,6 +613,14 @@ class AssignToProject:
 
 
 @dataclass(frozen=True)
+class ListSizes:
+    """DR-0075: the provider's size list with prices, for the price backfill of old clusters. A read; DigitalOcean only."""
+
+    pass
+    # Result: tuple[SizeInfo, ...]  (seedpod.core.size_selection)
+
+
+@dataclass(frozen=True)
 class ProbeSshPort:  # raw TCP connect_ex; gate polls; 5s settle = gate param
     host: str
     port: int = 22
@@ -890,7 +908,7 @@ MachineCommand = (
 # machine provider implements; `Provider.supported` gates which provider instance accepts
 # them, same convention as FetchKubeconfig's kind/orbstack-only membership below).
 BareInstanceCommand = CreateBareInstance | DestroyBareInstance | ListBareInstances  # DR-0055
-DigitalOceanCommand = ApplyFirewalls | AssignToProject
+DigitalOceanCommand = ApplyFirewalls | AssignToProject | ListSizes
 K3sCommand = ProbeSshPort | CaptureHostKeys | InstallK3s | ProbeK3s | FetchKubeconfig | BootInstance | ReadInstanceStats
 KubectlCommand = (
     KubeGetClusterInfo

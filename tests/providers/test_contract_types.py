@@ -45,6 +45,7 @@ from seedpod.providers.contract import (
     KubeWatchPods,
     ListBareInstances,
     ListInstances,
+    ListSizes,
     MachineCommand,
     Observed,
     ProbeDestruction,
@@ -85,7 +86,7 @@ MACHINE_TYPES = {
     Reconcile,
 }
 BARE_INSTANCE_TYPES = {CreateBareInstance, DestroyBareInstance, ListBareInstances}  # DR-0055
-DIGITALOCEAN_TYPES = {ApplyFirewalls, AssignToProject}
+DIGITALOCEAN_TYPES = {ApplyFirewalls, AssignToProject, ListSizes}
 K3S_TYPES = {ProbeSshPort, CaptureHostKeys, InstallK3s, ProbeK3s, FetchKubeconfig, BootInstance, ReadInstanceStats}
 KUBECTL_TYPES = {
     KubeGetClusterInfo,
@@ -138,7 +139,7 @@ def test_provider_command_union_covers_every_command_dataclass_exactly_once():
     expected = MACHINE_TYPES | BARE_INSTANCE_TYPES | DIGITALOCEAN_TYPES | K3S_TYPES | KUBECTL_TYPES
     assert _flatten_union(ProviderCommand) == expected
     # machine + bare instance + digitalocean-only + k3s (with BootInstance, ReadInstanceStats) + kubectl (with ReadNodeStats), FetchKubeconfig once
-    assert len(expected) == 6 + 3 + 2 + 7 + 16
+    assert len(expected) == 6 + 3 + 3 + 7 + 16
 
 
 def test_fetch_kubeconfig_is_reachable_through_provider_command():

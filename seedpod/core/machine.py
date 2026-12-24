@@ -389,6 +389,8 @@ def _cluster_provisioning_infra_allocated(record: ClusterRecord, event: InfraAll
     return _cluster_result(
         record, event, state=ClusterState.PROVISIONING, provider_resources=merged,
         provider_size=event.provider_size or record.provider_size,
+        hourly_price=event.hourly_price, size_vcpu=event.size_vcpu, size_memory_mb=event.size_memory_mb,
+        size_disk_gb=event.size_disk_gb,
     )
 
 
@@ -1110,6 +1112,7 @@ def _instance_provisioning_resources_allocated(
         record, event, state=InstanceStatus.PROVISIONING, resource_ids=merged,
         provider_size=event.provider_size or record.provider_size,
         hourly_price=record.hourly_price if event.hourly_price is None else event.hourly_price,
+        size_vcpu=event.size_vcpu, size_memory_mb=event.size_memory_mb, size_disk_gb=event.size_disk_gb,
     )
 
 

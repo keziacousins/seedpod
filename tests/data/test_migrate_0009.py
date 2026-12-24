@@ -53,8 +53,7 @@ def test_it_adds_a_null_column_and_the_reverse_sql_removes_it(tmp_path):
 async def test_a_row_from_before_the_migration_loads_and_keeps_its_price_when_persisted(tmp_path):
     """A NULL provider_size reads as no size, and a persist never blanks the price (COALESCE)."""
     db, d = _v8(tmp_path)
-    shutil.copy(MIGRATIONS_DIR / "0009_instance_provider_size.sql", d / "0009_instance_provider_size.sql")
-    migrate(db.engine, migrations_dir=d)
+    migrate(db.engine)  # the repository speaks the current schema
     repo, uow = InstanceRepository(), UnitOfWork(db)
     async with uow() as tx:
         row = repo.get(tx, "i1")

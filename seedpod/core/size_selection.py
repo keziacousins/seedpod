@@ -20,10 +20,12 @@ __all__ = [
     "SizeInfo",
     "SkippedSize",
     "check_percent",
+    "choose_size_key",
     "normalize_size_mapping",
     "parse_size_fallback",
     "price_increase_percent",
     "select_equivalents",
+    "size_list",
     "within_price_limit",
 ]
 
@@ -71,6 +73,37 @@ def _size_slug(value: object, where: str) -> str:
     if not isinstance(value, str) or not value or value != value.strip() or any(c.isspace() for c in value):
         raise ValueError(f"{where}: {value!r} is not a droplet size (a name such as 's-4vcpu-8gb')")
     return value
+
+
+def size_list(value: object) -> tuple[str, ...]:
+    """A mapping value as an ordered tuple: a string is a list of one (DR-0061 decision 1)."""
+    if isinstance(value, str):
+        return (value,) if value else ()
+    if isinstance(value, Sequence):
+        return tuple(item for item in value if isinstance(item, str) and item)
+    return ()
+
+
+def choose_size_key(mapping: Mapping[str, object], cpu_cores: int, memory_gb: int) -> str | None:
+    """The mapping key for a request: the exact key, else the closest one that is large enough, else None.
+    One function, so that the create and the price backfill (DR-0075) choose the same size. The closest match
+    is salvaged from v1's ``_find_closest_droplet_size``
+    (reference-code/seedpod/seedpod/providers/digitalocean.py:168-193)."""
+    exact = f"{cpu_cores},{memory_gb}"
+    if size_list(mapping.get(exact)):
+        return exact
+    best_match: str | None = None
+    best_score = float("inf")
+    for key, value in mapping.items():
+        try:
+            available_cpu, available_mem = (int(part) for part in key.split(","))
+        except ValueError:
+            continue
+        if available_cpu >= cpu_cores and available_mem >= memory_gb and size_list(value):
+            score = (available_cpu - cpu_cores) + (available_mem - memory_gb)
+            if score < best_score:
+                best_score, best_match = score, key
+    return best_match
 
 
 def normalize_size_mapping(raw: object) -> dict[str, tuple[str, ...]]:

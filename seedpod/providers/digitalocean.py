@@ -108,6 +108,7 @@ from typing import ClassVar
 
 import httpx
 
+from seedpod.core.costs import usable_count, usable_price
 from seedpod.core.errors import (
     ErrorCode,
     InfrastructureUnreachableError,
@@ -121,7 +122,7 @@ from seedpod.core.reconciliation_intents import (
     ReconciliationIntent,
     ZombieIntent,
 )
-from seedpod.core.size_selection import SizeInfo, select_equivalents
+from seedpod.core.size_selection import SizeInfo, choose_size_key, select_equivalents, size_list
 from seedpod.providers.classify import classify_http
 from seedpod.providers.contract import (
     RESOURCE_ALLOCATED,
@@ -140,6 +141,7 @@ from seedpod.providers.contract import (
     InstanceSummary,
     ListBareInstances,
     ListInstances,
+    ListSizes,
     ProbeDestruction,
     ProbeInstance,
     Progress,
@@ -247,15 +249,6 @@ class _Placed:
     substituted: Progress | None
 
 
-def _size_list(value: object) -> tuple[str, ...]:
-    """A mapping value as an ordered tuple: a string is a list of one (DR-0061 decision 1)."""
-    if isinstance(value, str):
-        return (value,) if value else ()
-    if isinstance(value, Sequence):
-        return tuple(item for item in value if isinstance(item, str) and item)
-    return ()
-
-
 def _key_floor(key: str | None) -> tuple[int, int]:
     """The vCPUs and memory in MB that a mapping key asks for. No key: no floor."""
     if key is None:
@@ -267,6 +260,18 @@ def _key_floor(key: str | None) -> tuple[int, int]:
 def _size_of(droplet: Mapping[str, object]) -> str | None:
     size = droplet.get("size_slug")
     return size if isinstance(size, str) and size else None
+
+
+def _figures(droplet: Mapping[str, object]) -> dict[str, float | int | None]:
+    """The price per hour and the size's figures, from the droplet DigitalOcean answered with (DR-0075).
+    No extra request. What is missing or not usable is None, and never fails a create."""
+    size = droplet.get("size")
+    return {
+        "hourly_price": usable_price(size.get("price_hourly")) if isinstance(size, Mapping) else None,
+        "vcpus": usable_count(droplet.get("vcpus")),
+        "memory_mb": usable_count(droplet.get("memory")),
+        "disk_gb": usable_count(droplet.get("disk")),
+    }
 
 
 def _size_info(entry: object) -> SizeInfo | None:
@@ -329,6 +334,7 @@ class DigitalOceanProvider:
             CreateBareInstance,
             DestroyBareInstance,
             ListBareInstances,  # DR-0055, DR-0056; probes serve both
+            ListSizes,  # DR-0075: the price backfill
         }
     )
 
@@ -388,6 +394,8 @@ class DigitalOceanProvider:
             return self._destroy_bare_instance(cmd)
         if isinstance(cmd, ListBareInstances):
             return self._list_bare_instances(cmd)
+        if isinstance(cmd, ListSizes):
+            return self._list_sizes()
         raise AssertionError(f"unreachable: {cmd!r} is in `supported` but has no handler")  # pragma: no cover
 
     # ------------------------------------------------------------------
@@ -420,6 +428,7 @@ class DigitalOceanProvider:
                     effective_service_cidr=cmd.service_cidr,
                     adopted_existing=True,
                     provider_size=_size_of(droplet),  # the droplet's own size, not the preferred one (DR-0061)
+                    **_figures(droplet),
                 )
             )
             return
@@ -471,8 +480,26 @@ class DigitalOceanProvider:
                 effective_service_cidr=cmd.service_cidr,
                 adopted_existing=False,
                 provider_size=placed.size,
+                **_figures(droplet),
             )
         )
+
+    async def _list_sizes(self) -> AsyncIterator[ProviderEvent]:
+        """The size list with prices. Unlike ``_read_sizes`` (a fallback that must not hide the create's own
+        answer), an answer that is not a size list is an error here."""
+        command = "list_sizes"
+        response, body = await self._request_json(
+            "GET", "/sizes?per_page=200", timeout=self.config.list_timeout_s, command=command
+        )
+        if response.status_code != 200:
+            self._raise_for_status(response, command)
+        raw = body.get("sizes")
+        if not isinstance(raw, list):
+            raise classify_http(
+                provider=self.name, command=command, host=_HOST, status=response.status_code,
+                malformed_body=True, observing_infra=True,
+            )
+        yield Result(tuple(info for info in map(_size_info, raw) if info is not None))
 
     async def _probe_instance(self, cmd: ProbeInstance) -> AsyncIterator[ProviderEvent]:
         droplet_id = cmd.resource_ids.get("droplet_id")
@@ -694,6 +721,7 @@ class DigitalOceanProvider:
             BareInstanceCreated(
                 resource_ids=resource_ids, address=_public_ipv4(droplet), adopted_existing=bool(existing),
                 provider_size=size,
+                **_figures(droplet),
             )
         )
 
@@ -806,32 +834,10 @@ class DigitalOceanProvider:
         """The mapping key chosen for ``spec`` and its ordered sizes, preferred first. The key is
         ``None`` when nothing in the mapping fits and the provider's default size is used: that size has no
         equivalents. The exact key wins; else the closest match (DR-0061 decision 1)."""
-        key = f"{spec.cpu_cores},{spec.memory_gb}"
-        sizes = _size_list(self.config.node_size_mapping.get(key))
-        if sizes:
-            return key, sizes
-        key = self._closest_size_key(spec.cpu_cores, spec.memory_gb)
-        sizes = _size_list(self.config.node_size_mapping.get(key)) if key is not None else ()
-        if sizes:
-            return key, sizes
-        return None, (self.config.default_droplet_size,)
-
-    def _closest_size_key(self, cpu_cores: int, memory_gb: int) -> str | None:
-        """Salvaged verbatim from ``_find_closest_droplet_size``
-        (reference-code/seedpod/seedpod/providers/digitalocean.py:168-193), now answering with the mapping
-        key, so the caller has its list and its floor."""
-        best_match: str | None = None
-        best_score = float("inf")
-        for size_key, droplet_size in self.config.node_size_mapping.items():
-            try:
-                available_cpu, available_mem = (int(part) for part in size_key.split(","))
-            except ValueError:
-                continue
-            if available_cpu >= cpu_cores and available_mem >= memory_gb and _size_list(droplet_size):
-                score = (available_cpu - cpu_cores) + (available_mem - memory_gb)
-                if score < best_score:
-                    best_score, best_match = score, size_key
-        return best_match
+        key = choose_size_key(self.config.node_size_mapping, spec.cpu_cores, spec.memory_gb)
+        if key is None:
+            return None, (self.config.default_droplet_size,)
+        return key, size_list(self.config.node_size_mapping[key])
 
     async def _post_droplet_once(self, payload: dict, *, command: str) -> tuple[dict | None, str]:
         """One ``POST /droplets``. ``(droplet, "")`` when DigitalOcean made it; ``(None, message)`` on a 422,

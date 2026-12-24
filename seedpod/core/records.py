@@ -74,6 +74,12 @@ class ClusterRecord:
     # The droplet size in use (DR-0061 decision 5); fed by InfraAllocated. The row keeps it as
     # `provider_config.size`, which `persist` merges: the record never carries the rest of that blob.
     provider_size: str | None = None
+    # DR-0075, fed by InfraAllocated. Write-only: `load` leaves them None, and `persist` then leaves the columns
+    # as they are. Loading the price would turn a backfilled estimate into a real price on the next transition.
+    hourly_price: float | None = None
+    size_vcpu: int | None = None
+    size_memory_mb: int | None = None
+    size_disk_gb: int | None = None
 
 
 class DeploymentState(StrEnum):  # v1's raw-string column promoted to a real machine; all 8 statuses kept
@@ -135,7 +141,7 @@ class InstanceRecord:
     transition changes ``hard_expires_at``, and ``expires_at`` is never later than it. The
     ``expiry`` timer usually fires at ``expires_at``, but a destroy retry arms it later. Every other column of the
     ``instances`` row (template, size, owner, vcpu, ...) is the repository's, not the
-    machine's. The price and the droplet size used are the machine's since DR-0061, and the host keys since DR-0063 (the last three fields)."""
+    machine's. The price and the droplet size used are the machine's since DR-0061, and the host keys since DR-0063 (the fields after `destroyed_at`)."""
 
     id: str
     slug: str
@@ -154,6 +160,9 @@ class InstanceRecord:
     # highest of the size and its equivalents until the create reports the real one. None: not loaded.
     provider_size: str | None = None
     hourly_price: float | None = None
+    size_vcpu: int | None = None  # DR-0075, as the two above: None leaves the column as it is
+    size_memory_mb: int | None = None
+    size_disk_gb: int | None = None
     # The host keys captured at provision, fed by InstanceProvisioned (DR-0063). None: none recorded, or not loaded.
     # Like the two above, a record that carries None leaves the column as it is.
     known_hosts: str | None = None

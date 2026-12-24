@@ -405,6 +405,10 @@ class InstanceCreatedOutput(BaseModel):
     address: str | None = None
     adopted_existing: bool = False
     provider_size: str | None = None  # DR-0061 decision 5
+    hourly_price: float | None = None  # DR-0075, and the three below
+    size_vcpu: int | None = None
+    size_memory_mb: int | None = None
+    size_disk_gb: int | None = None
 
 
 class AwaitInstanceParams(BaseModel):
@@ -664,6 +668,7 @@ InstCreateParams = _fixture(
 InstCreateOutput = _fixture(
     "InstCreateOutput", resource_ids=Mapping[str, str], address=(str | None, None), adopted_existing=(bool, False),
     provider_size=(str | None, None), hourly_price=(float | None, None),  # DR-0061 decision 5
+    size_vcpu=(int | None, None), size_memory_mb=(int | None, None), size_disk_gb=(int | None, None),  # DR-0075
 )
 InstBootParams = _fixture(
     "InstBootParams", instance_id=str, host=str, known_hosts=str, ssh_user=str, ssh_private_key_path=str, ssh_public_key=str, entrypoint=str

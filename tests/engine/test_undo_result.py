@@ -17,6 +17,9 @@ import pytest
 from seedpod.core.clock import FrozenClock
 from seedpod.core.cluster_spec import ClusterConfiguration, ClusterSpecification, NodeSpecification
 from seedpod.core.dns_record import DnsIntent
+from seedpod.data.database import Database
+from seedpod.data.repositories import WorkflowStepRepository
+from seedpod.data.uow import UnitOfWork
 from seedpod.engine.steps.dns import DnsCreateRecord
 from seedpod.engine.steps.infra import InfraCreateInstance
 from seedpod.providers.contract import SubprocessResult
@@ -103,6 +106,22 @@ def _kind(harness: KindHarness, transport: FakeKindTransport) -> KindProvider:
     """With an address as the host, so the test does not wait for a name lookup."""
     config = dataclasses.replace(harness.provider().config, api_server_host="127.0.0.1")
     return KindProvider(config, transport)
+
+
+# ---- DR-0075: a cost ends where the undo of the create is done ----
+
+
+async def test_a_done_undo_of_the_create_is_what_the_cost_query_finds(tmp_path):
+    harness = DigitalOceanHarness()
+    run, rows = await _run(tmp_path, _create("digitalocean") + BOOM, provider=harness.provider())
+    assert rows["create"].undo_status == "done"
+
+    db = Database(f"sqlite:///{next(tmp_path.glob('*.db'))}")
+    try:
+        async with UnitOfWork(db)() as tx:
+            assert WorkflowStepRepository().undone_creates(tx, [CLUSTER]) == {CLUSTER: [run.finished_at]}
+    finally:
+        db.dispose()
 
 
 # ---- 1. the provider says that the thing was not removed ----

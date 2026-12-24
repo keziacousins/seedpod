@@ -172,7 +172,7 @@ cluster_events = st.one_of(
     st.builds(InfraRunningObserved, at=aware_utc_datetimes, actor=actors),
     st.builds(InfraMissingObserved, at=aware_utc_datetimes, actor=actors),
     st.builds(HealthCheckFailed, at=aware_utc_datetimes, actor=actors, reason=safe_text),
-    st.builds(InfraAllocated, at=aware_utc_datetimes, actor=actors, resource_ids=string_mappings()),
+    st.builds(InfraAllocated, at=aware_utc_datetimes, actor=actors, resource_ids=string_mappings(), hourly_price=st.none() | st.floats(min_value=0.001, max_value=100), size_vcpu=st.none() | st.integers(min_value=1, max_value=64)),
     st.builds(EndpointReady, at=aware_utc_datetimes, actor=actors, public_ip=nonempty_safe_text),
 )
 

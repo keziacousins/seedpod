@@ -104,6 +104,9 @@ class FakeDigitalOceanBackend:
             "created_at": "2026-07-14T00:00:00Z",
             "vpc_uuid": payload.get("vpc_uuid"),
         }
+        size = next((s for s in self.sizes if s["slug"] == droplet["size_slug"]), None)
+        if size is not None:  # the real droplet carries its size's figures and the size object
+            droplet.update(vcpus=size["vcpus"], memory=size["memory"], disk=size["disk"], size=dict(size))
         self.droplets[str(droplet_id)] = droplet
         self.tags.update(droplet["tags"])
         return droplet

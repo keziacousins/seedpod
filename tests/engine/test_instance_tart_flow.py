@@ -207,6 +207,8 @@ async def test_a_refused_size_is_replaced_and_the_size_and_real_price_are_record
     assert (row.status, droplet["size_slug"]) == ("active", "s-4vcpu-8gb-amd")
     assert (row.provider_size, row.hourly_price) == ("s-4vcpu-8gb-amd", _EQ_PRICE)
     assert row.size == "large"  # the template's name for the size is unchanged
+    assert (row.size_vcpu, row.size_memory_mb, row.size_disk_gb) == (  # DR-0075: from the droplet, no extra request
+        droplet["vcpus"], droplet["memory"], droplet["disk"])
     (event,) = await _progress(stack, "size-substituted")
     assert (event["preferred_size"], event["size_used"]) == ("s-4vcpu-8gb", "s-4vcpu-8gb-amd")
     assert (event["preferred_price_hourly"], event["price_hourly"]) == (_PRICE, _EQ_PRICE)
