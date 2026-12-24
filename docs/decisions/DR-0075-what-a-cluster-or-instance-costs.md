@@ -1,14 +1,15 @@
 ---
 title: DR-0075 — seedpod works out what each cluster and instance costs, and shows the size it asked for and got
 type: decision
-status: proposal
+status: active
 created: 2026-12-24
 updated: 2026-12-24
 ---
 
 # DR-0075: what a cluster or an instance costs
 
-**Status: PROPOSAL.** Kezia asked for cost monitoring, and for the requested and the selected size, on 2026-12-24.
+**Status: ACTIVE.** Kezia asked for cost monitoring, and for the requested and the selected size, and accepted this
+design, on 2026-12-24.
 
 ## Context
 
