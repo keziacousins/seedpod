@@ -16,6 +16,7 @@ export { DataTable } from "./DataTable.jsx";
 
 export { AppShell } from "./AppShell.jsx";
 export { Banner } from "./Banner.jsx";
+export { Bars } from "./Bars.jsx";
 export { CodeView } from "./CodeView.jsx";
 export { DrillDown } from "./DrillDown.jsx";
 export { Facts } from "./Facts.jsx";

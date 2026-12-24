@@ -54,7 +54,8 @@ function LoadError({ error, hasRows }) {
  *
  * `cover` says how much of a list still shows beside a panel: all of it, the names, or the state marks (L2, L3).
  * `embed` is a short table inside an overview, with no filter bar and no scroll area of its own. `tools` are more
- * buttons of the filter bar, for the whole list.
+ * buttons of the filter bar, for the whole list. `flow` is a list with its filter bar inside a page that scrolls: as tall
+ * as its rows, like `embed`.
  */
 export function DataTable({
   label = "Filter",
@@ -67,6 +68,7 @@ export function DataTable({
   onOpen,
   cover = "none",
   embed,
+  flow,
   action,
   tools,
   loading,
@@ -131,17 +133,18 @@ export function DataTable({
 
   // Widths come from the columns (C1). A list scrolls sideways when they do not fit. A short table has no scroll area,
   // so there they become shares of its box (cqw) once their sum is wider than it. A covered list has one column.
+  const fit = embed || flow;
   const total = shownColumns.reduce((sum, { width }) => sum + (width || FREE_COLUMN), 0);
   const widthOf = ({ width }) => {
     if (cover !== "none" || !width) return undefined;
-    return { width: embed ? `min(${width}px, ${(100 * width) / total}cqw)` : `${width}px` };
+    return { width: fit ? `min(${width}px, ${(100 * width) / total}cqw)` : `${width}px` };
   };
-  const minWidth = cover === "none" && !embed ? { minWidth: `${total}px` } : undefined;
+  const minWidth = cover === "none" && !fit ? { minWidth: `${total}px` } : undefined;
 
   // The line beside the names shows only while columns are under them (C6).
   const [aside, setAside] = useState(false);
 
-  const classes = ["sp-table", aside && "sp-table-aside", embed && "sp-table-embed", cover !== "none" && `sp-table-${cover}`];
+  const classes = ["sp-table", aside && "sp-table-aside", fit && "sp-table-embed", flow && "sp-table-flow", cover !== "none" && `sp-table-${cover}`];
 
   return (
     <div class={classes.filter(Boolean).join(" ")}>
@@ -182,7 +185,7 @@ export function DataTable({
       )}
       {error && <LoadError error={error} hasRows={hasRows} />}
       <div class="sp-table-scroll" onScroll={(event) => setAside(event.currentTarget.scrollLeft > 0)}>
-        <table style={minWidth} aria-label={embed ? label : undefined} aria-busy={loading ? "true" : undefined}>
+        <table style={minWidth} aria-label={fit ? label : undefined} aria-busy={loading ? "true" : undefined}>
           <thead>
             <tr>
               {shownColumns.map((column) => {
