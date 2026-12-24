@@ -11,7 +11,9 @@ updated: 2026-12-24
 Releases follow semver (DR-0060). The public surface is the HTTP API, seedpodctl, and the config
 repository's format. Each entry has a **Config changes** section: start an upgrade there.
 
-## Unreleased
+## 3.2.1 — 2026-12-24
+
+An upgrade reaches the browser at once.
 
 ### Fixed
 - After an upgrade, a browser could show the old UI for hours. The server now tells it to ask for the page each time,
