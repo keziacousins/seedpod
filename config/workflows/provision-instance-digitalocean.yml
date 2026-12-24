@@ -38,7 +38,9 @@ steps:
     emit:                             # the ids, and (DR-0061) the size made and the template's price for it
       event: InstanceResourcesAllocated
       payload: {resource_ids: {from: create.resource_ids}, provider_size: {from: create.provider_size},
-                hourly_price: {from: create.hourly_price}}
+                hourly_price: {from: create.hourly_price},
+                size_vcpu: {from: create.size_vcpu}, size_memory_mb: {from: create.size_memory_mb},
+                size_disk_gb: {from: create.size_disk_gb}}
 
   - id: vm                            # probe the droplet until it is active with a public address
     uses: infra.await_instance

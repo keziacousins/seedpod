@@ -18,7 +18,7 @@ const tabName = (tab) => (tab === "overview" ? "" : tab[0].toUpperCase() + tab.s
 function describe(route, links, name) {
   const { cluster, pod, instance } = route;
   const open = cluster || instance;
-  const crumbs = [{ label: "Fleet", href: links.fleet() }];
+  const crumbs = [{ label: open && route.list.from ? "Costs" : "Fleet", href: links.fleet() }];
   if (open) crumbs.push({ label: name, href: urlOf({ ...route, pod: null }) });
   if (pod) crumbs.push({ label: splitPodName(pod.name)[0] });
   const names = crumbs.slice(1).map(({ label }) => label).reverse();

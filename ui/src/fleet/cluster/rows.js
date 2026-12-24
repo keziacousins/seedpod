@@ -76,13 +76,6 @@ export function rehabilitateText(cluster, now) {
   return `${text} ${left}, so it gets 1 hour from now. ${then}`;
 }
 
-export function costText({ cost_per_hour, total_cost }) {
-  const parts = [];
-  if (num(cost_per_hour) > 0) parts.push(`$${cost_per_hour}/h`);
-  if (num(total_cost) > 0) parts.push(`$${total_cost.toFixed(2)} so far`);
-  return parts.join(", ");
-}
-
 /** The words under the four large figures. `entry` is the cluster's part of `/api/metrics`. */
 export function usageDetails(entry) {
   const current = entry?.current;

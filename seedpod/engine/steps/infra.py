@@ -215,6 +215,11 @@ class InstanceCreatedOutput(BaseModel):
     # DR-0061 decision 5: the droplet size the provider used, which can be an equivalent of the mapping's
     # first size. `provision-digitalocean.yml` binds it into the `InfraAllocated` emit.
     provider_size: str | None = None
+    # DR-0075: price per hour and the size's figures, bound into the same emit. None: not known.
+    hourly_price: float | None = None
+    size_vcpu: int | None = None
+    size_memory_mb: int | None = None
+    size_disk_gb: int | None = None
 
 
 class InfraCreateInstance(LateBoundProviderStep[CreateInstanceParams, InstanceCreatedOutput]):
@@ -222,7 +227,10 @@ class InfraCreateInstance(LateBoundProviderStep[CreateInstanceParams, InstanceCr
     Params = CreateInstanceParams
     Output = InstanceCreatedOutput
     shown_params = frozenset({"provider", "cluster_id", "slug"})
-    shown_output = frozenset({"resource_ids", "address", "adopted_existing", "provider_size"})
+    shown_output = frozenset({
+        "resource_ids", "address", "adopted_existing", "provider_size", "hourly_price", "size_vcpu", "size_memory_mb",
+        "size_disk_gb",
+    })
     thin = True
     idempotent = False  # Step's own default is True; DECLARED_VERBS says False.
     # seam-b-engine.md:493/524: "exactly one verb is non-idempotent
@@ -249,7 +257,8 @@ class InfraCreateInstance(LateBoundProviderStep[CreateInstanceParams, InstanceCr
         created = _expect(value, InstanceCreated, verb=self.verb)
         return InstanceCreatedOutput(
             resource_ids=created.resource_ids, address=created.address, adopted_existing=created.adopted_existing,
-            provider_size=created.provider_size,
+            provider_size=created.provider_size, hourly_price=created.hourly_price, size_vcpu=created.vcpus,
+            size_memory_mb=created.memory_mb, size_disk_gb=created.disk_gb,
         )
     # result_value_from: the base identity default suffices -- InstanceCreatedOutput
     # already exposes `.resource_ids`, exactly what compensation.py's

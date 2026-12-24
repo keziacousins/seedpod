@@ -4,7 +4,7 @@ import { ApiError } from "./respond.js";
 export const HIDDEN = ["destroyed", "zombie", "unmanaged"];
 
 export function clusterOf(world, idOrSlug) {
-  const { clusters } = world;
+  const clusters = [...world.clusters, ...(world.pastClusters || [])]; // the long gone are in no list
   const found =
     clusters.find((row) => row.id === idOrSlug) ||
     clusters.find((row) => row.slug === idOrSlug && !HIDDEN.includes(row.status)) ||

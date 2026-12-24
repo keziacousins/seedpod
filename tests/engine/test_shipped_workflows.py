@@ -14,6 +14,7 @@ not a runtime double.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -165,7 +166,7 @@ def test_provision_digitalocean_head_shrinks_to_cluster_id_per_conflict_10():
     assert create_step.id == "create"
     assert create_step.uses == "infra.create_instance"
     assert create_step.emit.event == "InfraAllocated"
-    assert set(create_step.emit.payload) == {"resource_ids", "provider_size"}  # DR-0061: and the size used
+    assert set(create_step.emit.payload) == {"resource_ids", "provider_size", "hourly_price", *_FIGURES}
 
 
 def test_provision_digitalocean_known_hosts_threaded_per_conflict_14():
@@ -352,7 +353,27 @@ def test_the_shipped_digitalocean_instance_workflow_records_the_size_and_price_t
     wf = _load(WORKFLOWS_DIR / "provision-instance-digitalocean.yml")
     create = next(s for s in wf.steps if getattr(s, "id", None) == "create")
     assert create.emit.event == "InstanceResourcesAllocated"
-    assert set(create.emit.payload) == {"resource_ids", "provider_size", "hourly_price"}
+    assert set(create.emit.payload) == {"resource_ids", "provider_size", "hourly_price", *_FIGURES}
+
+
+_FIGURES = ("size_vcpu", "size_memory_mb", "size_disk_gb")
+
+
+@pytest.mark.parametrize(
+    ("name", "added"),
+    [
+        ("provision-digitalocean.yml", ("hourly_price", *_FIGURES)),
+        ("provision-instance-digitalocean.yml", _FIGURES),
+    ],
+)
+def test_a_workflow_file_from_before_dr_0075_still_loads(name, added):
+    """A live config repo keeps its own copy of the file. Without the new payload keys it loads; the events
+    then carry None, and the price and the figures are just not recorded."""
+    text = (WORKFLOWS_DIR / name).read_text()
+    old = re.sub(rf",[\s]*(?:# [^\n]*\n\s*)?(?:{'|'.join(added)}): \{{from: create\.\w+\}}", "", text)
+    wf = load_workflow(old, _registry())
+    create = next(s for s in wf.steps if getattr(s, "id", None) == "create")
+    assert not set(added) & set(create.emit.payload)
 
 
 def test_the_equivalents_params_stay_required_but_a_persisted_row_from_2_2_0_still_builds():

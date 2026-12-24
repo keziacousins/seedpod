@@ -5,5 +5,5 @@ export const NAV = [
   [item("fleet", "Fleet"), item("deployments", "Deployments"), item("workflows", "Workflows")],
   [item("snapshots", "Snapshots"), item("secrets", "Secrets")],
   [item("presets", "Presets"), item("config", "Config"), item("keys", "API keys")],
-  [item("activity", "Activity"), item("health", "Health")],
+  [item("costs", "Costs"), item("activity", "Activity"), item("health", "Health")],
 ];

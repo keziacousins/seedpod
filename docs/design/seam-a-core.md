@@ -3,8 +3,9 @@ title: Seam A — Core state machine (Pillar 1)
 type: design
 status: active
 created: 2026-07-12
-updated: 2026-12-22
+updated: 2026-12-24
 amended-by: coherence-review.md   # Conflicts 1–3, 8, 11, 12, 15, 16 override where they touch this spec
+# DR-0075 adds the price and size figures to ClusterRecord, InfraAllocated and InstanceResourcesAllocated; edited in place per DR-0001.
 # also amended-by: DR-0009 (§D Timer delivery — conditional consume), DR-0049 and DR-0065 (§G — AdoptRequested rows)
 ---
 
@@ -232,6 +233,14 @@ class ClusterRecord:
     provider_resource_id: str | None = None
     pre_destroy_state: ClusterState | None = None   # set on entry to DESTROY_SCHEDULED; cancel returns here
     failure_reason: str | None = None
+    provider_size: str | None = None         # DR-0061: the droplet size in use
+    # DR-0075, fed by InfraAllocated (and InstanceResourcesAllocated for the instance record's figures). Write-only:
+    # `load` leaves them None, and a persist with None leaves the column as it is. A price that is loaded and written
+    # back would turn a backfilled estimate into a real price.
+    hourly_price: float | None = None
+    size_vcpu: int | None = None
+    size_memory_mb: int | None = None
+    size_disk_gb: int | None = None
 
 class DeploymentState(StrEnum):       # v1's raw-string column promoted to a real machine; all 8 statuses kept
     NEW        = "new"

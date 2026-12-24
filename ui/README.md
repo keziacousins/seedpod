@@ -82,6 +82,7 @@ links. `seedpod/api/spa.py` provides one, mounted from `seedpod/__main__.py` whe
 | `/keys`, `/keys/create`, `/keys/:keyId` | API keys |
 | `/workflows` | workflow definitions |
 | `/config`, `/config/rules/:ruleName`, `/config/profiles/:profileName`, `/config/strategies/:strategyName` | the on-disk config, browsable |
+| `/costs` | what droplets cost by month; `month`, `by`, `q`, `sort` and `dir` are its view |
 | `/activity` | the live events |
 | `/health` | health |
 
@@ -94,6 +95,7 @@ shows them inside the new shell, with their own styles.
 src/
 ├── app.jsx, main.jsx    login, routing and mount
 ├── shell/               the nav, the breadcrumb, overlays, and the pages that are not rebuilt yet
+├── costs/               the Costs page
 ├── fleet/               the Fleet page (its README.md is for the people who build its panels)
 ├── components/          for the old pages: TabNav, Table, Card, StatusBadge, Breadcrumb,
 │   │                    modals (deploy, destroy, snapshot, restore, confirm),

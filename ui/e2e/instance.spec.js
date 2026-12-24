@@ -40,8 +40,10 @@ test.describe("the instance panel", () => {
       await expect(fact(page, "Address").getByRole("button", { name: /Copy/ })).toBeVisible();
       await expect(fact(page, "Provider")).toHaveText("tart");
       await expect(fact(page, "Template")).toHaveText("build-worker");
-      await expect(fact(page, "Size")).toHaveText("medium, 4 vCPU, 8 GB");
-      await expect(fact(page, "Price")).toHaveText("$0.071/h");
+      await expect(fact(page, "Requested size")).toHaveText("medium, 4 vCPU, 8 GB, 80 GB disk");
+      await expect(fact(page, "Selected size")).toHaveText("–");
+      await expect(fact(page, "Price")).toHaveText("$0.071/h, not billed");
+      await expect(fact(page, "Cost so far")).toHaveText("Not billed");
       await expect(fact(page, "Owner")).toHaveText("Key 10");
       await expect(fact(page, "Environment")).toHaveText("ephemeral");
       await expect(fact(page, "Lease length")).toHaveText("8h");

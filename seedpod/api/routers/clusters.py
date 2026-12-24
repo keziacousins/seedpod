@@ -93,6 +93,7 @@ from pydantic import BaseModel, Field
 from starlette.responses import StreamingResponse
 
 from seedpod.api.auth import require_permission
+from seedpod.api.costing import Costing, cluster_costings, cluster_fields
 from seedpod.api.deps import get_app
 from seedpod.app.services.cluster_service import ClusterNotFound, ClusterNotRehabilitatable
 from seedpod.core.cluster_access import access_hostname
@@ -216,7 +217,15 @@ def _health_stale(row: ClusterRow, *, now) -> bool:
     return (now - row.last_healthy_at).total_seconds() > _HEALTH_STALE_THRESHOLD_SECONDS
 
 
-def _serialize_cluster(row: ClusterRow, *, now, resolved_hostname: str | None = None) -> dict[str, Any]:
+async def _costings(app: Any, rows: Sequence[ClusterRow]) -> dict[str, Costing]:
+    """DR-0075. One short uow, DB only, and one query per table however many rows."""
+    async with app.uow() as tx:
+        return cluster_costings(app, tx, rows)
+
+
+def _serialize_cluster(
+    row: ClusterRow, *, now, costing: Costing, resolved_hostname: str | None = None
+) -> dict[str, Any]:
     # DR-0047: `hostname` is how to reach the cluster; `dns_hostname` stays "the DNS
     # record seedpod owns". `cluster_url` follows `hostname`, so it is also set for a
     # cluster whose name comes from the profile and not from a DNS record.
@@ -238,8 +247,7 @@ def _serialize_cluster(row: ClusterRow, *, now, resolved_hostname: str | None = 
         "hostname": access.hostname if access else None,
         "hostname_source": access.source if access else None,
         "cluster_url": f"https://{access.hostname}" if access else None,
-        "cost_per_hour": row.cost_per_hour,
-        "total_cost": row.total_cost,
+        **cluster_fields(row, costing, now),
         "failure_reason": row.failure_reason,
         "last_reconciled_at": row.last_reconciled_at.isoformat() if row.last_reconciled_at else None,
         "reconciliation_stale": _reconciliation_stale(row, now=now),
@@ -344,8 +352,13 @@ async def list_clusters(
     rows = await app.services.clusters.list(show_destroyed=show_destroyed, status=status)
     rows = [r for r in rows if environment_admits(api_key.environment, r.environment)]  # DR-0054
     resolved = await _resolved_hostnames(app, rows)
+    costings = await _costings(app, rows)
     now = app.clock.now()
-    return {"clusters": [_serialize_cluster(r, now=now, resolved_hostname=resolved.get(r.id)) for r in rows]}
+    return {
+        "clusters": [
+            _serialize_cluster(r, now=now, costing=costings[r.id], resolved_hostname=resolved.get(r.id)) for r in rows
+        ]
+    }
 
 
 @router.get("/clusters/{cluster_id}")
@@ -355,7 +368,8 @@ async def get_cluster(
     app = get_app(request)
     row = await _cluster_in_scope(app, api_key, cluster_id)
     resolved = await _resolved_hostnames(app, [row])
-    return _serialize_cluster(row, now=app.clock.now(), resolved_hostname=resolved.get(row.id))
+    costings = await _costings(app, [row])
+    return _serialize_cluster(row, now=app.clock.now(), costing=costings[row.id], resolved_hostname=resolved.get(row.id))
 
 
 @router.delete("/clusters/{cluster_id}")

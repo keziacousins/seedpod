@@ -28,7 +28,10 @@ test.describe("overview", () => {
     await expect(fact(it, "Environment")).toHaveText("ephemeral");
     await expect(fact(it, "Provider")).toHaveText("digitalocean, ams3");
     await expect(fact(it, "Origin")).toHaveText("managed");
-    await expect(fact(it, "Cost")).toHaveText("$0.071/h, $0.36 so far");
+    await expect(fact(it, "Requested size")).toHaveText("4 vCPU, 8 GB, 25 GB disk");
+    await expect(fact(it, "Selected size")).toHaveText("s-4vcpu-8gb, 4 vCPU, 8 GB, 160 GB disk");
+    await expect(fact(it, "Price")).toHaveText("$0.07143/h");
+    await expect(fact(it, "Cost so far")).toHaveText(/^\$\d+\.\d\d$/);
     await expect(fact(it, "Health confirmed")).toHaveText(/\d{4}, \d\d:\d\d$/);
     await expect(fact(it, "Cluster ID")).toContainText("c7e1f0a2");
     await expect(fact(it, "IP address")).toContainText("203.0.113.10");

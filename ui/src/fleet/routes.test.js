@@ -29,6 +29,24 @@ describe("L8: every URL is read and written back the same", () => {
   });
 });
 
+describe("a panel opened from Costs", () => {
+  const from = "/costs?month=2026-11";
+  const url = `/clusters/c1?from=${encodeURIComponent(from).replace(/%20/g, "+")}`;
+
+  it("keeps the way back, and closing goes there", () => {
+    const route = parseRoute(url);
+    expect(route.list.from).toBe(from);
+    expect(urlOf(route)).toBe(url);
+    expect(createLinks(route.list).fleet()).toBe(from);
+    expect(fleetUrl(route.list)).toBe("/fleet");
+  });
+
+  it("follows no other address", () => {
+    expect(parseRoute("/clusters/c1?from=https%3A%2F%2Fexample.com").list.from).toBeUndefined();
+    expect(parseRoute("/clusters/c1?from=%2Fcostsx").list.from).toBeUndefined();
+  });
+});
+
 describe("an older or a wrong address goes to the right one", () => {
   it.each([
     ["/", "/fleet"],

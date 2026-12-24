@@ -2,6 +2,7 @@
 import { stateOf } from "../kit/state.js";
 import { PRESSURE_LIMITS, formatPercent, isStale, num, swapText, toneFor } from "../lib/metrics.js";
 import { formatLeft, sentence, timeLeft } from "../lib/format.js";
+import { perHour } from "../lib/money.js";
 
 const MINUTE = 60000;
 const SOON = 60; // minutes: less time left than this is a warning
@@ -92,7 +93,7 @@ function instanceRow(record, entry, metrics, now) {
     state: label,
     ...machineUsage(entry, metrics.data, metrics.loading),
     size: `${record.vcpu} vCPU, ${memory}`,
-    price: record.hourly_price === null ? "" : `$${record.hourly_price}/h`,
+    price: perHour(record.hourly_price),
     address: record.address || "",
     ...timeLeft(gone ? null : record.expires_at, now, ""),
     hard: hard.left,

@@ -44,7 +44,7 @@ export function FleetList({ fleet, route, links, selected, cover, onCreate }) {
   const { list } = route;
   const groups = GROUPS.map((id) => ({ id, ...GROUP[id], pending: id === "destroyed" && fleet.gonePending, unknown: fleet.unknown[id] }));
   const change = ({ sort, filter, group }) =>
-    go(urlOf({ ...route, list: { show: group, q: filter, sort: sort?.key || "", dir: sort?.dir || "asc" } }), true);
+    go(urlOf({ ...route, list: { ...list, show: group, q: filter, sort: sort?.key || "", dir: sort?.dir || "asc" } }), true);
   return (
     <DataTable
       label="Filter fleet"

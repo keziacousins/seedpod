@@ -1,11 +1,12 @@
 /** What the instance panel and the create form work out. No requests and no clock in here. */
 import { formatDuration, parseUTC } from "../../lib/time-utils.js";
 import { formatWhen } from "../../lib/format.js";
+import { perHour } from "../../lib/money.js";
+import { gib } from "../size.js";
 
 const HOUR = 3600;
 
-export const gib = (memory_mb) => `${Math.round((memory_mb / 1024) * 10) / 10} GB`;
-export const price = (hourly) => (hourly === null || hourly === undefined ? "" : `$${hourly}/h`);
+export { gib, perHour as price };
 export const sizeText = ({ size, vcpu, memory_mb }) => `${size}, ${vcpu} vCPU, ${gib(memory_mb)}`;
 
 /**

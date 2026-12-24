@@ -279,6 +279,11 @@ class InfraAllocated(Report):
     # DR-0061 decision 5: the droplet size the provider actually used, which can be an equivalent of the
     # mapping's first size. Written to `provider_config.size`. None for a provider with no sizes.
     provider_size: str | None = None
+    # DR-0075: the price per hour and the size's figures. None: not known, and the row keeps what it has.
+    hourly_price: float | None = None
+    size_vcpu: int | None = None
+    size_memory_mb: int | None = None
+    size_disk_gb: int | None = None
 
 
 @_event
@@ -411,6 +416,9 @@ class InstanceResourcesAllocated(Report):
     # None for tart, and for an adopted droplet whose size the template no longer names (the price stays).
     provider_size: str | None = None
     hourly_price: float | None = None
+    size_vcpu: int | None = None  # DR-0075: the figures of the size made
+    size_memory_mb: int | None = None
+    size_disk_gb: int | None = None
 
 
 @_event

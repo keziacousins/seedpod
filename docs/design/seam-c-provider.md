@@ -3,13 +3,14 @@ title: Seam C — Provider contract (Pillar 3)
 type: design
 status: active
 created: 2026-07-12
-updated: 2026-12-22
+updated: 2026-12-24
 amended-by: coherence-review.md   # Conflicts 5–7, 12 override where they touch this spec (incl. errors moving to core/errors.py)
 # DR-0033 adds SshPortState.detail (diagnostic-only); edited in place per DR-0001.
 # DR-0052 adds InstallK3s.k3s_version; edited in place per DR-0001.
 # DR-0061 adds the droplet size equivalents (InstanceCreated.provider_size, CreateBareInstance.equivalents, C-26); edited in place per DR-0001.
 # DR-0063 adds ReadInstanceStats (ssh-k3s plane) and ReadNodeStats (kubernetes plane) and C-27; edited in place per DR-0001.
 # DR-0074 adds KubeFollowPodLogs, the line limit and outcome of SubprocessRunner.stream, and C-28; edited in place per DR-0001.
+# DR-0075 adds the price and the size's figures to InstanceCreated and BareInstanceCreated, ListSizes and C-29; edited in place per DR-0001.
 # DR-0073 adds DestroyInstance.cluster_uuid, and stuck_resources on tart's failed delete; edited in place per DR-0001.
 ---
 
@@ -266,7 +267,13 @@ class CreateInstance:
 # Result: InstanceCreated(resource_ids: Mapping[str,str], address: str | None,
 #                         adopted_existing: bool = False,
 #                         effective_pod_cidr: str, effective_service_cidr: str,
-#                         provider_size: str | None = None)
+#                         provider_size: str | None = None,
+#                         hourly_price: float | None = None, vcpus: int | None = None,
+#                         memory_mb: int | None = None, disk_gb: int | None = None)
+# DR-0075: the last four come from the droplet that DigitalOcean answers with (`size.price_hourly`, `vcpus`,
+# `memory`, `disk`), so no request is added. A value that is missing or not usable (bool, negative, zero, NaN,
+# string) is None, never 0, and never fails a create. An adopted droplet reports its own.
+# `BareInstanceCreated` has the same four.
 # DR-0061: `provider_size` is the droplet size the VM really has. On DigitalOcean it can be an equivalent
 # of the mapping's first size (`node_size_mapping` may name a list). When it is not the first size, the
 # command also emits `Progress(phase="size-substituted", data={preferred_size, size_used,
@@ -472,7 +479,7 @@ KubectlCommand = (KubeGetClusterInfo | KubeGetNodes | KubeGetPods | KubeGetPodDe
                   | KubeGetPodLogs | KubeApplyManifest | KubeDeleteManifest | KubeGetDeployments
                   | KubeRestartDeployment | KubeProbeRollout | KubeGetEvents | KubeRolloutUndo
                   | KubeRun | KubeWatchPods | ReadNodeStats | KubeFollowPodLogs)
-DigitalOceanCommand = ApplyFirewalls | AssignToProject   # DO-only, `supported`-set gated (DR-0022 P7/ruling 7)
+DigitalOceanCommand = ApplyFirewalls | AssignToProject | ListSizes   # DO-only, `supported`-set gated (DR-0022 P7/ruling 7)
 ProviderCommand = MachineCommand | DigitalOceanCommand | K3sCommand | KubectlCommand
 ```
 
@@ -497,7 +504,15 @@ class AssignToProject:     resource_ids: Mapping[str, str]
 # NOT undoable: project membership is not itself infrastructure to tear down. Result: None
 ```
 
-Both survive the DR-0022 re-normalization under P7 ("a vendor prefix is permitted ONLY for a
+```python
+@dataclass(frozen=True)
+class ListSizes:           pass
+# DigitalOcean-only (DR-0075). Reads `GET /v2/sizes` once, for `seedpod-bootstrap backfill-prices`; no workflow
+# verb uses it. An answer that is not 200, or not a size list, raises: it is never an empty list.
+# NOT undoable: a read. Result: tuple[SizeInfo, ...]
+```
+
+`ApplyFirewalls` and `AssignToProject` both survive the DR-0022 re-normalization under P7 ("a vendor prefix is permitted ONLY for a
 capability no other provider has, and requires a Seam C command plus `supported`-set gating") —
 `do.apply_firewalls`/`do.assign_project` are the two verbs P7 names as surviving unchanged.
 
@@ -618,6 +633,7 @@ class Harness(Protocol):
 | C-26 | `test_c26_size_equivalents` | digitalocean | DR-0061, on the fake API, for `CreateInstance` and `CreateBareInstance`. The preferred size accepted ⇒ one `POST`, no `GET /v2/sizes`. Refused (422) ⇒ one `GET /v2/sizes?per_page=200`, then one `POST` per kept equivalent, in order, each 422 moving to the next. Skipped, with a reason, and never posted: over the cost limit (a price exactly at the limit passes), smaller than the preferred size or than the mapping key or template size, not available, not in the region, not in the list; and no equivalent at all when the preferred size is not in the list. Every size refused or skipped ⇒ `CAPACITY` naming each size. `GET /v2/sizes` answering with an HTTP error, or with no list ⇒ `CAPACITY` that says the sizes could not be read and gives the HTTP status. An unreachable API on the list or on an equivalent's `POST` ⇒ `InfrastructureUnreachableError`, never `CAPACITY`. Any other failure on a `POST` is classified as ever and ends the selection. An adopted droplet reports its own size |
 | C-27 | `test_c27_read_stats` | ssh-k3s, kubectl | DR-0063, for `ReadInstanceStats` and `ReadNodeStats`. Success. The ssh call has strict host keys, the pinned file, `BatchMode`, no agent and no forwarding, `-T`, no stdin, the fixed command and the caller's timeouts; `known_hosts=""` ⇒ Permanent(`INVALID_INPUT`) with zero traffic. Unreachable ⇒ ssh: Transient, kubectl: `InfrastructureUnreachableError`. Auth ⇒ Permanent. A timeout ⇒ ssh: Transient, kubectl: Unreachable, one attempt each. Garbage, empty or non-UTF-8 output, output over the cap (the transport is asked to stop the child at the cap, and an `output_limit_exceeded` result is no data whatever its exit code; the real runner is tested with a child that never stops writing), and numbers out of bounds ⇒ ssh: `Result(None)` (or `None` for the bad field); kubectl: that node's `summary=None`. A node list that is garbage, over the cap or over 64 nodes ⇒ Unreachable(`MALFORMED_RESPONSE`) with no summary read. A node that does not answer ⇒ `summary=None` for it, the others read. A node name that is not a DNS subdomain is never put in a path. Each command is unsupported on the other plane (C-24) |
 | C-28 | `test_c28_follow_logs` | kubectl | DR-0074, `KubeFollowPodLogs`. Started, the lines, then the reason; the command lines. A line over the limit is cut and marked. The time limit ends a quiet follow and the child. Unreachable, auth and a missing pod raise before `started`, one attempt. After a clean exit, one read of the pod says why. A name that is no pod name never reaches `kubectl`, here and in the other pod reads. A child that fails, with or without output, raises and is never a Result. Cancelling ends the child and removes the kubeconfig |
+| C-29 | `test_c29_costs` | digitalocean | DR-0075. `CreateInstance` and `CreateBareInstance` carry the price per hour and the size's vCPUs, memory and disk from the droplet in the answer, also for an adopted droplet, with no `GET /v2/sizes`. An unusable value is None and the create succeeds. `ListSizes` answers the usable entries; unreachable, auth, rate limit and a body that is not a size list raise |
 
 Mined-not-ported: intent expectations from `reference-code/tests/unit/test_tart_provider.py` feed C-13; destroy-vocabulary expectations feed C-12; the `Mock`/`patch` scaffolding stays in `reference-code/`.
 

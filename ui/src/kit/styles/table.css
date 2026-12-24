@@ -255,6 +255,11 @@ div.sp-table-name {
   margin: 8px;
 }
 
+/* A whole list inside a page that scrolls: the same, with its filter bar */
+.sp-table-flow .sp-table-bar {
+  border-bottom: 1px solid var(--line);
+}
+
 /* Beside a panel: the names (L2) */
 .sp-table-names {
   width: var(--index);

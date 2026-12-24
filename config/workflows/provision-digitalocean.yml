@@ -57,7 +57,10 @@ steps:
     emit:                             #
       event: InfraAllocated           # persists resource_ids onto the cluster record via
       payload: {resource_ids: {from: create.resource_ids},   # Pillar 1, same tx as step success;
-                provider_size: {from: create.provider_size}} # DR-0061: and the droplet size used -> provider_config.size
+                provider_size: {from: create.provider_size},   # DR-0061: and the droplet size used -> provider_config.size
+                hourly_price: {from: create.hourly_price},     # DR-0075: its price and figures, when known
+                size_vcpu: {from: create.size_vcpu}, size_memory_mb: {from: create.size_memory_mb},
+                size_disk_gb: {from: create.size_disk_gb}}
     # Output: resource_ids: Mapping[str, str]      # was droplet_id: str -- aligned with
     #                                              # Seam C InstanceCreated.resource_ids
 

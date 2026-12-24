@@ -6,6 +6,8 @@
  * The query of the list (`show`, `q`, `sort`, `dir`) stays in the URL while panels are open. The logs of a pod add their
  * own: `container`, `previous`, `tail`, and `follow=0` when the log
  * is not followed.
+ *
+ * A panel opened from the Costs page has `from`, the address it came from: closing it goes back there.
  */
 import { decode, path, readList, withList } from "../lib/list-query.js";
 
@@ -18,9 +20,10 @@ export const GROUPS = ["all", "clusters", "instances", "attention", "destroyed"]
 
 const tabPart = (tab) => (tab && tab !== "overview" ? [tab] : []);
 
-/** `list` is `{show, q, sort, dir}`; `more` is the logs of a pod. */
+/** `list` is `{show, q, sort, dir, from?}`; `more` is the logs of a pod. */
 function withQuery(address, list, more = {}) {
   return withList(address, list, GROUPS, [
+    ["from", address !== "/fleet" && list?.from],
     ["container", more.container],
     ["previous", more.previous && "1"],
     ["follow", more.follow === false && "0"],
@@ -37,7 +40,7 @@ export const instanceUrl = (id, tab, list) => withQuery(path("instances", id, ..
 
 /** The same four, for a list with this query. Panels get them as `links`. */
 export const createLinks = (list) => ({
-  fleet: () => fleetUrl(list),
+  fleet: () => list?.from || fleetUrl(list),
   cluster: (id, tab) => clusterUrl(id, tab, list),
   pod: (id, namespace, pod, tab, logs) => podUrl(id, namespace, pod, tab, list, logs),
   instance: (id, tab) => instanceUrl(id, tab, list),
@@ -72,6 +75,9 @@ export function parseRoute(url) {
   const query = new URLSearchParams(search);
   const [page, id, ...rest] = address.split("/").filter(Boolean).map(decode);
   const list = readList(query, GROUPS);
+  // Only an address of our own is followed back.
+  const from = query.get("from");
+  if (/^\/costs(\?|$)/.test(from)) list.from = from;
   const links = createLinks(list);
   const to = (redirect) => ({ redirect });
   const shown = (part) => ({ list, cluster: null, pod: null, instance: null, ...part });

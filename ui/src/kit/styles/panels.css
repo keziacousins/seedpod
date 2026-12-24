@@ -353,6 +353,57 @@
   height: 48px;
   margin-top: 6px;
 }
+/* Two sections side by side where there is room */
+.sp-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr));
+  align-items: start;
+  gap: 28px 32px;
+}
+/* As high as a head with a control in it, so that titles side by side are on one line. */
+.sp-cols .sp-section-head {
+  min-height: 32px;
+}
+.sp-bars {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sp .sp-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 132px) minmax(40px, 1fr) minmax(104px, auto);
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: var(--r1);
+  color: var(--ink);
+}
+.sp .sp-bars-aside .sp-bar {
+  grid-template-columns: minmax(0, 132px) minmax(40px, 1fr) minmax(104px, auto) 64px;
+}
+.sp a.sp-bar:hover {
+  background: var(--raised);
+  text-decoration: none;
+}
+.sp a.sp-bar[aria-current] {
+  background: var(--select);
+  font-weight: 600;
+}
+.sp-bar-track {
+  height: 8px;
+}
+.sp-bar-fill {
+  display: block;
+  height: 100%;
+  min-width: 1px;
+  border-radius: 2px;
+  background: var(--ink3);
+}
+.sp-bar-figure {
+  text-align: right;
+  white-space: nowrap;
+}
 .sp-banner {
   display: flex;
   gap: 12px;

@@ -68,6 +68,7 @@ from sqlalchemy.orm import Session
 
 from seedpod.core.clock import Clock
 from seedpod.core.codec import canonical_json
+from seedpod.core.costs import ALLOCATION_EVENTS
 from seedpod.core.effects import CancelTimer, Notify, ScheduleTimer
 from seedpod.core.events import Event
 from seedpod.core.machine import StaleVersion
@@ -537,6 +538,25 @@ class WorkflowStepRepository:
         ).mappings().first()
         return _step_from_mapping(row) if row is not None else None
 
+    def undone_creates(self, session: Session, aggregate_ids: Sequence[str]) -> dict[str, list[datetime]]:
+        """DR-0075: for each cluster or instance, when a run ended that undid its create step. A done undo
+        means that no machine is left (DR-0073)."""
+        result: dict[str, list[datetime]] = {}
+        if not aggregate_ids:
+            return result
+        rows = session.execute(
+            text(
+                "SELECT COALESCE(r.cluster_id, r.instance_id) AS owner, r.finished_at FROM workflow_steps s "
+                "JOIN workflow_runs r ON r.id = s.run_id "
+                "WHERE s.undo_status = 'done' AND s.verb IN ('infra.create_instance', 'instance.create') "
+                "AND r.finished_at IS NOT NULL AND COALESCE(r.cluster_id, r.instance_id) IN :ids"
+            ).bindparams(bindparam("ids", expanding=True)),
+            {"ids": list(aggregate_ids)},
+        ).mappings()
+        for m in rows:
+            result.setdefault(m["owner"], []).append(_parse(m["finished_at"]))
+        return result
+
     def list_for_run(self, session: Session, run_id: str) -> list[WorkflowStepRow]:
         rows = session.execute(
             text("SELECT * FROM workflow_steps WHERE run_id = :run_id ORDER BY started_at"),
@@ -893,6 +913,12 @@ class ClusterRow:
     # migration 0004 (DR-0050); written by set_last_healthy_at only. Last, and defaulted,
     # because a birth never sets it: no cluster is born with its health confirmed.
     last_healthy_at: datetime | None = None
+    # migration 0010 (DR-0075). NULL: not known. `price_estimated` is true for a backfilled price.
+    hourly_price: float | None = None
+    price_estimated: bool = False
+    size_vcpu: int | None = None  # the figures of the size in `provider_config.size`
+    size_memory_mb: int | None = None
+    size_disk_gb: int | None = None
 
 
 def _cluster_params(row: ClusterRow) -> dict[str, Any]:
@@ -920,6 +946,11 @@ def _cluster_params(row: ClusterRow) -> dict[str, Any]:
         "kubeconfig_ref": row.kubeconfig_ref,
         "cost_per_hour": row.cost_per_hour,
         "total_cost": row.total_cost,
+        "hourly_price": row.hourly_price,
+        "price_estimated": int(row.price_estimated),
+        "size_vcpu": row.size_vcpu,
+        "size_memory_mb": row.size_memory_mb,
+        "size_disk_gb": row.size_disk_gb,
         "consecutive_health_failures": row.consecutive_health_failures,
         "failure_reason": row.failure_reason,
         "last_reconciled_at": _iso_or_none(row.last_reconciled_at),
@@ -953,6 +984,11 @@ def _cluster_from_mapping(m: Mapping[str, Any]) -> ClusterRow:
         kubeconfig_key_class=m["kubeconfig_key_class"],
         kubeconfig_ref=m["kubeconfig_ref"],
         cost_per_hour=m["cost_per_hour"],
+        hourly_price=m["hourly_price"],
+        price_estimated=bool(m["price_estimated"]),
+        size_vcpu=m["size_vcpu"],
+        size_memory_mb=m["size_memory_mb"],
+        size_disk_gb=m["size_disk_gb"],
         total_cost=m["total_cost"],
         consecutive_health_failures=m["consecutive_health_failures"],
         failure_reason=m["failure_reason"],
@@ -1067,6 +1103,7 @@ class ClusterRepository:
                      pre_destroy_state, version, provider, provider_config, provider_resources,
                      dns_hostname, dns_zone, dns_record_id, public_ip, node_count, encrypted_kubeconfig,
                      kubeconfig_key_class, kubeconfig_ref, cost_per_hour, total_cost,
+                     hourly_price, price_estimated, size_vcpu, size_memory_mb, size_disk_gb,
                      consecutive_health_failures, failure_reason, last_reconciled_at,
                      created_at, updated_at, expires_at)
                 VALUES
@@ -1074,6 +1111,7 @@ class ClusterRepository:
                      :pre_destroy_state, :version, :provider, :provider_config, :provider_resources,
                      :dns_hostname, :dns_zone, :dns_record_id, :public_ip, :node_count, :encrypted_kubeconfig,
                      :kubeconfig_key_class, :kubeconfig_ref, :cost_per_hour, :total_cost,
+                     :hourly_price, :price_estimated, :size_vcpu, :size_memory_mb, :size_disk_gb,
                      :consecutive_health_failures, :failure_reason, :last_reconciled_at,
                      :created_at, :updated_at, :expires_at)
                 """
@@ -1100,6 +1138,11 @@ class ClusterRepository:
                     environment = :environment, provider_resources = :provider_resources,
                     public_ip = :public_ip, kubeconfig_ref = :kubeconfig_ref,
                     failure_reason = :failure_reason, expires_at = :expires_at,
+                    hourly_price = COALESCE(:hourly_price, hourly_price),
+                    price_estimated = CASE WHEN :hourly_price IS NULL THEN price_estimated ELSE 0 END,
+                    size_vcpu = COALESCE(:size_vcpu, size_vcpu),
+                    size_memory_mb = COALESCE(:size_memory_mb, size_memory_mb),
+                    size_disk_gb = COALESCE(:size_disk_gb, size_disk_gb),
                     updated_at = :updated_at, version = version + 1
                 WHERE id = :id AND version = :expected_version
                 """
@@ -1117,6 +1160,10 @@ class ClusterRepository:
                 "kubeconfig_ref": record.kubeconfig_ref,
                 "failure_reason": record.failure_reason,
                 "expires_at": _iso_or_none(record.expires_at),
+                "hourly_price": record.hourly_price,
+                "size_vcpu": record.size_vcpu,
+                "size_memory_mb": record.size_memory_mb,
+                "size_disk_gb": record.size_disk_gb,
                 "updated_at": _iso(clock.now()),
                 "expected_version": expected_version,
             },
@@ -1144,6 +1191,39 @@ class ClusterRepository:
             text("UPDATE clusters SET provider_config = :provider_config WHERE id = :id"),
             {"provider_config": _dump_nn({**config, "size": size}, kind="map"), "id": cluster_id},
         )
+
+    def list_unpriced(self, session: Session, provider: str) -> list[ClusterRow]:
+        """DR-0075: the clusters the price backfill may price. A cluster that is being made now is left
+        alone, because its create reports the real price."""
+        rows = session.execute(
+            text(
+                "SELECT * FROM clusters WHERE provider = :provider AND hourly_price IS NULL "
+                "AND status NOT IN ('new', 'provisioning') ORDER BY created_at"
+            ),
+            {"provider": provider},
+        ).mappings().all()
+        return [_cluster_from_mapping(r) for r in rows]
+
+    def set_estimated_price(
+        self, session: Session, cluster_id: str, *, hourly_price: float,
+        size_vcpu: int | None, size_memory_mb: int | None, size_disk_gb: int | None,
+    ) -> bool:
+        """DR-0075 backfill: a plain UPDATE like ``set_health_failures``, no CAS and no ``version``. It writes
+        only where there is still no price, so a price that the running server recorded meanwhile stays."""
+        result = session.execute(
+            text(
+                "UPDATE clusters SET hourly_price = :hourly_price, price_estimated = 1, "
+                "size_vcpu = COALESCE(size_vcpu, :size_vcpu), "
+                "size_memory_mb = COALESCE(size_memory_mb, :size_memory_mb), "
+                "size_disk_gb = COALESCE(size_disk_gb, :size_disk_gb) "
+                "WHERE id = :id AND hourly_price IS NULL"
+            ),
+            {
+                "id": cluster_id, "hourly_price": hourly_price, "size_vcpu": size_vcpu,
+                "size_memory_mb": size_memory_mb, "size_disk_gb": size_disk_gb,
+            },
+        )
+        return result.rowcount == 1
 
     def set_health_failures(
         self, session: Session, cluster_id: str, count: int, *, clock: Clock
@@ -1646,6 +1726,10 @@ class InstanceRow:
     # until the create reports it. `size` stays the template's name for the size; `hourly_price` is the
     # admitted price until the create reports the real one.
     provider_size: str | None = None
+    # The figures of that size (0010, DR-0075). NULL: not known.
+    size_vcpu: int | None = None
+    size_memory_mb: int | None = None
+    size_disk_gb: int | None = None
 
 
 def _instance_params(row: InstanceRow) -> dict[str, Any]:
@@ -1675,6 +1759,9 @@ def _instance_params(row: InstanceRow) -> dict[str, Any]:
         "ssh_public_key": row.ssh_public_key,
         "secret_names": _dump(list(row.secret_names)) if row.secret_names else None,
         "provider_size": row.provider_size,
+        "size_vcpu": row.size_vcpu,
+        "size_memory_mb": row.size_memory_mb,
+        "size_disk_gb": row.size_disk_gb,
     }
 
 
@@ -1705,6 +1792,9 @@ def _instance_from_mapping(m: Mapping[str, Any]) -> InstanceRow:
         ssh_public_key=m["ssh_public_key"],
         secret_names=tuple(_load(m["secret_names"]) or ()),
         provider_size=m["provider_size"],
+        size_vcpu=m["size_vcpu"],
+        size_memory_mb=m["size_memory_mb"],
+        size_disk_gb=m["size_disk_gb"],
     )
 
 
@@ -1766,13 +1856,13 @@ class InstanceRepository:
                      owner_key_id, resource_ids, address, known_hosts, lease_seconds,
                      expires_at, hard_expires_at, hourly_price, vcpu, memory_mb,
                      failure_reason, created_at, updated_at, destroyed_at, ssh_public_key, secret_names,
-                     provider_size)
+                     provider_size, size_vcpu, size_memory_mb, size_disk_gb)
                 VALUES
                     (:id, :slug, :provider, :environment, :template, :size, :status, :version,
                      :owner_key_id, :resource_ids, :address, :known_hosts, :lease_seconds,
                      :expires_at, :hard_expires_at, :hourly_price, :vcpu, :memory_mb,
                      :failure_reason, :created_at, :updated_at, :destroyed_at, :ssh_public_key, :secret_names,
-                     :provider_size)
+                     :provider_size, :size_vcpu, :size_memory_mb, :size_disk_gb)
                 """
             ),
             _instance_params(row),
@@ -1799,6 +1889,9 @@ class InstanceRepository:
                     provider_size = COALESCE(:provider_size, provider_size),
                     hourly_price = COALESCE(:hourly_price, hourly_price),
                     known_hosts = COALESCE(:known_hosts, known_hosts),
+                    size_vcpu = COALESCE(:size_vcpu, size_vcpu),
+                    size_memory_mb = COALESCE(:size_memory_mb, size_memory_mb),
+                    size_disk_gb = COALESCE(:size_disk_gb, size_disk_gb),
                     version = version + 1
                 WHERE id = :id AND version = :expected_version
                 """
@@ -1809,6 +1902,9 @@ class InstanceRepository:
                 "provider_size": record.provider_size,
                 "hourly_price": record.hourly_price,
                 "known_hosts": record.known_hosts,
+                "size_vcpu": record.size_vcpu,
+                "size_memory_mb": record.size_memory_mb,
+                "size_disk_gb": record.size_disk_gb,
                 "resource_ids": _dump_nn(record.resource_ids, kind="map"),
                 "address": record.address,
                 "expires_at": _iso(record.expires_at),
@@ -1839,6 +1935,40 @@ class InstanceRepository:
 # ---------------------------------------------------------------------------
 # cluster_state_audits / deployment_state_audits
 # ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class LifecycleRow:
+    """A state audit without ``context`` and ``reason``, which a cost does not need."""
+
+    at: datetime
+    from_state: str
+    to_state: str
+    event: str
+    actor: str
+
+
+def _lifecycle(
+    session: Session, table: Literal["cluster_state_audits", "instance_state_audits"],
+    column: Literal["cluster_id", "instance_id"], ids: Sequence[str],
+) -> dict[str, list[LifecycleRow]]:
+    """``{id: rows oldest first}``. Only the rows that change the state, and the allocations: most other rows
+    (a deployment on an active cluster, a health note) change nothing about the machine."""
+    result: dict[str, list[LifecycleRow]] = {}
+    if not ids:
+        return result
+    rows = session.execute(
+        text(
+            f"SELECT {column} AS owner, from_state, to_state, event, actor, created_at FROM {table} "  # noqa: S608
+            f"WHERE {column} IN :ids AND (from_state != to_state OR event IN :allocations) ORDER BY id"
+        ).bindparams(bindparam("ids", expanding=True), bindparam("allocations", expanding=True)),
+        {"ids": list(ids), "allocations": sorted(ALLOCATION_EVENTS)},
+    ).mappings()
+    for m in rows:
+        result.setdefault(m["owner"], []).append(
+            LifecycleRow(_parse(m["created_at"]), m["from_state"], m["to_state"], m["event"], m["actor"])
+        )
+    return result
 
 
 @dataclass(frozen=True, slots=True)
@@ -1924,6 +2054,10 @@ class ClusterStateAuditRepository:
                 "created_at": _iso(at),
             },
         )
+
+    def lifecycle(self, session: Session, cluster_ids: Sequence[str]) -> dict[str, list[LifecycleRow]]:
+        """DR-0075: the rows a cost needs, for many clusters in one query. See ``_lifecycle``."""
+        return _lifecycle(session, "cluster_state_audits", "cluster_id", cluster_ids)
 
     def list_for_cluster(self, session: Session, cluster_id: str, limit: int = 50) -> list[ClusterStateAuditRow]:
         rows = session.execute(
@@ -2087,6 +2221,9 @@ class InstanceStateAuditRepository:
                 "created_at": _iso(at),
             },
         )
+
+    def lifecycle(self, session: Session, instance_ids: Sequence[str]) -> dict[str, list[LifecycleRow]]:
+        return _lifecycle(session, "instance_state_audits", "instance_id", instance_ids)
 
     def list_for_instance(self, session: Session, instance_id: str, limit: int = 50) -> list[InstanceStateAuditRow]:
         rows = session.execute(

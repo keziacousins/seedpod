@@ -25,6 +25,7 @@ export function InstancePanel({ id, tab, onName, row, links, reload }) {
   const resource = useResource(`/api/instances/${encodeURIComponent(id)}`, {
     events: ["instance_state_changed"],
     match: (event, data) => !data || event.instance_id === data.id,
+    every: 60, // the cost grows
   });
   const instance = resource.data || row?.record;
   const [asking, setAsking] = useState(null); // "renew" or "destroy"

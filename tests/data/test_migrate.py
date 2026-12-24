@@ -28,8 +28,8 @@ def test_migrate_applies_every_file_and_stamps_user_version(tmp_path):
     # + 0006 instance_state_audits (DR-0055)
     # + 0007 instances.ssh_public_key (DR-0055)
     # + 0008 instances.secret_names (DR-0057)
-    # + 0009 instances.provider_size (DR-0061)
-    assert _user_version(db) == 9
+    # + 0009 instances.provider_size (DR-0061) + 0010 costs (DR-0075)
+    assert _user_version(db) == 10
 
     with db.engine.begin() as conn:
         tables = {
@@ -62,8 +62,8 @@ def test_migrate_is_idempotent(tmp_path):
     # + 0006 instance_state_audits (DR-0055)
     # + 0007 instances.ssh_public_key (DR-0055)
     # + 0008 instances.secret_names (DR-0057)
-    # + 0009 instances.provider_size (DR-0061)
-    assert _user_version(db) == 9
+    # + 0009 instances.provider_size (DR-0061) + 0010 costs (DR-0075)
+    assert _user_version(db) == 10
 
     # and the schema is still intact / usable, not double-applied
     with db.engine.begin() as conn:
