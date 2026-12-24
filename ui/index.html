@@ -9,6 +9,64 @@
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>Seedpod</title>
+        <style>
+            .no-app { margin: 20vh auto 0; max-width: 24rem; padding: 0 16px; font: 16px/1.5 "Helvetica Neue", Arial, sans-serif; color: #0f252c; }
+            .no-app h1 { font-size: 20px; margin: 0; }
+            .no-app button { font: inherit; font-weight: 600; padding: 8px 16px; border: 0; border-radius: 4px; color: #fbfdfd; background: #0a62a3; }
+            html:has(.no-app) { background: #e6edef; }
+            @media (prefers-color-scheme: dark) {
+                .no-app { color: #e4eeef; }
+                .no-app button { color: #06151b; background: #7cc0f5; }
+                html:has(.no-app) { background: #08191f; }
+            }
+        </style>
+        <script>
+            // Without this, a page whose script does not load stays white (E8). A browser can bring back a copy from
+            // before an upgrade, and its script is then gone from the server. So read the page again, past that copy,
+            // and load it once. If that does not help, or there is no connection, say so. It must work without the app.
+            (function () {
+                var KEY = "seedpod_loaded_again";
+                var busy = false;
+                function load() {
+                    if (busy) return;
+                    busy = true;
+                    fetch(location.href, { cache: "reload" })
+                        .then(function (answer) {
+                            if (!answer.ok) throw new Error(answer.status);
+                            sessionStorage.setItem(KEY, Date.now());
+                            location.reload();
+                        })
+                        .catch(function () {
+                            busy = false;
+                            say();
+                        });
+                }
+                function look() {
+                    if (document.visibilityState === "visible") load();
+                }
+                function say() {
+                    var app = document.getElementById("app");
+                    if (!app) return document.addEventListener("DOMContentLoaded", say);
+                    if (app.firstChild) return;
+                    app.innerHTML =
+                        '<div class="no-app" role="alert"><h1>Seedpod did not load</h1>' +
+                        "<p>The server may be out of reach, or restarting.</p><button>Try again</button></div>";
+                    app.querySelector("button").onclick = load;
+                    addEventListener("online", load);
+                    document.addEventListener("visibilitychange", look);
+                }
+                addEventListener(
+                    "error",
+                    function (event) {
+                        var from = event.target;
+                        if (from.tagName !== "SCRIPT" && !(from.tagName === "LINK" && from.rel === "stylesheet")) return;
+                        if (Date.now() - sessionStorage.getItem(KEY) < 30000) say();
+                        else load();
+                    },
+                    true,
+                );
+            })();
+        </script>
     </head>
     <body>
         <div id="app"></div>

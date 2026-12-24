@@ -102,6 +102,9 @@ them too, and the browser tests in `ui/e2e/` check that.
   is visible. When a pod's panel finds that the pod is gone, the list beside it is read again at once. *(auto)*
 - **E7. New.** When the server has a newer version of the UI than the page, the bottom of the nav shows **Load new
   version**. The page never loads itself again: that could lose what is typed. *(auto)*
+- **E8. New.** When the app's script does not load, the page reads itself from the server again, once. If that does not
+  help, it says "Seedpod did not load", with **Try again**, and tries again when the connection returns or the page is
+  looked at. It is never blank. *(auto)*
 
 ## Keyboard
 

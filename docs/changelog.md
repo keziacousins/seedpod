@@ -18,6 +18,8 @@ An upgrade reaches the browser at once.
 ### Fixed
 - After an upgrade, a browser could show the old UI for hours. The server now tells it to ask for the page each time,
   and an open page offers "Load new version" at the bottom of the nav. A file of an older UI is a 404, not the page.
+- A page that a browser brought back could stay white, because its script was from before an upgrade or could not be
+  read. It now loads itself again, or says "Seedpod did not load" with "Try again".
 
 ### Config changes
 - None.
