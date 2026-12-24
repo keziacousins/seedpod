@@ -3,7 +3,8 @@ title: Seam D — Persistence schema & composition root
 type: design
 status: active
 created: 2026-07-12
-updated: 2026-07-12
+updated: 2026-12-24
+# DR-0075: migration 0010 adds the price and size columns; edited in place per DR-0001.
 amended-by: coherence-review.md   # Conflicts 1–4, 11, 13, 15 REPLACE this spec's outbox/timers, workflow_runs, and clusters/deployments/audits DDL
 ---
 
@@ -106,6 +107,9 @@ CREATE TABLE clusters (
     updated_at           TEXT NOT NULL,
     expires_at           TEXT                       -- TTL deadline; enforcement is a ScheduleTimer outbox row
 );
+-- Added by 0010_costs.sql (DR-0075): clusters.hourly_price REAL (NULL = not known), price_estimated INTEGER
+-- NOT NULL DEFAULT 0, size_vcpu, size_memory_mb, size_disk_gb INTEGER; instances.size_vcpu, size_memory_mb,
+-- size_disk_gb INTEGER. cost_per_hour and total_cost are no longer read: the cost is worked out from the audits.
 CREATE INDEX ix_clusters_slug   ON clusters(slug);
 CREATE INDEX ix_clusters_status ON clusters(status);
 CREATE INDEX ix_clusters_expires_at ON clusters(expires_at);

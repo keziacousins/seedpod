@@ -3,7 +3,7 @@ title: Operations runbook — running seedpod v2, and what to do when something 
 type: guide
 status: active
 created: 2026-08-11
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Operations runbook
@@ -101,6 +101,22 @@ unclaimed decision.
 See `seedpod/data/migrations/README.md`, which is deliberately next to the files it governs. Short
 version: the runner is `PRAGMA user_version`-keyed with no reverse path, everything so far is
 additive, and the first destructive migration needs a database copy taken first.
+
+### After an upgrade: price the old clusters (DR-0075)
+
+A cluster made before costs were recorded has no price. Start the upgraded server first (it migrates the database), then:
+
+```bash
+seedpod-bootstrap backfill-prices --dry-run   # what it would do; changes nothing
+seedpod-bootstrap backfill-prices             # once is enough; running it again changes nothing more
+```
+
+It reads DigitalOcean's size list once (`DIGITALOCEAN_TOKEN`) and uses today's price, so the UI shows these prices as
+estimates. It prints the clusters it could not price. It is safe while the server runs.
+
+A config repository that keeps its own copy of `config/workflows/provision-digitalocean.yml` and
+`provision-instance-digitalocean.yml` must take the new payload keys (`hourly_price` for clusters, and `size_vcpu`,
+`size_memory_mb`, `size_disk_gb`). The old files still load, but then these figures are not recorded.
 
 ## 5. Everyday operations
 
