@@ -3,10 +3,10 @@
 points, and the ONLY one with direct DB/filesystem access -- it exists solely
 to break the chicken-and-egg of cold start (no credential exists yet, so the
 HTTP user CLI, ``seedpodctl``, cannot authenticate against anything). It never
-makes an HTTP call and is never exposed over HTTP; local filesystem access
+calls seedpod's API and is never exposed over HTTP (``backfill-prices`` reads DigitalOcean's size list); local filesystem access
 *is* its trust boundary (DR-0021's rationale section).
 
-Three subcommands, argparse (stdlib -- v2 does not depend on ``click``):
+Subcommands, argparse (stdlib -- v2 does not depend on ``click``):
 
 - ``generate-keys`` -- prints two ``Fernet.generate_key()`` values as
   ``SEEDPOD_SECRET_KEY_DEV``/``_PROD`` lines ready to paste into ``.env``.
@@ -42,6 +42,9 @@ Three subcommands, argparse (stdlib -- v2 does not depend on ``click``):
   still exists for operators who want to apply schema without also minting a
   key (e.g. re-running migrations after a v2 upgrade).
 
+- ``backfill-prices [--dry-run]`` -- DR-0075: gives old DigitalOcean clusters an estimated price
+  (``app/services/price_backfill.py``). Safe while the server runs.
+
 Zero import-time side effects (CLAUDE.md / DR-0021): importing this module
 reads no environment variable, opens no database, makes no network call.
 Every effect happens inside the ``_cmd_*`` functions, invoked only from
@@ -59,6 +62,7 @@ from cryptography.fernet import Fernet
 
 from seedpod.app.config import AppConfig, MissingEnvironmentVariable
 from seedpod.app.services.api_key_service import ApiKeyService
+from seedpod.app.services.price_backfill import backfill_from_digitalocean
 from seedpod.app.services.secret_requirements import (
     DEFAULT_PLACEHOLDER,
     SecretRequirement,
@@ -66,11 +70,13 @@ from seedpod.app.services.secret_requirements import (
 )
 from seedpod.app.services.secret_service import SecretService
 from seedpod.core.clock import SystemClock
+from seedpod.core.errors import ProviderError
 from seedpod.data.database import Database
 from seedpod.data.migrate import MIGRATIONS_DIR
 from seedpod.data.migrate import migrate as run_migrations
 from seedpod.data.repositories import ApiKeyRepository, SecretAuditRepository, SecretRepository
 from seedpod.data.uow import UnitOfWork
+from seedpod.providers.digitalocean import DigitalOceanConfig
 from seedpod.services.crypto import CryptoService
 
 __all__ = ["main"]
@@ -211,6 +217,48 @@ async def _seed_secrets(
     return 0
 
 
+def _cmd_backfill_prices(args: argparse.Namespace) -> int:
+    """DR-0075 decision 4: estimated prices for the clusters that have none. The one subcommand that calls
+    out: one ``GET /v2/sizes``, through the provider."""
+    from seedpod.app.factory import load_digitalocean_config
+
+    config = AppConfig.from_env()
+    do_config = load_digitalocean_config(config)
+    if do_config is None:
+        print("error: the digitalocean provider is not configured", file=sys.stderr)
+        return 1
+    if not do_config.api_token:
+        print("error: DIGITALOCEAN_TOKEN is not set", file=sys.stderr)
+        return 1
+    db = Database(config.database_url)
+    try:
+        # It does not migrate: a dry run changes nothing, and the server migrates when it starts.
+        with db.engine.connect() as conn:
+            version = conn.exec_driver_sql("PRAGMA user_version").scalar()
+        if version < 10:
+            print("error: the database is older than this command; run `seedpod-bootstrap migrate`", file=sys.stderr)
+            return 1
+        return asyncio.run(_backfill_prices(do_config, UnitOfWork(db), dry_run=args.dry_run))
+    finally:
+        db.dispose()
+
+
+async def _backfill_prices(do_config: DigitalOceanConfig, uow: UnitOfWork, *, dry_run: bool) -> int:
+    try:
+        report = await backfill_from_digitalocean(do_config, uow, dry_run=dry_run)
+    except ProviderError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"clusters with no price: {report.candidates}")
+    print(f"  {'would price' if dry_run else 'priced'}: {report.priced} (estimated, at today's list price)")
+    print(f"  could not price: {len(report.skipped)}")
+    for slug, why in report.skipped:
+        print(f"    {slug}: {why}")
+    if dry_run:
+        print("dry run: nothing changed")
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="seedpod-bootstrap",
@@ -257,6 +305,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "--expires-days", type=int, default=365, help="key lifetime in days (default: 365)"
     )
     create_admin.set_defaults(func=_cmd_create_admin)
+
+    backfill = subparsers.add_parser(
+        "backfill-prices", help="give old DigitalOcean clusters an estimated price per hour (DR-0075)"
+    )
+    backfill.add_argument("--dry-run", action="store_true", help="report only; change nothing")
+    backfill.set_defaults(func=_cmd_backfill_prices)
 
     return parser
 

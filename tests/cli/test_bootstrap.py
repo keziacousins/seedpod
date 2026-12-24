@@ -442,3 +442,14 @@ def test_seed_secrets_reports_an_unknown_profile_without_a_traceback(tmp_path, m
 
     assert code == 1
     assert "not found" in capsys.readouterr().err
+
+
+def test_backfill_prices_without_a_token_says_so(tmp_path, monkeypatch, capsys):
+    """No HTTP happens: the check is before it (DR-0075)."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SEEDPOD_SECRET_KEY_DEV", Fernet.generate_key().decode())
+    monkeypatch.setenv("SEEDPOD_DATABASE_URL", f"sqlite:///{tmp_path / 't.db'}")
+    monkeypatch.delenv("DIGITALOCEAN_TOKEN", raising=False)
+    monkeypatch.setenv("SEEDPOD_CONFIG_DIR", str(Path(__file__).parents[2] / "config"))
+    assert bootstrap.main(["backfill-prices", "--dry-run"]) == 1
+    assert "DIGITALOCEAN_TOKEN" in capsys.readouterr().err

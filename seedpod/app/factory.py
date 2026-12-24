@@ -593,6 +593,15 @@ def _size_fallback_percent(raw: Mapping[str, Any]) -> float:
         raise InvalidProviderConfig(f"config/providers/digitalocean.yml: {exc}") from exc
 
 
+def load_digitalocean_config(config: AppConfig) -> DigitalOceanConfig | None:
+    """The DigitalOcean config as the server builds it, or None if the provider is off. For
+    ``seedpod-bootstrap backfill-prices`` (DR-0075), which needs the same size mapping."""
+    raw = _load_yaml(config.config_dir / "providers" / "digitalocean.yml")
+    if "digitalocean" not in config.enabled_providers or raw is None or not raw.get("enabled", True):
+        return None
+    return _digitalocean_config(config, raw)
+
+
 def _digitalocean_config(config: AppConfig, raw: Mapping[str, Any]) -> DigitalOceanConfig:
     try:
         node_sizes = normalize_size_mapping(raw.get("node_size_mapping"))
