@@ -81,8 +81,8 @@ A cluster and an instance (list and single answers) get these fields:
 ```json
 {
   "now": "…", "currency": "USD", "month": "2026-12",
-  "rate_per_hour": 0.35,
-  "running": 5,
+  "rate_per_hour": 0.35, "rate_estimated": false,
+  "running": 5, "running_unpriced": 0,
   "months": [{"month": "2026-12", "cost": 41.2, "clusters": 29.1, "instances": 12.1, "estimated": true, "unpriced": 0}],
   "items": [{
     "kind": "cluster", "id": "…", "name": "…", "slug": "…", "status": "destroyed", "environment": "…",
@@ -93,7 +93,8 @@ A cluster and an instance (list and single answers) get these fields:
 }
 ```
 
-- `rate_per_hour` and `running` count billed machines that exist now. `months` is newest first, with no gaps, from the
+- `rate_per_hour` and `running` count billed machines that exist now. `rate_estimated` says that the rate holds an
+  estimate, and `running_unpriced` how many machines it leaves out. `months` is newest first, with no gaps, from the
   first month with a machine to this one, at most 24.
 - `items` are billed machines that existed in `month`; `hours` and `cost` are for that month only. `cost` is null with
   no price, and `unpriced` counts those. `created_by` is the actor of the birth audit row. For an instance `name` is its
@@ -106,6 +107,9 @@ A cluster and an instance (list and single answers) get these fields:
   will not equal the invoice.
 - A price that DigitalOcean changes later does not change a cluster that already has one.
 - Migration `0010` is additive. An upgrade needs one run of the command for old clusters.
+- A cluster that seedpod discovers later has no price until the command is run again.
+- A row holds one price. If a failed cluster is tried again at another size, the new price counts for the first try too.
+- If a machine is destroyed while its create call still runs, seedpod never records that it was made. It costs 0 here.
 
 ## Not decided here
 

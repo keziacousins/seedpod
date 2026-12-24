@@ -65,7 +65,7 @@ test("splits the month, largest first, with the choice in the URL", async ({ pag
   expect(amounts).toEqual([...amounts].sort((a, b) => b - a));
   await page.getByRole("group", { name: "Split by" }).getByRole("button", { name: "Created by" }).click();
   expect(urlOf(page)).toBe(`/costs?month=${monthBefore(1)}&by=created_by`);
-  await expect(page.getByRole("list", { name: "Cost by created by" })).toContainText("api:ci-deploy");
+  await expect(page.getByRole("list", { name: "Cost by created by" })).toContainText("ci-deploy");
 });
 
 test("lists the items by cost, sorts and filters them, and keeps that in the URL", async ({ page }) => {

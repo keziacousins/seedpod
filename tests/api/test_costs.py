@@ -142,6 +142,7 @@ async def test_a_backfilled_price_says_it_is_an_estimate_until_a_create_reports_
     assert (one["hourly_price"], one["price_estimated"]) == (PRICE, True)
     body = await _costs(client, headers)
     assert body["months"][0]["estimated"] and body["items"][0]["price_estimated"]
+    assert body["rate_estimated"] is True
 
     await _apply(app, "cluster", "c1", RetryRequested, actor="api:ci")
     await _allocate(app, "c1", price=0.75)
@@ -225,6 +226,7 @@ async def test_an_allocation_without_the_new_fields_records_no_price(app, client
     assert one["node_size"]["selected"] == {"name": "s-4vcpu-8gb", "vcpu": None, "memory_mb": None, "disk_gb": None}
     body = await _costs(client, headers)
     assert (body["items"][0]["cost"], body["months"][0]["unpriced"], body["months"][0]["cost"]) == (None, 1, 0)
+    assert (body["running"], body["running_unpriced"], body["rate_per_hour"], body["rate_estimated"]) == (1, 1, 0, False)
 
 
 async def test_a_discovered_cluster_costs_from_its_birth_and_has_no_requested_size(app, client):

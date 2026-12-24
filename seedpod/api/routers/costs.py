@@ -141,7 +141,9 @@ async def get_costs(
         "currency": "USD",
         "month": month,
         "rate_per_hour": round(sum(m.costing.hourly_price or 0.0 for m in running), _DECIMALS),
+        "rate_estimated": any(m.costing.estimated and m.costing.hourly_price is not None for m in running),
         "running": len(running),
+        "running_unpriced": sum(m.costing.hourly_price is None for m in running),
         "months": [_total(name, machines, now) for name in months],
         "items": sorted(items, key=lambda item: item["started_at"], reverse=True),
     }

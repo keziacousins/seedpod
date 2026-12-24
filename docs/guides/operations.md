@@ -108,7 +108,7 @@ A cluster made before costs were recorded has no price. Start the upgraded serve
 
 ```bash
 seedpod-bootstrap backfill-prices --dry-run   # what it would do; changes nothing
-seedpod-bootstrap backfill-prices             # once is enough; running it again changes nothing more
+seedpod-bootstrap backfill-prices             # also later, for a cluster that seedpod discovered
 ```
 
 It reads DigitalOcean's size list once (`DIGITALOCEAN_TOKEN`) and uses today's price, so the UI shows these prices as

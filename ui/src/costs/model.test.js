@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hoursText, itemNotes, itemRows, keyFigures, lifeText, monthBars, monthName, previousMonth, split } from "./model.js";
+import { hoursText, itemNotes, itemRows, keyFigures, lifeText, monthBars, monthName, previousMonth, split, totalText } from "./model.js";
 
 const item = (more) => ({
   ...{ kind: "cluster", id: "c1", name: "web", status: "destroyed", environment: "ephemeral", repository: "exampleco/web" },
@@ -30,18 +30,29 @@ describe("the key figures", () => {
     now: "2026-12-24T12:00:00+00:00",
     month: "2026-12",
     rate_per_hour: 0.35,
+    rate_estimated: false,
     running: 2,
+    running_unpriced: 1,
     months: [month("2026-12", 41.2, { estimated: true })],
     items: [item({ running: true, hourly_price: null, cost: null })],
   };
 
   it("shows the rate, this month and the last", () => {
     expect(keyFigures(data).map(({ text, detail }) => [text, detail])).toEqual([
-      ["$0.35/h", "2 machines running, 1 with no price"],
+      ["at least $0.35/h", "2 machines running, 1 with no price"],
       ["about $41.20", "December 2026"],
       ["$0.00", "November 2026"],
     ]);
   });
+});
+
+it("a total with machines that have no price is never shown as free or complete", () => {
+  expect(totalText({ cost: 0, estimated: false, unpriced: 3 })).toBe("no price");
+  expect(totalText({ cost: 2, estimated: true, unpriced: 1 })).toBe("at least $2.00");
+  expect(totalText({ cost: 0, estimated: false, unpriced: 0 })).toBe("$0.00");
+  expect(monthBars([month("2026-11", 0, { unpriced: 3 })], "2026-11", false)[0].text).toBe("no price");
+  const [rate] = keyFigures({ now: "2026-12-24T12:00:00Z", rate_per_hour: 0, running: 3, running_unpriced: 3, months: [] });
+  expect(rate.text).toBe("no price");
 });
 
 describe("the split", () => {

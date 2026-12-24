@@ -18,25 +18,32 @@ export function previousMonth(month) {
 /** The month of the server's clock. */
 export const thisMonth = (data) => data.now.slice(0, 7);
 
+/** A total that leaves machines out says so: "no price" if it holds none at all, and "at least" if it holds some. */
+export function totalText({ cost, estimated, unpriced }) {
+  if (!unpriced) return amount(cost, estimated);
+  if (!cost) return NO_PRICE;
+  return cost < 0.01 ? "at least $0.00" : `at least ${money(cost)}`;
+}
+
 /**
- * The three key figures. A month that is not in `months` had no machine, so it cost nothing. `items` are only used to
- * count the running machines with no price, when the answer is for this month.
+ * The three key figures. A month that is not in `months` had no machine, so it cost nothing.
  */
 export function keyFigures(data) {
   const now = thisMonth(data);
-  const unpriced = data.month === now ? data.items.filter((item) => item.running && item.hourly_price === null).length : 0;
+  const unpriced = data.running_unpriced;
+  const rate = totalText({ cost: data.rate_per_hour, estimated: data.rate_estimated, unpriced });
   const ofMonth = (label, month) => {
     const found = data.months.find((row) => row.month === month);
     const value = found?.cost ?? 0;
     const missing = found?.unpriced ? `, ${count(found.unpriced, "item")} with no price` : "";
-    return { label, value, text: about(money(value), found?.estimated), detail: `${monthName(month)}${missing}` };
+    return { label, value, text: found ? totalText(found) : money(0), detail: `${monthName(month)}${missing}` };
   };
   const running = data.running ? `${count(data.running, "machine")} running` : "No machine running";
   return [
     {
       label: "Spend per hour now",
       value: data.rate_per_hour,
-      text: perHour(data.rate_per_hour),
+      text: rate === NO_PRICE ? rate : `${rate}/h`,
       detail: unpriced ? `${running}, ${unpriced} with no price` : running,
     },
     ofMonth("This month so far", now),
@@ -55,7 +62,7 @@ export function monthBars(months, chosen, all) {
     id: row.month,
     label: monthName(row.month),
     share: largest ? row.cost / largest : 0,
-    text: about(money(row.cost), row.estimated),
+    text: totalText(row),
   }));
 }
 
@@ -75,10 +82,12 @@ export function split(items, by) {
   const groups = new Map();
   for (const item of items) {
     const key = item[by] || "";
-    const group = groups.get(key) || { key, cost: null, estimated: false };
+    const group = groups.get(key) || { key, cost: null, estimated: false, unpriced: 0 };
     if (item.cost !== null) {
       group.cost = (group.cost ?? 0) + item.cost;
       group.estimated ||= item.price_estimated;
+    } else {
+      group.unpriced += 1;
     }
     groups.set(key, group);
   }
@@ -86,11 +95,11 @@ export function split(items, by) {
   const largest = Math.max(0, ...[...groups.values()].map(({ cost }) => cost ?? 0));
   return [...groups.values()]
     .sort((a, b) => (b.cost ?? -1) - (a.cost ?? -1) || a.key.localeCompare(b.key))
-    .map(({ key, cost, estimated }) => ({
+    .map(({ key, cost, estimated, unpriced }) => ({
       id: key || "-",
-      label: key || BY[by].none,
+      label: (by === "created_by" ? key.replace(/^api:/, "") : key) || BY[by].none,
       share: largest ? (cost ?? 0) / largest : 0,
-      text: amount(cost, estimated),
+      text: totalText({ cost, estimated, unpriced }),
       aside: cost !== null && total ? shareText(cost / total) : "",
     }));
 }

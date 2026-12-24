@@ -184,7 +184,8 @@ function costs(world, query) {
   }
   const running = billed.map((machine) => itemOf(machine, monthOf(now), now)).filter((item) => item.running);
   return {
-    ...{ now: iso(now), currency: "USD", month, running: running.length, months: months.slice(0, 24) },
+    ...{ now: iso(now), currency: "USD", month, running: running.length, running_unpriced: running.filter((item) => item.hourly_price === null).length, months: months.slice(0, 24) },
+    rate_estimated: running.some((item) => item.price_estimated && item.hourly_price !== null),
     rate_per_hour: running.reduce((total, item) => total + (item.hourly_price ?? 0), 0),
     items: itemsOf(month),
   };

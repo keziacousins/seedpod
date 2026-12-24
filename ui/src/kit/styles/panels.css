@@ -360,6 +360,10 @@
   align-items: start;
   gap: 28px 32px;
 }
+/* As high as a head with a control in it, so that titles side by side are on one line. */
+.sp-cols .sp-section-head {
+  min-height: 32px;
+}
 .sp-bars {
   margin: 0;
   padding: 0;

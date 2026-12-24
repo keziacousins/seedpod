@@ -16,9 +16,9 @@ const text = (key, label, width, more) => ({ key, label, kind: "text", width, ..
 const number = (key, label, width) =>
   text(key, label, width, { sortValue: (row) => row[`${key}Value`], render: (row) => <div class="sp-num sp-table-wrap">{row[key]}</div> });
 const COLUMNS = [
-  { key: "name", label: "Name", kind: "name", width: 210 },
-  text("kind", "Kind", 90),
-  text("environment", "Environment", 120),
+  { key: "name", label: "Name", kind: "name", width: 300 },
+  text("kind", "Kind", 80),
+  text("environment", "Environment", 110),
   text("repository", "Repository", 150),
   text("size", "Size", 150, { wrap: true }),
   number("price", "Price", 130),
