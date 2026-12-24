@@ -116,6 +116,47 @@ async def test_a_deep_link_returns_the_shell_not_a_404(tmp_path, test_config_dir
 
 
 # ---------------------------------------------------------------------------
+# An upgrade reaches the browser
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", ["/", "/index.html", "/clusters", "/vite.svg"])
+async def test_the_page_is_asked_for_again_each_time(tmp_path, test_config_dir, ui_dist, path):
+    app = _api(tmp_path, test_config_dir, ui_dir=ui_dist)
+    async with _client(app) as client:
+        first = await client.get(path)
+        again = await client.get(path, headers={"If-None-Match": first.headers["etag"]})
+    assert first.headers["cache-control"] == "no-cache"
+    assert (again.status_code, again.headers["cache-control"]) == (304, "no-cache")
+
+
+async def test_a_new_page_answers_a_browser_that_holds_the_old_one(tmp_path, test_config_dir, ui_dist):
+    app = _api(tmp_path, test_config_dir, ui_dir=ui_dist)
+    async with _client(app) as client:
+        old = await client.get("/")
+        (ui_dist / "index.html").write_text(_INDEX + "<!-- the next release -->")
+        new = await client.get("/", headers={"If-None-Match": old.headers["etag"]})
+    assert new.status_code == 200
+    assert "the next release" in new.text
+
+
+async def test_a_hashed_asset_is_kept(tmp_path, test_config_dir, ui_dist):
+    app = _api(tmp_path, test_config_dir, ui_dir=ui_dist)
+    async with _client(app) as client:
+        response = await client.get("/assets/index-abc123.js")
+    assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
+
+
+async def test_an_asset_of_an_older_release_is_a_404_not_the_page(tmp_path, test_config_dir, ui_dist):
+    app = _api(tmp_path, test_config_dir, ui_dir=ui_dist)
+    async with _client(app) as client:
+        response = await client.get("/assets/index-old.js")
+    assert response.status_code == 404
+    assert _INDEX not in response.text
+    assert "immutable" not in response.headers.get("cache-control", "")
+
+
+# ---------------------------------------------------------------------------
 # The fallback must not eat the API
 # ---------------------------------------------------------------------------
 

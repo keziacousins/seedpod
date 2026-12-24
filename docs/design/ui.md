@@ -100,6 +100,8 @@ them too, and the browser tests in `ui/e2e/` check that.
   *(auto)*
 - **E6. New.** Pods and their events can change without Seedpod, so they are read again every 15 seconds while the page
   is visible. When a pod's panel finds that the pod is gone, the list beside it is read again at once. *(auto)*
+- **E7. New.** When the server has a newer version of the UI than the page, the bottom of the nav shows **Load new
+  version**. The page never loads itself again: that could lose what is typed. *(auto)*
 
 ## Keyboard
 

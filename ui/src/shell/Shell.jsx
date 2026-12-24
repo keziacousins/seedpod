@@ -1,6 +1,7 @@
 import { createPortal } from "preact/compat";
 import { useContext, useLayoutEffect, useMemo, useState } from "preact/hooks";
 import { useLive } from "../lib/useLive.js";
+import { useNewVersion } from "../lib/useNewVersion.js";
 import { AppShell, Notice } from "../kit/index.js";
 import { ShellContext } from "./context.js";
 import { NAV } from "./sections.js";
@@ -11,6 +12,7 @@ import { NAV } from "./sections.js";
  */
 export function Shell({ section, theme, onTheme, onLogout, children }) {
   const live = useLive();
+  const isNew = useNewVersion();
   const [crumbs, setPage] = useState([]);
   const [notice, setNotice] = useState("");
   const [overlayHost, setOverlayHost] = useState(null);
@@ -25,6 +27,7 @@ export function Shell({ section, theme, onTheme, onLogout, children }) {
           current={section}
           crumbs={crumbs}
           live={live}
+          onUpdate={isNew ? () => window.location.reload() : undefined}
           theme={theme}
           onTheme={onTheme}
           onLogout={onLogout}
