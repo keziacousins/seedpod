@@ -35,6 +35,15 @@ describe("AppShell", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("dev-stack");
   });
 
+  it("E7: offers a new version only when there is one", () => {
+    const onUpdate = vi.fn();
+    const { rerender } = render(shell());
+    expect(screen.queryByText("Load new version")).toBeNull();
+    rerender(shell({ onUpdate }));
+    fireEvent.click(screen.getByText("Load new version"));
+    expect(onUpdate).toHaveBeenCalled();
+  });
+
   it("marks the current section, and keeps names and tooltips when collapsed", () => {
     render(shell());
     const fleet = () => screen.getByTitle("Fleet");

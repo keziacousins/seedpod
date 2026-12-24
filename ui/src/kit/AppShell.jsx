@@ -26,14 +26,14 @@ const LIVE = {
 };
 
 /** A link with an `href`, else a button. The text stays in the page when the nav is collapsed, to name the item. */
-function NavItem({ icon, label, href, onClick, current }) {
+function NavItem({ icon, label, title = label, href, onClick, current, class: extra = "" }) {
   const content = (
     <>
       <Icon name={icon} />
       <span class="sp-nav-text">{label}</span>
     </>
   );
-  const props = { class: "sp-nav-item", title: label, "aria-current": current ? "page" : undefined };
+  const props = { class: `sp-nav-item ${extra}`.trim(), title, "aria-current": current ? "page" : undefined };
   return href ? (
     <a {...props} href={href} onClick={onPlainClick(onClick)}>
       {content}
@@ -81,11 +81,12 @@ function Crumbs({ crumbs }) {
  * The nav, the top bar and the stage. `groups` is a list of groups of `{id, label, icon?, href?, onClick?}`; `current`
  * is the id of the section on screen; `crumbs` is `{label, href?, onClick?}`, the last one being where you are.
  * `live` is "on", "reconnecting" or "denied" (E5). Everything that belongs to the whole app is at the bottom of the nav (L7).
+ * `onUpdate` is there when the server has a newer version of the UI, and loads it (E7).
  * Whether the nav is collapsed is remembered in the browser.
  *
  * `overlay` is where forms and dialogs go: over the stage, beside what is in it, and in no scroll area (F1).
  */
-export function AppShell({ groups = [], current, crumbs = [], live = "on", theme, onTheme, onLogout, overlay, children }) {
+export function AppShell({ groups = [], current, crumbs = [], live = "on", onUpdate, theme, onTheme, onLogout, overlay, children }) {
   const [nav, setNav] = useSaved("seedpod_nav", ["open", "collapsed"]);
   const collapsed = nav === "collapsed";
   const updates = LIVE[live];
@@ -112,6 +113,15 @@ export function AppShell({ groups = [], current, crumbs = [], live = "on", theme
           </div>
         ))}
         <div class="sp-nav-group sp-nav-end">
+          {onUpdate && (
+            <NavItem
+              class="sp-nav-update"
+              icon="reload"
+              label="Load new version"
+              title="Seedpod was upgraded, and this page is from before"
+              onClick={onUpdate}
+            />
+          )}
           <div class="sp-nav-item sp-nav-live" role="status" title={updates.title}>
             <span class="sp-nav-markbox">
               <StateMark tone={updates.tone} />

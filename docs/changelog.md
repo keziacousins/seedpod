@@ -11,6 +11,15 @@ updated: 2026-12-24
 Releases follow semver (DR-0060). The public surface is the HTTP API, seedpodctl, and the config
 repository's format. Each entry has a **Config changes** section: start an upgrade there.
 
+## Unreleased
+
+### Fixed
+- After an upgrade, a browser could show the old UI for hours. The server now tells it to ask for the page each time,
+  and an open page offers "Load new version" at the bottom of the nav. A file of an older UI is a 404, not the page.
+
+### Config changes
+- None.
+
 ## 3.2.0 — 2026-12-24
 
 Seedpod shows what each cluster and instance costs, and the size that it asked for and got (DR-0075).

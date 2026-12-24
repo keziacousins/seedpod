@@ -23,6 +23,11 @@ swallows unknown ``/api/*`` paths too, turning a JSON 404 into an HTML page — 
 kind of thing that reads as "the API broke" from the client. Overriding
 ``StaticFiles.get_response`` keeps the fallback where the 404 actually happens and
 leaves every real route untouched.
+
+**Why every answer says how long to keep it.** Without a ``Cache-Control``, a browser guesses, and an upgraded
+server's old page stays on screen for hours. The build names each file in ``assets/`` after its content, so those
+never change and are kept; everything else is asked for again each time (a 304 when it is the same). A missing file
+in ``assets/`` belongs to an older release: it is a 404, never the page.
 """
 
 from __future__ import annotations
@@ -42,6 +47,10 @@ __all__ = ["SpaNotBuilt", "mount_spa"]
 # JSON telling it so, not 200 and an HTML shell that renders an empty page.
 _API_PREFIXES = ("/api",)
 
+_ASSETS = "/assets/"
+_KEEP = "public, max-age=31536000, immutable"
+_ASK_AGAIN = "no-cache"  # keep it, but ask the server before each use
+
 
 class SpaNotBuilt(RuntimeError):
     """``SEEDPOD_UI_DIR`` points somewhere without an ``index.html``."""
@@ -52,15 +61,16 @@ class _SpaStaticFiles(StaticFiles):
     request was for the API, in which case the 404 stands."""
 
     async def get_response(self, path: str, scope: Scope) -> Response:
+        request_path = scope.get("path", "")
+        hashed = request_path.startswith(_ASSETS)
         try:
-            return await super().get_response(path, scope)
+            response = await super().get_response(path, scope)
         except StarletteHTTPException as exc:
-            if exc.status_code != 404:
+            if exc.status_code != 404 or hashed or request_path.startswith(_API_PREFIXES):
                 raise
-            request_path = scope.get("path", "")
-            if request_path.startswith(_API_PREFIXES):
-                raise
-            return await super().get_response("index.html", scope)
+            response = await super().get_response("index.html", scope)
+        response.headers["Cache-Control"] = _KEEP if hashed else _ASK_AGAIN
+        return response
 
 
 def mount_spa(api: FastAPI, ui_dir: Path) -> None:

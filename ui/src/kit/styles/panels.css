@@ -75,6 +75,10 @@
   background: var(--chosen);
   font-weight: 600;
 }
+.sp-nav .sp-nav-update {
+  color: var(--link);
+  font-weight: 600;
+}
 .sp-nav .sp-nav-live,
 .sp-nav .sp-nav-live:hover {
   color: var(--ink2);
