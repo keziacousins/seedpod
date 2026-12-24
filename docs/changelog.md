@@ -3,13 +3,35 @@ title: Changelog — what each seedpod release changes, and the config changes i
 type: reference
 status: active
 created: 2026-11-29
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Changelog
 
 Releases follow semver (DR-0060). The public surface is the HTTP API, seedpodctl, and the config
 repository's format. Each entry has a **Config changes** section: start an upgrade there.
+
+## 3.2.0 — 2026-12-24
+
+Seedpod shows what each cluster and instance costs, and the size that it asked for and got (DR-0075).
+
+### Added
+- **A Costs page**: the cost of a month, by environment, repository or creator, with every machine in it. Only
+  DigitalOcean machines have a cost, and only the machine itself: not snapshots, volumes or traffic.
+- A cluster and an instance show the requested size, the size that was selected, the price and the cost so far.
+- `GET /api/costs?month=`, and `node_size`, `billed`, `hourly_price`, `price_estimated` and `cost` on clusters and
+  instances.
+- `seedpod-bootstrap backfill-prices` gives the clusters made before this release an estimated price.
+
+### Changed
+- `hourly_price` is `null` for an instance on tart, kind or orbstack: those are not billed.
+- The database gets new columns (migration `0010_costs`). Nothing is removed.
+
+### Config changes
+- If the config repository keeps its own `workflows/provision-digitalocean.yml` and
+  `workflows/provision-instance-digitalocean.yml`, copy both from this release. The old files still load, but then a
+  new cluster has no price, and a new instance has no selected size in figures.
+- After the upgrade, run `seedpod-bootstrap backfill-prices --dry-run`, and then the same command without `--dry-run`.
 
 ## 3.1.1 — 2026-12-23
 
