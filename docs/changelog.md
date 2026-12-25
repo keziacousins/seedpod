@@ -11,7 +11,9 @@ updated: 2026-12-25
 Releases follow semver (DR-0060). The public surface is the HTTP API, seedpodctl, and the config
 repository's format. Each entry has a **Config changes** section: start an upgrade there.
 
-## Unreleased
+## 3.3.0 — 2026-12-25
+
+Pods show the CPU and memory that they ask for, and how close they are to their limits.
 
 ### Added
 - A pod and its containers show the CPU and memory that they request, and their limits (DR-0076). Memory turns orange at
