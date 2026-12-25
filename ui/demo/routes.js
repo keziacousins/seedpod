@@ -46,6 +46,7 @@ function crashingPod(world, pod) {
     ...world.podDetail,
     ...POD_EXTRAS,
     ...{ name: pod.name, namespace: pod.namespace, status: "Running", node: pod.node, ip: pod.ip, labels: { app: "worker" } },
+    ...sample.resourcesOf(pod.name),
     conditions: [
       { type: "Initialized", status: "True" },
       { type: "Ready", status: "False", reason: "ContainersNotReady", message: "containers with unready status: [worker]" },
@@ -59,6 +60,7 @@ function crashingPod(world, pod) {
     containers: [
       {
         ...{ ...app, ready: false, restarts: pod.restarts },
+        ...sample.resourcesOf(pod.name),
         state: { waiting: { reason: "CrashLoopBackOff", message: "back-off 5m0s restarting failed container=worker" } },
       },
     ],
@@ -73,10 +75,11 @@ function podDetail(world, pod) {
   return {
     ...world.podDetail,
     ...{ name: pod.name, namespace: pod.namespace, status: pod.status, node: pod.node, ip: pod.ip, labels: { app: name } },
+    ...sample.resourcesOf(pod.name),
     conditions: world.podDetail.conditions.map((condition) => ({ ...condition, status: crashed ? "False" : "True" })),
     containers: [
       {
-        ...{ name, image: pod.image, ready: !crashed, restarts: pod.restarts, ports: [] },
+        ...{ name, image: pod.image, ready: !crashed, restarts: pod.restarts, ports: [], ...sample.resourcesOf(pod.name) },
         state: crashed ? { waiting: { reason: pod.status } } : { running: { startedAt: pod.created } },
         env: [{ name: "LOG_LEVEL", value: "info" }],
       },
@@ -407,8 +410,10 @@ function metrics(world, query) {
   const detail = sample.clusterMetrics.clusters[0];
   const [ns, pod] = [query.get("namespace"), query.get("pod")];
   const nodes = entry.current ? detail.nodes.slice(0, entry.node_count) : [];
+  const share = (field) => (detail.allocatable[field] * nodes.length) / detail.nodes.length;
+  const allocatable = nodes.length ? { cpu_millicores: share("cpu_millicores"), memory_bytes: share("memory_bytes") } : null;
   const pods = entry.current ? detail.pods.filter((row) => (!ns || row.namespace === ns) && (!pod || row.name === pod)) : [];
-  return { ...head, instances: [], clusters: [{ ...entry, nodes, pods: pods.map((row) => podFigures(row, Boolean(pod))) }] };
+  return { ...head, instances: [], clusters: [{ ...entry, allocatable, nodes, pods: pods.map((row) => podFigures(row, Boolean(pod))) }] };
 }
 
 // ---- the table ----

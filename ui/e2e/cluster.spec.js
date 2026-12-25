@@ -37,6 +37,10 @@ test.describe("overview", () => {
     await expect(fact(it, "IP address")).toContainText("203.0.113.10");
     await expect(it.getByRole("link", { name: "dev.exampleco.test" })).toHaveAttribute("href", "https://dev.exampleco.test");
     await expect(it.getByText("Across 3 nodes")).toBeVisible();
+    const requests = it.getByRole("list", { name: "Requested and used by pods" }).getByRole("listitem");
+    await expect(requests).toContainText(["CPU requested", "CPU used", "Memory requested", "Memory used"]);
+    await expect(requests.first()).toContainText("of 11.76 cores");
+    await expect(it.getByText("1 pod requests no CPU or memory.")).toBeVisible();
     await expect(it.getByRole("table", { name: "Nodes" }).locator("tbody tr")).toHaveCount(3);
     await expect(it.getByRole("table", { name: "Pods that need attention" }).locator("tbody tr")).toHaveCount(1);
     await expect(fact(it, "Deployment")).toHaveText("4c1e9a77");
@@ -113,6 +117,8 @@ test.describe("tabs", () => {
     await expect(rows(page)).toHaveCount(11);
     await expect(rows(page).first()).toContainText("118m");
     await expect(rows(page).first()).toContainText("410 MiB");
+    await expect(rows(page).first()).toContainText("of 640 MiB");
+    await expect(rows(page).filter({ hasText: "traefik" })).toContainText("no limit");
     await panel(page).getByRole("button", { name: /^Needs attention 1$/ }).click();
     await expect(rows(page)).toHaveCount(1);
     await panel(page).getByRole("button", { name: /^All/ }).click();

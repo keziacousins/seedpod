@@ -298,6 +298,8 @@ def _serialize_pod(pod: PodInfo) -> dict[str, Any]:
         "node": pod.node,
         "ip": pod.ip,
         "image": pod.image,
+        "requests": pod.requests.as_dict() if pod.requests else None,
+        "limits": pod.limits.as_dict() if pod.limits else None,
     }
 
 
@@ -317,6 +319,8 @@ def _serialize_pod_details(pod: PodDetails) -> dict[str, Any]:
         "initContainers": pod.init_containers,
         "containers": pod.containers,
         "volumes": pod.volumes,
+        "requests": pod.requests.as_dict() if pod.requests else None,
+        "limits": pod.limits.as_dict() if pod.limits else None,
     }
 
 

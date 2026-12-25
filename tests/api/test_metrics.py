@@ -222,6 +222,7 @@ async def test_a_cluster_asked_for_by_itself_has_nodes_pods_and_containers(app, 
     assert pod["current"] == {"cpu_millicores": 250.0, "memory_bytes": 100 * 1024**2, "swap_bytes": None}
     assert container["name"] == "web" and container["current"]["cpu_millicores"] == 250.0
     assert "series" not in pod and "series" not in container  # the answer must not grow with the pods
+    assert clus["allocatable"] == {"cpu_millicores": 3800, "memory_bytes": 7 * 1024**3}
 
 
 async def test_a_pod_can_be_asked_for_alone(app, client):

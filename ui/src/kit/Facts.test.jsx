@@ -74,6 +74,12 @@ describe("Gauges", () => {
     expect(screen.queryByText("4 vCPU")).toBeNull();
     expect(view.container.querySelector("svg")).toBeNull();
   });
+
+  it("S9: a request and limit stay when there is no reading", () => {
+    render(<Gauges items={[{ label: "CPU", value: null, detail: "No request, limit 100m", keepDetail: true }]} />);
+    screen.getByText("no data");
+    screen.getByText("No request, limit 100m");
+  });
 });
 
 describe("Banner, Section and Notice", () => {

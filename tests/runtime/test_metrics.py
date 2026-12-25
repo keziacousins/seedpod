@@ -12,6 +12,7 @@ starts, runs and stops cleanly; and that an interval of 0 starts nothing.
 from __future__ import annotations
 
 import asyncio
+import copy
 from datetime import timedelta
 
 import pytest
@@ -21,6 +22,7 @@ from sqlalchemy import text
 from seedpod.core.errors import ErrorCode, PermanentError
 from seedpod.core.instance_template import InstanceSize, InstanceTemplate
 from seedpod.core.metrics import MachineFigures, WorkloadFigures
+from seedpod.core.resources import ResourceAmounts
 from seedpod.engine.steps.cluster import SshIdentity
 from seedpod.providers.contract import ReadInstanceStats, ReadNodeStats, Result
 from seedpod.providers.kubectl import KubectlConfig, KubectlProvider
@@ -316,6 +318,32 @@ async def test_a_node_that_goes_silent_is_no_data_while_the_rest_still_answer(uo
     assert _figures(fx, ("node", "c1", "node-1"))[0] is not None
     assert _figures(fx, ("node", "c1", "node-2"))[0] is None
     assert _figures(fx, ("cluster", "c1"))[0] is not None  # the cluster is read from the node that answers
+
+
+async def test_what_the_nodes_can_give_outlives_a_failed_pass_and_follows_the_node_list(fx):
+    await fx.cluster()
+    assert fx.collector.allocatable("c1") is None
+    await fx.collector.tick()
+    one = ResourceAmounts(3800, 7 * 1024**3)
+    assert fx.collector.allocatable("c1") == one
+
+    fx.clock.advance(timedelta(seconds=15))
+    fx.kubectl_backend.node_list_raw_override = b"garbage"
+    await fx.collector.tick()
+    assert fx.collector.allocatable("c1") == one
+
+    # A node that joins counts at once. One that left does not, though its hour of readings is still held.
+    fx.kubectl_backend.node_list_raw_override = None
+    second = copy.deepcopy(fx.kubectl_backend.nodes[0])
+    second["metadata"]["name"] = "node-2"
+    fx.kubectl_backend.nodes.append(second)
+    fx.clock.advance(timedelta(seconds=15))
+    await fx.collector.tick()
+    assert fx.collector.allocatable("c1") == ResourceAmounts(7600, 14 * 1024**3)
+    fx.kubectl_backend.nodes.pop()
+    fx.clock.advance(timedelta(seconds=15))
+    await fx.collector.tick()
+    assert fx.collector.allocatable("c1") == one and fx.collector.node_names("c1") == ["node-1", "node-2"]
 
 
 async def test_an_instance_that_answers_again_after_a_failure_has_figures_again(fx):

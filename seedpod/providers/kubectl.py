@@ -143,6 +143,7 @@ from seedpod.core.metrics import (
     parse_node_capacities,
     parse_node_summary,
 )
+from seedpod.core.resources import container_resources, pod_resources
 from seedpod.core.tempfiles import TempFileRegistry
 from seedpod.providers.classify import TRANSIENT_STDERR_PHRASES, classify_subprocess
 from seedpod.providers.contract import (
@@ -456,7 +457,7 @@ class KubectlProvider:
 
         async def one(capacity) -> NodeStats:
             if not is_node_name(capacity.name):  # the parser checked it; the path is built here, so check here too
-                return NodeStats(capacity.name, None, capacity.cpu_cores)
+                return NodeStats(capacity.name, None, capacity.cpu_cores, capacity.allocatable)
             result = await self._kubectl(
                 cmd.kubeconfig,
                 ["get", "--raw", f"/api/v1/nodes/{capacity.name}/proxy/stats/summary", "--request-timeout=10s"],
@@ -464,8 +465,9 @@ class KubectlProvider:
                 max_output_bytes=MAX_SUMMARY_BYTES,
             )
             if result.output_limit_exceeded or result.timed_out or result.binary_missing or result.returncode != 0:
-                return NodeStats(capacity.name, None, capacity.cpu_cores)
-            return NodeStats(capacity.name, parse_node_summary(result.stdout, capacity), capacity.cpu_cores)
+                return NodeStats(capacity.name, None, capacity.cpu_cores, capacity.allocatable)
+            summary = parse_node_summary(result.stdout, capacity)
+            return NodeStats(capacity.name, summary, capacity.cpu_cores, capacity.allocatable)
 
         yield Result(tuple(await asyncio.gather(*(one(capacity) for capacity in capacities))))
 
@@ -943,11 +945,12 @@ def _parse_pod(item: Mapping[str, Any], *, now: datetime) -> PodInfo:
 
     containers = spec.get("containers") or []
     image = containers[0].get("image", "") if containers else ""
+    requests, limits = pod_resources(spec)
 
     return PodInfo(
         name=metadata.get("name", ""), namespace=metadata.get("namespace", ""), status=phase,
         ready=ready_str, restarts=restarts, age=format_age(created, now=now), created=created,
-        node=spec.get("nodeName", ""), ip=status.get("podIP", ""), image=image,
+        node=spec.get("nodeName", ""), ip=status.get("podIP", ""), image=image, requests=requests, limits=limits,
     )
 
 
@@ -988,6 +991,7 @@ def _parse_pod_details(item: Mapping[str, Any], *, now: datetime) -> PodDetails:
         for c in spec.get(spec_key, []) or []:
             container_name = c.get("name", "")
             cs = statuses_by_name.get(container_name)
+            requests, limits = container_resources(c)
             out.append(
                 {
                     "name": container_name, "image": c.get("image", ""),
@@ -996,10 +1000,13 @@ def _parse_pod_details(item: Mapping[str, Any], *, now: datetime) -> PodDetails:
                     "state": cs.get("state", {}) if cs else {},
                     "ports": c.get("ports", []),
                     "env": [_env_entry(e) for e in c.get("env", []) or []],
+                    "requests": requests.as_dict() if requests else None,
+                    "limits": limits.as_dict() if limits else None,
                 }
             )
         return out
 
+    requests, limits = pod_resources(spec)
     return PodDetails(
         name=metadata.get("name", ""), namespace=metadata.get("namespace", ""), status=phase,
         age=format_age(created, now=now), created=created, node=spec.get("nodeName", ""),
@@ -1008,7 +1015,7 @@ def _parse_pod_details(item: Mapping[str, Any], *, now: datetime) -> PodDetails:
         conditions=conditions,
         init_containers=_containers("initContainers", "initContainerStatuses"),
         containers=_containers("containers", "containerStatuses"),
-        volumes=spec.get("volumes", []) or [],
+        volumes=spec.get("volumes", []) or [], requests=requests, limits=limits,
     )
 
 

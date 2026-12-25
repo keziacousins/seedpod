@@ -653,6 +653,8 @@ async def test_pods_pod_details_logs_events_shapes(app, client, auth_headers):
     assert "pods" in pods_body
     assert pods_body["pods"][0]["name"] == _SEEDED_POD
     assert pods_body["pods"][0]["namespace"] == _NAMESPACE
+    requests, limits = {"cpu_millicores": 100, "memory_bytes": 64 * 1024**2}, {"cpu_millicores": None, "memory_bytes": 128 * 1024**2}
+    assert (pods_body["pods"][0]["requests"], pods_body["pods"][0]["limits"]) == (requests, limits)
 
     detail = await client.get(f"/api/clusters/c1/pods/{_NAMESPACE}/{_SEEDED_POD}", headers=auth_headers)
     assert detail.status_code == 200
@@ -660,6 +662,7 @@ async def test_pods_pod_details_logs_events_shapes(app, client, auth_headers):
     assert pod["name"] == _SEEDED_POD
     assert "hostIP" in pod
     assert "initContainers" in pod
+    assert [(part["requests"], part["limits"]) for part in (pod, pod["containers"][0])] == [(requests, limits)] * 2
     # A secret is a reference (DR-0051), and the response says so: without
     # `valueFrom` the SPA cannot tell it from a variable that is empty.
     assert pod["containers"][0]["env"] == [

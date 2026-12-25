@@ -4,6 +4,7 @@ import { useMetrics } from "../../hooks/useMetrics.js";
 import { Banner, Button, DataTable, Facts, Gauges, Section, Segments, Tag, useSlow } from "../../kit/index.js";
 import { age } from "../../kit/table-data.js";
 import { formatBytes, formatMillicores, metricsUrl, num } from "../../lib/metrics.js";
+import { limitText, resourceLimits, resourceMarks, resourceText } from "../resources.js";
 import { formatAgo, sentence } from "../../lib/format.js";
 import { metricsNotes } from "../data.js";
 import { useMinute } from "../../lib/useMinute.js";
@@ -27,11 +28,12 @@ function Loading() {
 }
 
 /** The last hour of the pod, or of one of its containers. */
-function Usage({ metrics, entry, containers }) {
+function Usage({ metrics, entry, containers, pod }) {
   const [scope, setScope] = useState("");
   const now = useMinute();
   const chosen = containers.some((container) => container.name === scope) ? scope : "";
   const figures = chosen ? entry?.containers?.find((container) => container.name === chosen) : entry;
+  const item = chosen ? containers.find((container) => container.name === chosen) : pod;
   const options = [{ id: "", label: "Whole pod" }, ...containers.map((container) => ({ id: container.name, label: container.name }))];
   return (
     <Section
@@ -48,7 +50,10 @@ function Usage({ metrics, entry, containers }) {
           items={FIGURES.map(([, label, field, format]) => {
             const value = num(figures?.current?.[field]);
             const text = value === null ? undefined : format(value);
-            return { label, value, text, series: figures?.series, field, response: metrics.data, max: "auto" };
+            return {
+              ...{ label, value, text, series: figures?.series, field, response: metrics.data, max: "auto" },
+              ...{ detail: resourceText(item, field), keepDetail: true, marks: resourceMarks(item, field), limits: resourceLimits(item, field) },
+            };
           })}
         />
       )}
@@ -90,7 +95,8 @@ function Containers({ clusterId, namespace, name, links, containers, metrics, en
     const own = entry?.containers?.find((item) => item.name === container.name);
     const usage = FIGURES.map(([key, , field, format]) => {
       const value = num(own?.current?.[field]);
-      return [key, metrics.loading ? { pending: true } : { value, text: value === null ? undefined : format(value), max: "auto" }];
+      const more = { max: "auto", limits: resourceLimits(container, field), detail: limitText(container, field) };
+      return [key, metrics.loading ? { pending: true } : { value, text: value === null ? undefined : format(value), ...more }];
     });
     return {
       id: container.name,
@@ -206,7 +212,7 @@ export function Overview({ clusterId, namespace, name, links, pod, resource }) {
           { label: "Host IP", value: pod.hostIP, mono: true, copy: true },
         ]}
       />
-      {!gone && <Usage metrics={metrics} entry={entry} containers={pod.containers} />}
+      {!gone && <Usage pod={pod} metrics={metrics} entry={entry} containers={pod.containers} />}
       <Containers {...{ clusterId, namespace, name, links, containers, metrics, entry }} />
       <Section title="Conditions">
         <Conditions conditions={pod.conditions || []} />

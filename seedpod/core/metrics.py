@@ -30,6 +30,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from seedpod.core.resources import ResourceAmounts, read_amounts
+
 __all__ = [
     "INSTANCE_STATS_SCRIPT",
     "MAX_CONTAINERS_PER_POD",
@@ -46,6 +48,7 @@ __all__ = [
     "PodStats",
     "WorkloadFigures",
     "aggregate_nodes",
+    "allocatable_total",
     "is_node_name",
     "is_dns_subdomain",
     "parse_instance_stats",
@@ -142,6 +145,7 @@ class NodeCapacity:
     name: str
     cpu_cores: float | None
     memory_bytes: int | None
+    allocatable: ResourceAmounts | None = None  # what is left for pods (DR-0076)
 
 
 @dataclass(frozen=True)
@@ -159,6 +163,7 @@ class NodeStats:
     name: str
     summary: NodeSummary | None
     cpu_cores: float | None = None
+    allocatable: ResourceAmounts | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -403,7 +408,11 @@ def parse_node_capacities(raw: bytes) -> tuple[NodeCapacity, ...] | None:
         capacity = status.get("capacity") if isinstance(status, dict) else None
         capacity = capacity if isinstance(capacity, dict) else {}
         seen.add(name)
-        nodes.append(NodeCapacity(name, _cpu_quantity(capacity.get("cpu")), _memory_quantity(capacity.get("memory"))))
+        allocatable = status.get("allocatable") if isinstance(status, dict) else None
+        nodes.append(NodeCapacity(
+            name, _cpu_quantity(capacity.get("cpu")), _memory_quantity(capacity.get("memory")),
+            read_amounts(allocatable) if allocatable is not None else None,
+        ))
     return tuple(nodes)
 
 
@@ -488,6 +497,18 @@ def parse_node_summary(raw: bytes, capacity: NodeCapacity | None = None) -> Node
     node = _node_figures(doc["node"], capacity)
     summary = NodeSummary(node=node, pods=tuple(pods))
     return summary if node.has_data() or any(pod.figures.has_data() for pod in pods) else None
+
+
+def allocatable_total(nodes: Sequence[NodeStats]) -> ResourceAmounts | None:
+    """What all nodes together can give to pods. ``None`` when a node does not say: a sum over only some of the
+    nodes would pass for the whole cluster. A node that did not answer for its summary still counts."""
+    amounts = [node.allocatable for node in nodes]
+    if not amounts or any(a is None or a.cpu_millicores is None or a.memory_bytes is None for a in amounts):
+        return None
+    return ResourceAmounts(
+        sum(a.cpu_millicores for a in amounts),  # type: ignore[union-attr, misc]
+        sum(a.memory_bytes for a in amounts),  # type: ignore[union-attr, misc]
+    )
 
 
 def aggregate_nodes(nodes: Sequence[NodeStats]) -> MachineFigures | None:

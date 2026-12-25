@@ -54,12 +54,12 @@ export function NameCell({ column, row, href, onOpen, cover, labelMark, keepMark
 
 /**
  * Empty while the figures are read for the first time (`pending`), since "no data" is an answer (S5). `figureChars` is the
- * longest figure of the column, so that its figures and lines line up. */
+ * longest figure of the column, so that its figures and lines line up. A `detail` is a second line under the figure. */
 function UsageCell({ column, row, figureChars }) {
   const usage = row[column.key];
   if (usage?.pending) return null;
   const value = num(usage?.value);
-  const limits = column.limits ?? (usage?.max === "auto" ? null : undefined);
+  const limits = usage?.limits ?? column.limits ?? (usage?.max === "auto" ? null : undefined);
   const tone = value === null ? "none" : usageTone(value, limits);
   const line = value !== null && usage.series?.[usage.field]?.some((reading) => num(reading) !== null);
   const classes = [
@@ -67,8 +67,8 @@ function UsageCell({ column, row, figureChars }) {
     line && "sp-table-figure",
     (value === null || tone !== "none") && `sp-t-${tone}`,
   ];
-  return (
-    <div class="sp-table-usage" title={usageText(usage)}>
+  const figure = (
+    <div class="sp-table-usage" title={[usageText(usage), usage?.detail].filter(Boolean).join(" ")}>
       <span class={classes.filter(Boolean).join(" ")} style={line ? { minWidth: `max(42px, ${figureChars}ch)` } : undefined}>
         {usageText(usage)}
       </span>
@@ -83,6 +83,13 @@ function UsageCell({ column, row, figureChars }) {
           label={column.label}
         />
       )}
+    </div>
+  );
+  if (!usage?.detail) return figure;
+  return (
+    <div class="sp-table-two">
+      {figure}
+      <small class="sp-clip sp-num">{usage.detail}</small>
     </div>
   );
 }

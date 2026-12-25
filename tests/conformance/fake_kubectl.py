@@ -50,6 +50,7 @@ def _default_nodes() -> list[dict]:
                 "conditions": [{"type": "Ready", "status": "True"}],
                 "nodeInfo": {"kubeletVersion": "v1.29.0+k3s1"},
                 "capacity": {"cpu": "4", "memory": "8Gi"},
+                "allocatable": {"cpu": "3800m", "memory": "7Gi"},
             },
         }
     ]
@@ -87,6 +88,7 @@ def _default_pods(namespace: str = "default") -> dict[tuple[str, str], dict]:
                 "nodeName": "node-1",
                 "containers": [{
                     "name": "web", "image": "web:1.0", "ports": [],
+                    "resources": {"requests": {"cpu": "100m", "memory": "64Mi"}, "limits": {"memory": "128Mi"}},
                     # One literal and one secret reference (DR-0051): the two shapes a
                     # real pod's env has, as `kubectl get pod -o json` gives them.
                     "env": [

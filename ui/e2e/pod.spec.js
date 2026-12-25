@@ -35,9 +35,12 @@ test("the overview has every fact, the usage, the containers, conditions, volume
     await expect(pod.locator(".sp-facts > div").filter({ has: page.getByText(label, { exact: true }) })).toContainText(value);
   }
   await expect(pod.locator(".sp-gauge")).toContainText(["118m", "410 MiB", "0 B"]);
+  await expect(pod.locator(".sp-gauge")).toContainText(["Requested 150m, limit 700m", "Requested 320 MiB, limit 640 MiB"]);
   await expect(pod.getByRole("img", { name: "CPU, last hour" })).toBeVisible();
+  await expect(pod.locator(".sp-gauge").first().locator(".sp-line-request, .sp-line-limit")).toHaveCount(2);
   await pod.getByRole("group", { name: "Usage of" }).getByRole("button", { name: "tailscale" }).click();
   await expect(pod.locator(".sp-gauge")).toContainText(["8.0m", "30.0 MiB", "0 B"]);
+  await expect(pod.locator(".sp-gauge").first()).toContainText("Requested 50m, limit 200m");
   await expect(rows(pod, "Containers")).toHaveCount(2);
   const api = rows(pod, "Containers").first();
   for (const text of ["api", "Running", "Started 2d ago", "Container, 8000/TCP", "110m", "380 MiB", "api:2.14.0", "ghcr.io/exampleco"]) {

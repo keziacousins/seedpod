@@ -266,6 +266,36 @@ const POD_ROWS = [
   ["coredns-ccb96694c-6r4nd", "kube-system", "Running", "1/1", 0, 5, 28, "cp-1", "coredns:1.12"],
 ];
 
+// CPU request and limit in millicores, memory request and limit in MiB. As in a real cluster, some are not set.
+const RESOURCES = {
+  api: [100, 500, 256, 512],
+  sidecar: [50, 200, 64, 128],
+  web: [50, 200, 64, 256],
+  worker: [100, 500, 256, 512],
+  scheduler: [100, null, 128, 256],
+  keycloak: [500, 1000, 512, 896],
+  postgres: [250, null, 1024, null],
+  redis: [50, 200, 32, 128],
+  object: [100, null, 128, 512],
+  tailscale: [50, 200, 64, 128],
+  traefik: [null, null, null, null],
+  coredns: [100, null, 70, 170],
+};
+const asResources = ([cpu, cpuMost, memory, memoryMost]) => {
+  const bytes = (mib) => (mib === null ? null : mib * MIB);
+  return {
+    requests: { cpu_millicores: cpu, memory_bytes: bytes(memory) },
+    limits: { cpu_millicores: cpuMost, memory_bytes: bytes(memoryMost) },
+  };
+};
+const API_POD = RESOURCES.api.map((amount, i) => amount + RESOURCES.sidecar[i]);
+/** The `requests` and `limits` of a pod or a container, by its name. */
+export const resourcesOf = (podName) => {
+  const name = podName.split("-")[0];
+  return asResources(name === "api" ? API_POD : RESOURCES[name] || RESOURCES.traefik);
+};
+const ALLOCATABLE = { cpu_millicores: 3 * 3920, memory_bytes: 3 * 14.6 * 1024 * MIB };
+
 export const pods = POD_ROWS.map(([name, namespace, status, ready, restarts, , , node, image], i) => ({
   name,
   namespace,
@@ -277,6 +307,7 @@ export const pods = POD_ROWS.map(([name, namespace, status, ready, restarts, , ,
   node,
   ip: `10.42.0.${17 + i}`,
   image,
+  ...resourcesOf(name),
 }));
 
 /** GET /api/metrics?cluster=dev-stack: with its nodes, and its pods without lines. */
@@ -284,6 +315,7 @@ export const clusterMetrics = answer({
   clusters: [
     {
       ...metrics.clusters[0],
+      allocatable: ALLOCATABLE,
       nodes: [
         ["cp-1", 23, 49],
         ["worker-1", 39, 60],
@@ -329,6 +361,7 @@ const container = (name, image, env) => ({
   image,
   ready: true,
   restarts: 0,
+  ...asResources(RESOURCES[name === "tailscale" ? "sidecar" : name]),
   state: { running: { startedAt: at(-2 * DAY) } },
   ports: [{ containerPort: 8000, protocol: "TCP" }],
   env,
@@ -344,6 +377,7 @@ export const podDetail = {
   node: "worker-1",
   ip: "10.42.0.17",
   hostIP: "203.0.113.10",
+  ...asResources(API_POD),
   labels: { app: "api", tier: "backend", "pod-template-hash": "6d9f7c8b5" },
   annotations: {},
   conditions: [

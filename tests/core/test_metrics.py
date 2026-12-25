@@ -23,11 +23,13 @@ from seedpod.core.metrics import (
     NodeStats,
     NodeSummary,
     aggregate_nodes,
+    allocatable_total,
     is_node_name,
     parse_instance_stats,
     parse_node_capacities,
     parse_node_summary,
 )
+from seedpod.core.resources import ResourceAmounts
 
 # ---------------------------------------------------------------------------
 # An instance
@@ -255,6 +257,27 @@ def test_node_capacities():
         NodeCapacity("b", 3.5, 8 * 1024**3),
         NodeCapacity("c", 2.0, 8_000_000 * 1024),
     )
+
+
+def test_what_a_node_can_give_to_pods():
+    def allocatable(value):
+        node = _node()
+        node["status"]["allocatable"] = value
+        return parse_node_capacities(_nodes(node))[0].allocatable
+
+    assert allocatable({"cpu": "3920m", "memory": "8123456Ki"}) == ResourceAmounts(3920, 8123456 * 1024)
+    assert [allocatable(value) for value in ({"cpu": "lots", "memory": "1Gi"}, "x", None)] == [None, None, None]
+
+
+def test_the_total_that_nodes_can_give_is_unknown_when_one_does_not_say():
+    def node(name, amounts):
+        return NodeStats(name, None, 4.0, amounts)  # one that did not answer for its summary still counts
+
+    known = [node("a", ResourceAmounts(1000, 10)), node("b", ResourceAmounts(500, 20))]
+    assert allocatable_total(known) == ResourceAmounts(1500, 30)
+    assert allocatable_total([]) is None
+    assert allocatable_total([*known, node("c", None)]) is None
+    assert allocatable_total([*known, node("c", ResourceAmounts(1000, None))]) is None
 
 
 def test_an_empty_node_list_is_a_list_with_no_nodes():
