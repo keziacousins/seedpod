@@ -3,13 +3,25 @@ title: Changelog — what each seedpod release changes, and the config changes i
 type: reference
 status: active
 created: 2026-11-29
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Changelog
 
 Releases follow semver (DR-0060). The public surface is the HTTP API, seedpodctl, and the config
 repository's format. Each entry has a **Config changes** section: start an upgrade there.
+
+## Unreleased
+
+### Added
+- A pod and its containers show the CPU and memory that they request, and their limits (DR-0076). Memory turns orange at
+  75% of its limit, and red at 90%.
+- A cluster shows what its pods request and use together, out of what its nodes can give to pods.
+- `requests` and `limits` on pods and containers in `GET /api/clusters/{id}/pods` and the pod's detail, and
+  `allocatable` on a cluster in `GET /api/metrics?cluster=`.
+
+### Config changes
+- None.
 
 ## 3.2.1 — 2026-12-24
 

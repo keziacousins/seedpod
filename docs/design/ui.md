@@ -3,7 +3,7 @@ title: UI rules — layout, components, colour and wording
 type: design
 status: active
 created: 2026-12-22
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # UI rules
@@ -76,7 +76,8 @@ them too, and the browser tests in `ui/e2e/` check that.
 - **S2.** State is a shape first and a colour second. The five marks are in the `Foundations` screen. *(eye)*
 - **S3.** Something with no state, such as a preset or a secret, gets no mark. *(eye)*
 - **S4.** A usage line is grey until the figure passes its limit. The limits are in `ui/src/lib/metrics.js`: 75 and 90
-  percent, and 10 and 25 for memory pressure. *(auto)*
+  percent, and 10 and 25 for memory pressure. For a pod or a container, the percentages are of its memory limit. Its CPU
+  gets no colour, and neither does memory without a limit. *(auto)*
 - **S5.** A figure that could not be read says "no data". It is never shown as 0, and never left out. *(auto)*
 - **S6.** A failure shows at the top of the overview: what failed, the reason, and a button to the place that explains
   it. *(eye)*
@@ -84,6 +85,8 @@ them too, and the browser tests in `ui/e2e/` check that.
   themes. *(auto)*
 - **S8.** In Fleet, "Needs attention" holds what is in a bad state, and what is close to running out of memory: memory,
   swap or memory pressure past its red limit. A busy CPU and an orange figure do not count. *(auto)*
+- **S9. New.** The figure of a pod or a container stands with its request and limit. On a usage line, the request is
+  dotted and the limit is dashed. "No limit" is said in words, and only when the server knows it. *(auto)*
 
 ## Loading, empty and offline
 

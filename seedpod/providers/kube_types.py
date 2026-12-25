@@ -32,6 +32,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from seedpod.core.resources import ResourceAmounts
+
 __all__ = [
     "PodInfo",
     "PodDetails",
@@ -57,6 +59,9 @@ class PodInfo:
     node: str
     ip: str
     image: str
+    # DR-0076, not in v1. ``None``: the pod's amounts could not be read.
+    requests: ResourceAmounts | None = None
+    limits: ResourceAmounts | None = None
 
 
 @dataclass(frozen=True)
@@ -77,6 +82,8 @@ class PodDetails:
     init_containers: list[dict[str, Any]]
     containers: list[dict[str, Any]]
     volumes: list[dict[str, Any]]
+    requests: ResourceAmounts | None = None  # DR-0076, as in ``PodInfo``
+    limits: ResourceAmounts | None = None
 
 
 @dataclass(frozen=True)

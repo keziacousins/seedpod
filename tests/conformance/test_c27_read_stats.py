@@ -29,6 +29,7 @@ from seedpod.core.metrics import (
     MachineFigures,
     NodeStats,
 )
+from seedpod.core.resources import ResourceAmounts
 from seedpod.providers.contract import (
     KubeGetClusterInfo,
     ProbeK3s,
@@ -233,6 +234,7 @@ async def test_node_stats_success():
     (pod,) = node.summary.pods
     assert (pod.namespace, pod.name, pod.figures.cpu_millicores) == ("default", "web-abc123", 250.0)
     assert [c.name for c in pod.containers] == ["web"]
+    assert node.allocatable == ResourceAmounts(3800, 7 * 1024**3)  # DR-0076: from the same node list, no call more
 
 
 async def test_node_stats_reads_the_node_list_and_then_each_nodes_summary_by_the_apiserver_proxy_path():

@@ -1,8 +1,9 @@
-import { Banner, Button, DataTable, Facts, Gauges, Section, useSlow } from "../../kit/index.js";
+import { Banner, Bars, Button, DataTable, Facts, Gauges, Section, useSlow } from "../../kit/index.js";
 import { useMetrics } from "../../hooks/useMetrics.js";
 import { PRESSURE_LIMITS, hasFigures, metricsUrl } from "../../lib/metrics.js";
 import { formatWhen, timeLeft } from "../../lib/format.js";
 import { machineUsage, metricsNotes, staleNote } from "../data.js";
+import { clusterRequests } from "../resources.js";
 import { ESTIMATE_NOTE, sizeFacts } from "../size.js";
 import { currentDeployment, needsAttention, podRows, usageDetails } from "./rows.js";
 
@@ -61,6 +62,35 @@ function Usage({ metrics, now }) {
           {text}
         </p>
       ))}
+    </Section>
+  );
+}
+
+const NAMES = { cpu_millicores: "CPU", memory_bytes: "Memory" };
+
+/** What the pods reserve on the nodes, beside what they use: whether the cluster is larger than it needs to be. */
+function Requests({ pods, metrics }) {
+  const found = clusterRequests(pods.data?.pods, metrics.data?.clusters?.[0]);
+  if (!found) return null;
+  const bar = (field, what, amount, { total, text }) => ({
+    id: `${field}-${what}`,
+    label: `${NAMES[field]} ${what}`,
+    share: Math.min(1, amount / total),
+    text: amount === null ? "no data" : text(amount, total),
+    aside: amount === null ? "" : `${Math.round((amount / total) * 100)}%`, // over 100% when pods wait for room
+  });
+  const items = found.figures.flatMap((figure) => [
+    bar(figure.field, "requested", figure.requested, figure),
+    bar(figure.field, "used", figure.used, figure),
+  ]);
+  return (
+    <Section title="Requested and used by pods">
+      <Bars label="Requested and used by pods" items={items} />
+      <p class="sp-intro">
+        Out of what the nodes can give to pods.
+        {found.open > 0 && ` ${found.open} ${found.open === 1 ? "pod requests" : "pods request"} no CPU or memory.`}
+        {found.unread > 0 && ` ${found.unread} running ${found.unread === 1 ? "pod has" : "pods have"} no reading, so more is used than this shows.`}
+      </p>
     </Section>
   );
 }
@@ -187,6 +217,7 @@ export function Overview({ id, cluster, pods, deployments, links, now, refreshEr
         </p>
       )}
       {!gone && <Usage metrics={metrics} now={now} />}
+      {!gone && <Requests pods={pods} metrics={metrics} />}
       <Attention cluster={cluster} pods={pods} metrics={metrics} links={links} id={id} />
       <Nodes metrics={metrics} />
       {current && <Current deployment={current} links={links} id={id} />}

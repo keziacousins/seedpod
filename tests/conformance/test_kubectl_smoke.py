@@ -17,6 +17,7 @@ import json
 import pytest
 
 from seedpod.core.errors import InfrastructureUnreachableError, PermanentError, ProviderError
+from seedpod.core.resources import ResourceAmounts
 from seedpod.providers.contract import (
     KubeApplyManifest,
     KubectlOutput,
@@ -162,6 +163,16 @@ async def test_get_pod_details_found():
     assert isinstance(result.value, PodDetailsResult)
     assert result.value.found is True
     assert result.value.details.name == SEEDED_POD
+    assert result.value.details.requests == ResourceAmounts(100, 64 * 1024**2)
+    assert result.value.details.limits == ResourceAmounts(None, 128 * 1024**2)
+
+
+async def test_an_amount_that_cannot_be_read_does_not_fail_the_pod():
+    harness = KubectlHarness()
+    harness.backend.pods[(NAMESPACE, SEEDED_POD)]["spec"]["containers"][0]["resources"] = {"limits": {"memory": "lots"}}
+    (result,) = await _drain(harness.provider(), KubeGetPods(kubeconfig=FAKE_KUBECONFIG))
+    (pod,) = result.value
+    assert pod.requests == ResourceAmounts() and pod.limits is None
 
 
 async def test_get_pod_details_not_found_is_data_not_raise():

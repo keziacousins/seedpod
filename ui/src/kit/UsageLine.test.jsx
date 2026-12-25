@@ -40,6 +40,20 @@ describe("UsageLine", () => {
     expect(line.getAttribute("d")).toBe("M0 4L18 4"); // four fifths of the 20 high
   });
 
+  it("draws a request and a limit across the line, with room above the highest", () => {
+    const marks = [
+      { kind: "request", value: 250 },
+      { kind: "limit", value: 1000 },
+    ];
+    const container = draw([500, 500], { max: "auto", marks });
+    const lines = [...container.querySelectorAll("line")];
+    expect(lines.map((line) => line.getAttribute("class"))).toEqual(["sp-line-mark sp-line-request", "sp-line-mark sp-line-limit"]);
+    const [request, limit] = lines.map((line) => Number(line.getAttribute("y1")));
+    expect(limit).toBeGreaterThan(0);
+    expect(request).toBeGreaterThan(limit);
+    expect(draw([500, 500], { max: "auto" }).querySelectorAll("line")).toHaveLength(0);
+  });
+
   it("S5: draws nothing without a reading, so that the figure can say no data", () => {
     expect(draw([null, null, null]).innerHTML).toBe("");
     expect(render(<UsageLine field="cpu_percent" response={null} />).container.innerHTML).toBe("");

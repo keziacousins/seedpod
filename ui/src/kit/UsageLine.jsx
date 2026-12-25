@@ -38,11 +38,14 @@ function areaPath(d, bottom) {
  * `max="auto"` is for figures with no natural top, such as bytes. The top is a quarter above the largest reading, so
  * that a steady figure is not a solid block. They have no limits unless you pass some.
  *
+ * `marks` are amounts to draw across it, `{kind: "request" | "limit", value}`. The top then makes room for them.
+ *
  * It draws nothing when the hour holds no reading. The figure next to it must then say "no data" (S5).
  */
-export function UsageLine({ series, field, response, value, max = 100, limits, label, size = "cell" }) {
+export function UsageLine({ series, field, response, value, max = 100, limits, label, marks = [], size = "cell" }) {
   const [width, height] = SIZES[size];
-  const top = max === "auto" ? (maxOf(series?.[field]) || 0.8) * 1.25 : max;
+  const highest = Math.max((maxOf(series?.[field]) || 0.8) * 1.25, ...marks.map((mark) => mark.value * 1.08));
+  const top = max === "auto" ? highest : max;
   const { d } = buildLinePath(series, field, {
     now: nowSeconds(response),
     windowSeconds: response?.window_seconds || 3600,
@@ -64,6 +67,10 @@ export function UsageLine({ series, field, response, value, max = 100, limits, l
     >
       <path class="sp-line-area" d={areaPath(d, height - 1)} />
       <path class="sp-line-stroke" d={d} />
+      {marks.map((mark) => {
+        const y = (height - 2) * (1 - mark.value / top);
+        return <line key={mark.kind} class={`sp-line-mark sp-line-${mark.kind}`} x1="0" x2={width} y1={y} y2={y} />;
+      })}
     </svg>
   );
 }

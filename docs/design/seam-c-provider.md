@@ -3,7 +3,7 @@ title: Seam C — Provider contract (Pillar 3)
 type: design
 status: active
 created: 2026-07-12
-updated: 2026-12-24
+updated: 2026-12-25
 amended-by: coherence-review.md   # Conflicts 5–7, 12 override where they touch this spec (incl. errors moving to core/errors.py)
 # DR-0033 adds SshPortState.detail (diagnostic-only); edited in place per DR-0001.
 # DR-0052 adds InstallK3s.k3s_version; edited in place per DR-0001.
@@ -11,6 +11,7 @@ amended-by: coherence-review.md   # Conflicts 5–7, 12 override where they touc
 # DR-0063 adds ReadInstanceStats (ssh-k3s plane) and ReadNodeStats (kubernetes plane) and C-27; edited in place per DR-0001.
 # DR-0074 adds KubeFollowPodLogs, the line limit and outcome of SubprocessRunner.stream, and C-28; edited in place per DR-0001.
 # DR-0075 adds the price and the size's figures to InstanceCreated and BareInstanceCreated, ListSizes and C-29; edited in place per DR-0001.
+# DR-0076 adds requests and limits to PodInfo and PodDetails, and allocatable to NodeStats; edited in place per DR-0001.
 # DR-0073 adds DestroyInstance.cluster_uuid, and stuck_resources on tart's failed delete; edited in place per DR-0001.
 ---
 
@@ -465,7 +466,8 @@ class KubeFollowPodLogs:                    # DR-0074
 class ReadNodeStats:       kubeconfig: str         # DR-0063
 # One `kubectl get nodes -o json`, then one `kubectl get --raw /api/v1/nodes/<node>/proxy/stats/summary`
 # for each node, all at once, each with `--request-timeout=10s`. A node name is checked against the DNS
-# subdomain rule before it goes into the path. Result: tuple[NodeStats(name, summary | None, cpu_cores), ...].
+# subdomain rule before it goes into the path. Result:
+# tuple[NodeStats(name, summary | None, cpu_cores, allocatable | None), ...]. `allocatable` is from the node list (DR-0076).
 # The node list failing is classified as ever, and Unreachable stays Unreachable. A node list that is not a
 # node list, or has more than 64 nodes, is Unreachable(`MALFORMED_RESPONSE`): no list is not "no nodes".
 # One node that fails, or answers with something unusable, is `summary=None` for that node only. A summary
@@ -516,7 +518,7 @@ class ListSizes:           pass
 capability no other provider has, and requires a Seam C command plus `supported`-set gating") —
 `do.apply_firewalls`/`do.assign_project` are the two verbs P7 names as surviving unchanged.
 
-Salvaged DTOs (`PodInfo`, `PodDetails`, `NodeInfo`, `DeploymentInfo`, `EventInfo`, `PodWatchEvent`, `_format_age`) copy verbatim to `seedpod/providers/kube_types.py`. The salvaged intent dataclasses stay in `seedpod/core/reconciliation_intents.py`.
+Salvaged DTOs (`PodInfo`, `PodDetails`, `NodeInfo`, `DeploymentInfo`, `EventInfo`, `PodWatchEvent`, `_format_age`) copy verbatim to `seedpod/providers/kube_types.py`. `PodInfo` and `PodDetails` also have `requests` and `limits` (DR-0076), which v1 did not have. The salvaged intent dataclasses stay in `seedpod/core/reconciliation_intents.py`.
 
 ## 5.4 The Provider protocol + provider registry
 

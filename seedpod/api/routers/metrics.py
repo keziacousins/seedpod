@@ -107,6 +107,8 @@ def _cluster_entry(
     }
     if not detail:
         return entry
+    allocatable = collector.allocatable(row.id)
+    entry["allocatable"] = allocatable.as_dict() if allocatable else None
     entry["nodes"] = [
         {"name": n, **_entry(collector, ("node", row.id, n), now, figures=_machine, columns=machine_columns)}
         for n in nodes
@@ -153,7 +155,7 @@ async def get_metrics(
     """Without a parameter: every instance and cluster the key may read, each with its current figures and the
     hour's series. ``?instance=<id or slug>`` or ``?cluster=<id or slug>``: that one, with the same 404 and 403
     as ``GET /api/instances/{id}`` and ``GET /api/clusters/{id}``. A cluster asked for by itself also has its
-    nodes, its pods and their containers (current figures only), and ``namespace`` and ``pod`` narrow the pods;
+    nodes, what those can give to pods (``allocatable``), its pods and their containers (current figures only), and ``namespace`` and ``pod`` narrow the pods;
     the hour's series of pods and containers is in the answer only when ``pod`` is given, so that an answer cannot
     grow with the number of pods."""
     app = get_app(request)

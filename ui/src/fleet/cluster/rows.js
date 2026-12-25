@@ -1,4 +1,5 @@
 /** What the cluster panel shows, made from what the API sends. No requests and no clock in here. */
+import { limitText, resourceLimits } from "../resources.js";
 import { stateOf } from "../../kit/state.js";
 import { formatBytes, formatMillicores, formatUsedOfTotal, num } from "../../lib/metrics.js";
 import { parseUTC } from "../../lib/time-utils.js";
@@ -110,7 +111,7 @@ export function podRows(pods = [], metrics = {}) {
     const figure = (field, format) => {
       if (metrics.loading) return { pending: true };
       const value = num(figures.get(id)?.[field]);
-      return { value, text: value === null ? undefined : format(value), max: "auto" };
+      return { value, text: value === null ? undefined : format(value), max: "auto", limits: resourceLimits(pod, field), detail: limitText(pod, field) };
     };
     return {
       id,

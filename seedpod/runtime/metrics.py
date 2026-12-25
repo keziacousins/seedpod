@@ -54,8 +54,10 @@ from seedpod.core.metrics import (
     NodeStats,
     WorkloadFigures,
     aggregate_nodes,
+    allocatable_total,
     is_node_name,
 )
+from seedpod.core.resources import ResourceAmounts
 from seedpod.data.repositories import ClusterRow, InstanceRow, Repositories
 from seedpod.data.uow import UnitOfWork
 from seedpod.engine.steps.cluster import SshIdentity
@@ -160,6 +162,7 @@ class MetricsCollector:
         self._max_points = int(window_seconds / interval) + 2 if interval > 0 else 2
         self._series: dict[Key, deque[Point]] = {}
         self._failing: dict[Key, str] = {}
+        self._allocatable: dict[str, ResourceAmounts | None] = {}  # by cluster id (DR-0076)
         self._cap_logged = False
         self._task: asyncio.Task[None] | None = None
         self._last_pass: float | None = None
@@ -258,6 +261,7 @@ class MetricsCollector:
                 self._record(node_key, started, None)
             return
         self._record(key, started, aggregate_nodes(nodes))
+        self._allocatable[row.id] = allocatable_total(nodes)
         for node in nodes:
             if not is_node_name(node.name):
                 continue
@@ -385,6 +389,8 @@ class MetricsCollector:
         for key in list(self._failing):
             if key not in self._series:
                 del self._failing[key]
+        for cluster_id in self._allocatable.keys() - cluster_ids:
+            del self._allocatable[cluster_id]
 
     def _expire(self, now: float) -> None:
         """Drop points older than the window, and a series with none left (a deleted pod)."""
@@ -414,6 +420,11 @@ class MetricsCollector:
         if now - last.t > 2 * self.interval + self._cluster_timeout:
             return None, last.t
         return last.figures, last.t
+
+    def allocatable(self, cluster_id: str) -> ResourceAmounts | None:
+        """What the cluster's nodes can give to pods, from the last node list that was read. A pass that fails
+        leaves it as it was: it says what the nodes are, not what they do now."""
+        return self._allocatable.get(cluster_id)
 
     def node_names(self, cluster_id: str) -> list[str]:
         return sorted(k[2] for k in self._series if k[0] == "node" and k[1] == cluster_id)

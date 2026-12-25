@@ -266,6 +266,20 @@ describe("rows", () => {
     ]);
   });
 
+  it("S4: a figure may have its own limits, and a second line that says what it is out of", () => {
+    const own = { max: "auto", text: "460 MiB", detail: "of 512 MiB", limits: { warn: 384, high: 461 } };
+    const rows = [
+      { ...ROWS[0], cpu: usage(460, own) },
+      { ...ROWS[1], cpu: usage(900, { ...own, detail: "no limit", limits: null }) },
+      { ...ROWS[2], cpu: usage(null, own) },
+    ];
+    render(<DataTable columns={[COLUMNS[0], COLUMNS[2]]} rows={rows} />);
+    const cells = bodyRows().map((row) => row.querySelector(".sp-table-usage"));
+    expect(cells.map((cell) => /sp-t-\w+/.exec(cell.querySelector("span").className)?.[0])).toEqual(["sp-t-warn", undefined, "sp-t-none"]);
+    expect(cells.map((cell) => cell.nextElementSibling.textContent)).toEqual(["of 512 MiB", "no limit", "of 512 MiB"]);
+    expect(cells[0].title).toBe("460 MiB of 512 MiB");
+  });
+
   it("an empty text cell shows a dash, a column may draw its own, and a row may tone a cell", () => {
     const columns = [
       COLUMNS[0],

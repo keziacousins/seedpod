@@ -16,10 +16,10 @@ const unreachable = (what) => `${what} can only be read from an active cluster.`
 const POD_COLUMNS = [
   named("Pod", 200),
   column("state", "Status", 142),
+  column("cpu", "CPU", 78, { kind: "usage" }),
+  column("memory", "Memory", 92, { kind: "usage" }),
   column("ready", "Ready", 60),
   column("restarts", "Restarts", 76),
-  column("cpu", "CPU", 66, { kind: "usage" }),
-  column("memory", "Memory", 92, { kind: "usage" }),
   column("node", "Node", 90),
   column("namespace", "Namespace", 94),
   column("image", "Image", 170, { kind: "mono" }),
